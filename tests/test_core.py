@@ -1,0 +1,364 @@
+"""Unit tests for J.A.R.V.I.S. core modules (non-GUI)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from jarvis.ai_client import JarvisAIClient
+from jarvis.config import JarvisConfig, load_config, save_config
+from jarvis.tools import (
+    ToolExecutor,
+    resolve_safe_path,
+    strip_html_to_text,
+    validate_http_url,
+)
+from jarvis.voice import strip_markdown_for_speech
+
+
+class TestConfig(unittest.TestCase):
+    def test_save_and_load_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg = JarvisConfig(
+                provider="gemini",
+                api_key="test-key-123",
+                base_url="https://generativelanguage.googleapis.com/v1beta",
+                model="gemini-2.5-flash",
+                workspace_dir="/some/dir",
+            )
+            cfg.add_recent_folder("/folder/a")
+            cfg.add_recent_folder("/folder/b")
+            cfg.add_recent_folder("/folder/a")
+            save_config(cfg, cfg_path)
+
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded.provider, "gemini")
+            self.assertEqual(loaded.api_key, "test-key-123")
+            self.assertEqual(loaded.effective_provider_mode(), "gemini")
+            self.assertEqual(loaded.recent_folders[0], "/folder/a")
+            self.assertEqual(len(loaded.recent_folders), 2)
+
+    def test_unknown_fields_ignored(self) -> None:
+        cfg = JarvisConfig.from_dict({"provider": "anthropic", "unknown_future_key": 42})
+        self.assertEqual(cfg.provider, "anthropic")
+        self.assertEqual(cfg.effective_provider_mode(), "anthropic")
+
+
+class TestToolsAndSandbox(unittest.TestCase):
+    def test_validate_http_url(self) -> None:
+        self.assertEqual(validate_http_url("youtube.com"), "https://youtube.com")
+        self.assertEqual(validate_http_url("http://example.com/a"), "http://example.com/a")
+        with self.assertRaises(ValueError):
+            validate_http_url("javascript:alert(1)")
+        with self.assertRaises(ValueError):
+            validate_http_url("not a url")
+
+    def test_strip_html_to_text(self) -> None:
+        raw = "<html><head><style>body{color:red}</style></head><body><h1>Hello</h1><p>Stark &amp; Co</p></body></html>"
+        text = strip_html_to_text(raw)
+        self.assertIn("Hello", text)
+        self.assertIn("Stark & Co", text)
+        self.assertNotIn("color:red", text)
+
+    def test_resolve_safe_path_blocks_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "workspace"
+            ws.mkdir()
+            (ws / "notes.txt").write_text("hi", encoding="utf-8")
+            self.assertEqual(resolve_safe_path(str(ws), "notes.txt"), (ws / "notes.txt").resolve())
+            with self.assertRaises(PermissionError):
+                resolve_safe_path(str(ws), "../secret.txt")
+            with self.assertRaises(PermissionError):
+                resolve_safe_path("", "notes.txt")
+
+    def test_executor_file_operations_and_confirmations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            confirm_calls = []
+
+            def confirm_deny(title: str, _msg: str) -> bool:
+                confirm_calls.append(title)
+                return False
+
+            def confirm_allow(title: str, _msg: str) -> bool:
+                confirm_calls.append(title)
+                return True
+
+            exec_deny = ToolExecutor(
+                get_workspace_dir=lambda: str(ws),
+                capture_screen_cb=lambda m: ("AAA", f"monitor {m}"),
+                confirm_cb=confirm_deny,
+            )
+            res = exec_deny.execute("write_file", {"path": "sub/hello.txt", "content": "Jarvis"})
+            self.assertIn("CANCELLED", res)
+            self.assertFalse((ws / "sub/hello.txt").exists())
+
+            exec_allow = ToolExecutor(
+                get_workspace_dir=lambda: str(ws),
+                capture_screen_cb=lambda m: ("BBB", f"monitor {m}"),
+                confirm_cb=confirm_allow,
+            )
+            res = exec_allow.execute("write_file", {"path": "sub/hello.txt", "content": "Jarvis online"})
+            self.assertIn("Saved", res)
+            self.assertEqual(exec_allow.execute("read_file", {"path": "sub/hello.txt"}), "Jarvis online")
+            self.assertIn("sub/", exec_allow.execute("list_files", {"subpath": "."}))
+            self.assertIn("sub/hello.txt", exec_allow.execute("search_files", {"query": "online", "search_content": True}))
+            self.assertIn("Deleted", exec_allow.execute("delete_file", {"path": "sub/hello.txt"}))
+            self.assertFalse((ws / "sub/hello.txt").exists())
+
+    def test_executor_open_website_and_screen_capture(self) -> None:
+        exec_obj = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda m: ("BASE64DATA", f"Screen ok ({m})"),
+        )
+        with patch("jarvis.tools.webbrowser.open") as mock_open:
+            res = exec_obj.execute("open_website", {"url": "example.com"})
+            mock_open.assert_called_once_with("https://example.com", new=2)
+            self.assertIn("https://example.com", res)
+
+            res2 = exec_obj.execute("search_web", {"query": "iron man hud", "engine": "youtube"})
+            self.assertIn("youtube.com/results", res2)
+
+        cap_res = exec_obj.execute("capture_screen", {"monitor_index": 1})
+        self.assertIn("Screen ok (1)", cap_res)
+        self.assertEqual(exec_obj.last_captured_image_b64, "BASE64DATA")
+
+
+class TestAIClient(unittest.TestCase):
+    def test_openai_tool_call_loop_with_screen_capture(self) -> None:
+        cfg = JarvisConfig(provider="openai", api_key="sk-test", model="gpt-4o-mini")
+        client = JarvisAIClient(cfg)
+        executor = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("IMG_B64", "Captured 1280x720"),
+        )
+
+        resp1 = MagicMock()
+        resp1.ok = True
+        resp1.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {"name": "capture_screen", "arguments": json.dumps({"monitor_index": 1})},
+                            }
+                        ],
+                    }
+                }
+            ]
+        }
+
+        resp2 = MagicMock()
+        resp2.ok = True
+        resp2.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "I see your desktop, Sir."}}]
+        }
+
+        logs = []
+        with patch("jarvis.ai_client.requests.post", side_effect=[resp1, resp2]) as mock_post:
+            reply = client.run_turn(
+                history=[],
+                user_text="What is on my screen?",
+                image_b64_jpeg=None,
+                executor=executor,
+                on_tool_log=lambda n, r: logs.append((n, r)),
+            )
+
+        self.assertEqual(reply, "I see your desktop, Sir.")
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(logs[0][0], "capture_screen")
+        # Ensure screenshot was attached to second request
+        second_payload = mock_post.call_args_list[1].kwargs["json"]
+        has_image = any(
+            isinstance(m.get("content"), list)
+            and any(part.get("type") == "image_url" for part in m["content"])
+            for m in second_payload["messages"]
+        )
+        self.assertTrue(has_image)
+
+
+class TestVoiceHelpers(unittest.TestCase):
+    def test_strip_markdown_for_speech(self) -> None:
+        text = "# Status\nAll **systems** online. ```print('secret')``` See [docs](https://example.com)."
+        out = strip_markdown_for_speech(text)
+        self.assertNotIn("**", out)
+        self.assertNotIn("print", out)
+        self.assertIn("docs", out)
+
+
+class TestSecondBrainAndLive(unittest.TestCase):
+    def test_memory_append_and_skills_discovery(self) -> None:
+        from jarvis.memory import append_memory, build_context_block, discover_skills, load_skill_content
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wiki = root / "wiki"
+            skills = root / "skills"
+            (skills / "youtube_helper").mkdir(parents=True)
+            wiki.mkdir()
+            (skills / "youtube_helper" / "SKILL.md").write_text(
+                "---\nname: youtube-helper\ndescription: Helps fill YouTube info cards\n---\n# Steps\nOpen studio.",
+                encoding="utf-8",
+            )
+            cfg = JarvisConfig(
+                workspace_dir=str(root),
+                brain_wiki_dir=str(wiki),
+                brain_skills_dir=str(skills),
+            )
+            append_memory(cfg, "User builds Iron Man style AI apps", category="profile")
+            found = discover_skills(cfg)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0][0], "youtube-helper")
+            self.assertIn("Open studio.", load_skill_content(cfg, "youtube-helper"))
+            ctx = build_context_block(cfg)
+            self.assertIn("User builds Iron Man style AI apps", ctx)
+            self.assertIn("youtube-helper", ctx)
+
+    def test_gemini_live_setup_and_audio_parser(self) -> None:
+        import base64
+        from jarvis.gemini_live import build_live_setup_payload, parse_server_audio_chunks
+
+        cfg = JarvisConfig(gemini_voice="Puck", gemini_live_model="gemini-2.5-flash-native-audio-preview-12-2025")
+        setup = build_live_setup_payload(cfg)
+        self.assertEqual(
+            setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
+            "Puck",
+        )
+        self.assertIn("models/", setup["setup"]["model"])
+
+        pcm = b"\x00\x01\x02\x03"
+        msg = {
+            "serverContent": {
+                "modelTurn": {
+                    "parts": [
+                        {
+                            "inlineData": {
+                                "mimeType": "audio/pcm;rate=24000",
+                                "data": base64.b64encode(pcm).decode("ascii"),
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+        chunks = parse_server_audio_chunks(msg)
+        self.assertEqual(chunks, [pcm])
+
+
+class TestDeepSeekAndLocalModels(unittest.TestCase):
+    def test_vision_mode_heuristics(self) -> None:
+        self.assertFalse(JarvisConfig(provider="deepseek", model="deepseek-chat").expects_image_vision())
+        self.assertTrue(JarvisConfig(provider="ollama", model="qwen2.5vl:7b").expects_image_vision())
+        self.assertFalse(JarvisConfig(provider="ollama", model="deepseek-r1:8b").expects_image_vision())
+        self.assertTrue(JarvisConfig(provider="lmstudio", model="local-model").is_local_provider())
+        self.assertFalse(JarvisConfig(provider="deepseek", model="deepseek-chat").is_local_provider())
+
+    def test_deepseek_uses_ocr_text_instead_of_image_url(self) -> None:
+        cfg = JarvisConfig(provider="deepseek", api_key="sk-ds", model="deepseek-chat")
+        client = JarvisAIClient(cfg)
+        executor = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("AAAA", "Captured 1280x720"),
+        )
+        resp = MagicMock()
+        resp.ok = True
+        resp.json.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "I read the invoice on your screen."}}]
+        }
+        with patch("jarvis.screen_capture.extract_text_from_jpeg_b64", return_value="Invoice #42 Total $99"), patch(
+            "jarvis.ai_client.requests.post", return_value=resp
+        ) as mock_post:
+            reply = client.run_turn(
+                history=[],
+                user_text="Read my screen",
+                image_b64_jpeg="AAAA",
+                executor=executor,
+            )
+        self.assertIn("invoice", reply.lower())
+        sent_messages = mock_post.call_args.kwargs["json"]["messages"]
+        self.assertIsInstance(sent_messages[-1]["content"], str)
+        self.assertIn("Invoice #42", sent_messages[-1]["content"])
+
+    def test_list_available_local_models(self) -> None:
+        cfg = JarvisConfig(provider="ollama", base_url="http://localhost:11434/v1", model="qwen2.5vl:7b")
+        client = JarvisAIClient(cfg)
+        resp = MagicMock()
+        resp.ok = True
+        resp.json.return_value = {"data": [{"id": "deepseek-r1:8b"}, {"id": "qwen2.5vl:7b"}]}
+        with patch("jarvis.ai_client.requests.get", return_value=resp):
+            models = client.list_available_models()
+        self.assertEqual(models, ["deepseek-r1:8b", "qwen2.5vl:7b"])
+
+
+class TestPersonalCompanionAndWatcher(unittest.TestCase):
+    def test_personal_profile_injected_into_context(self) -> None:
+        from jarvis.memory import build_context_block
+
+        cfg = JarvisConfig(
+            user_name="Tony",
+            preferred_language="Cantonese (廣東話)",
+            user_profile="Building a personal JARVIS AI assistant in Hong Kong.",
+        )
+        ctx = build_context_block(cfg)
+        self.assertIn("User Name: Tony", ctx)
+        self.assertIn("Cantonese", ctx)
+        self.assertIn("Hong Kong", ctx)
+
+    def test_screen_watcher_dedup_and_context(self) -> None:
+        from jarvis.screen_watcher import ScreenWatcher, frame_diff_ratio
+
+        self.assertEqual(frame_diff_ratio([10, 20], [10, 20]), 0.0)
+        self.assertGreater(frame_diff_ratio([0, 0], [255, 255]), 0.9)
+
+        # Simulate two identical frames followed by one different frame
+        frames = [
+            (b"same_bytes", "QUFB", 1280, 720),
+            (b"same_bytes", "QUFB", 1280, 720),
+            (b"diff_bytes", "QkJC", 1280, 720),
+        ]
+        sigs = [[10] * 256, [10] * 256, [220] * 256]
+        idx = {"i": 0}
+
+        def fake_cap():
+            item = frames[idx["i"]]
+            idx["i"] += 1
+            return item
+
+        sig_idx = {"i": 0}
+
+        def fake_sig(_b):
+            s = sigs[sig_idx["i"]]
+            sig_idx["i"] += 1
+            return s
+
+        watcher = ScreenWatcher(
+            should_extract_ocr=lambda: True,
+            capture_fn=fake_cap,
+        )
+        with patch("jarvis.screen_watcher.compute_frame_signature", side_effect=fake_sig), patch(
+            "jarvis.screen_watcher.get_active_window_info", return_value="Active Window: VS Code - main.py"
+        ), patch("jarvis.screen_watcher.extract_text_from_jpeg_b64", return_value="def main(): pass"):
+            snap1 = watcher.capture_once()
+            snap2 = watcher.capture_once()
+            snap3 = watcher.capture_once()
+
+        self.assertIsNotNone(snap1)
+        self.assertIsNone(snap2)  # Unchanged screen frame skipped!
+        self.assertIsNotNone(snap3)
+        ctx = watcher.build_watch_context(include_latest_ocr=True)
+        self.assertIn("Live Screen Watch Context", ctx)
+        self.assertIn("VS Code - main.py", ctx)
+        self.assertIn("def main(): pass", ctx)
+
+
+if __name__ == "__main__":
+    unittest.main()

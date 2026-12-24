@@ -1,0 +1,539 @@
+"""Stark HUD styled tabbed Settings Dialog (API & Live, Second Brain, Safety)."""
+
+from __future__ import annotations
+
+import os
+import threading
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .ai_client import JarvisAIClient
+from .config import (
+    DEFAULT_GEMINI_LIVE_MODEL,
+    DEFAULT_SYSTEM_PROMPT,
+    GEMINI_LIVE_VOICES,
+    PROVIDER_PRESETS,
+    JarvisConfig,
+)
+
+DIALOG_QSS = """
+QDialog {
+    background-color: #07121c;
+    color: #d8f6ff;
+    font-family: "Segoe UI", "Consolas", sans-serif;
+}
+QTabWidget::pane {
+    border: 1px solid #134d63;
+    background-color: #081622;
+    border-radius: 6px;
+}
+QTabBar::tab {
+    background-color: #0b2030;
+    color: #7ccde0;
+    padding: 8px 16px;
+    margin-right: 4px;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    font-weight: bold;
+    font-size: 11px;
+}
+QTabBar::tab:selected {
+    background-color: #10374f;
+    color: #00e5ff;
+    border: 1px solid #00c8e6;
+    border-bottom: none;
+}
+QLabel {
+    color: #8ad8ea;
+    font-size: 12px;
+}
+QLineEdit, QComboBox, QPlainTextEdit, QDoubleSpinBox, QSpinBox {
+    background-color: #0c1d2c;
+    color: #e6fbff;
+    border: 1px solid #164e63;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
+    border: 1px solid #00e5ff;
+}
+QCheckBox {
+    color: #bfeef8;
+    spacing: 8px;
+    font-size: 12px;
+}
+QPushButton {
+    background-color: #0c2738;
+    color: #00e5ff;
+    border: 1px solid #00b8d4;
+    border-radius: 6px;
+    padding: 7px 14px;
+    font-weight: bold;
+    font-size: 12px;
+}
+QPushButton:hover {
+    background-color: #12405a;
+}
+QPushButton#primaryBtn {
+    background-color: #00b8d4;
+    color: #041018;
+    border: none;
+}
+QPushButton#primaryBtn:hover {
+    background-color: #2ce8ff;
+}
+"""
+
+
+class SettingsDialog(QDialog):
+    """Modal dialog for API keys, Gemini Live voice, Second Brain folders, and safety."""
+
+    test_finished = Signal(bool, str)
+    models_fetched = Signal(bool, object)
+
+    def __init__(self, config: JarvisConfig, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("J.A.R.V.I.S. // Neural Uplink & Second Brain Settings")
+        self.setMinimumWidth(600)
+        self.setStyleSheet(DIALOG_QSS)
+        self._config = JarvisConfig.from_dict(config.to_dict())
+        self.test_finished.connect(self._on_test_result)
+        self.models_fetched.connect(self._on_models_fetched)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+
+        header = QLabel("J.A.R.V.I.S. SYSTEM CONFIGURATION")
+        header.setStyleSheet("color: #00e5ff; font-size: 14px; font-weight: bold; letter-spacing: 1px;")
+        layout.addWidget(header)
+
+        tabs = QTabWidget()
+        tabs.addTab(self._build_api_tab(), "API & LOCAL MODELS")
+        tabs.addTab(self._build_personal_tab(), "PERSONAL AI & WATCHER")
+        tabs.addTab(self._build_brain_tab(), "SECOND BRAIN FOLDERS")
+        tabs.addTab(self._build_safety_tab(), "SAFETY & PERSONA")
+        layout.addWidget(tabs)
+
+        self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+
+        btn_row = QHBoxLayout()
+        self.test_btn = QPushButton("TEST UPLINK")
+        self.test_btn.clicked.connect(self._test_uplink)
+        btn_row.addWidget(self.test_btn)
+        btn_row.addStretch()
+        cancel_btn = QPushButton("CANCEL")
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = QPushButton("SAVE CONFIG")
+        save_btn.setObjectName("primaryBtn")
+        save_btn.clicked.connect(self._save_and_accept)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        layout.addLayout(btn_row)
+
+    def _build_api_tab(self) -> QWidget:
+        tab = QWidget()
+        form = QFormLayout(tab)
+        form.setSpacing(9)
+        form.setContentsMargins(14, 14, 14, 14)
+
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Classic Mode (DeepSeek, Local Ollama/LM Studio, OpenAI, Gemini, Claude)", "classic")
+        self.mode_combo.addItem("Gemini Live Mode (Real-Time Voice + Barge-In Interrupt)", "live")
+        idx = self.mode_combo.findData(self._config.mode)
+        if idx >= 0:
+            self.mode_combo.setCurrentIndex(idx)
+        form.addRow("Default Mode:", self.mode_combo)
+
+        self.provider_combo = QComboBox()
+        for key, info in PROVIDER_PRESETS.items():
+            self.provider_combo.addItem(info["label"], key)
+        idx = self.provider_combo.findData(self._config.provider)
+        if idx >= 0:
+            self.provider_combo.setCurrentIndex(idx)
+        self.provider_combo.currentIndexChanged.connect(self._on_provider_changed)
+        form.addRow("Provider:", self.provider_combo)
+
+        key_row = QHBoxLayout()
+        self.api_key_edit = QLineEdit(self._config.api_key)
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText("Paste API key (leave empty for local Ollama / LM Studio)")
+        self.toggle_key_btn = QPushButton("SHOW")
+        self.toggle_key_btn.setFixedWidth(68)
+        self.toggle_key_btn.clicked.connect(self._toggle_key_visibility)
+        key_row.addWidget(self.api_key_edit)
+        key_row.addWidget(self.toggle_key_btn)
+        form.addRow("API Key:", key_row)
+
+        self.base_url_edit = QLineEdit(self._config.base_url)
+        form.addRow("Base URL:", self.base_url_edit)
+
+        model_row = QHBoxLayout()
+        self.model_edit = QLineEdit(self._config.model)
+        self.detect_models_btn = QPushButton("DETECT")
+        self.detect_models_btn.setToolTip("Fetch available models from Ollama, LM Studio, DeepSeek, or API")
+        self.detect_models_btn.setFixedWidth(76)
+        self.detect_models_btn.clicked.connect(self._fetch_models)
+        model_row.addWidget(self.model_edit)
+        model_row.addWidget(self.detect_models_btn)
+        form.addRow("Model:", model_row)
+
+        self.vision_mode_combo = QComboBox()
+        self.vision_mode_combo.addItem("Auto (Image for Vision LLMs / Local OCR for DeepSeek & Text LLMs)", "auto")
+        self.vision_mode_combo.addItem("Force Vision Image (qwen2.5vl, llama3.2-vision, gpt-4o, gemini)", "image")
+        self.vision_mode_combo.addItem("Force Local OCR Text (Best for DeepSeek & text-only local models)", "ocr")
+        vm_idx = self.vision_mode_combo.findData(self._config.vision_mode)
+        if vm_idx >= 0:
+            self.vision_mode_combo.setCurrentIndex(vm_idx)
+        form.addRow("Screen Reading:", self.vision_mode_combo)
+
+        # Gemini Live section
+        live_lbl = QLabel("— GEMINI LIVE REAL-TIME VOICE —")
+        live_lbl.setStyleSheet("color: #00e5ff; font-size: 11px; font-weight: bold; margin-top: 6px;")
+        form.addRow(live_lbl)
+
+        self.gemini_live_key_edit = QLineEdit(self._config.gemini_api_key)
+        self.gemini_live_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.gemini_live_key_edit.setPlaceholderText("Optional: separate Gemini key (defaults to API Key above if Gemini)")
+        form.addRow("Live Gemini Key:", self.gemini_live_key_edit)
+
+        self.live_model_edit = QLineEdit(self._config.gemini_live_model or DEFAULT_GEMINI_LIVE_MODEL)
+        form.addRow("Live Model:", self.live_model_edit)
+
+        self.voice_combo = QComboBox()
+        for v in GEMINI_LIVE_VOICES:
+            self.voice_combo.addItem(v, v)
+        v_idx = self.voice_combo.findData(self._config.gemini_voice)
+        if v_idx >= 0:
+            self.voice_combo.setCurrentIndex(v_idx)
+        form.addRow("Live Voice:", self.voice_combo)
+
+        tune_row = QHBoxLayout()
+        self.temp_spin = QDoubleSpinBox()
+        self.temp_spin.setRange(0.0, 2.0)
+        self.temp_spin.setSingleStep(0.1)
+        self.temp_spin.setValue(self._config.temperature)
+        self.max_tokens_spin = QSpinBox()
+        self.max_tokens_spin.setRange(128, 8192)
+        self.max_tokens_spin.setSingleStep(128)
+        self.max_tokens_spin.setValue(self._config.max_tokens)
+        tune_row.addWidget(QLabel("Temp:"))
+        tune_row.addWidget(self.temp_spin)
+        tune_row.addSpacing(14)
+        tune_row.addWidget(QLabel("Max Tokens:"))
+        tune_row.addWidget(self.max_tokens_spin)
+        tune_row.addStretch()
+        form.addRow("Classic Tuning:", tune_row)
+
+        return tab
+
+    def _build_personal_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        hint = QLabel(
+            "Make J.A.R.V.I.S. your personal AI companion: tell it who you are and configure "
+            "always-on background screen watching & floating Arc Reactor orb mode."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #77bed0; font-size: 11px;")
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+
+        self.user_name_edit = QLineEdit(self._config.user_name)
+        self.user_name_edit.setPlaceholderText("e.g. Tony / Alex (optional)")
+        form.addRow("Your Name:", self.user_name_edit)
+
+        self.lang_combo = QComboBox()
+        for lang in (
+            "Auto (match user)",
+            "English",
+            "Cantonese (廣東話)",
+            "Mandarin (中文)",
+        ):
+            self.lang_combo.addItem(lang, lang)
+        l_idx = self.lang_combo.findData(self._config.preferred_language)
+        if l_idx >= 0:
+            self.lang_combo.setCurrentIndex(l_idx)
+        form.addRow("Language:", self.lang_combo)
+
+        self.watch_interval_spin = QDoubleSpinBox()
+        self.watch_interval_spin.setRange(1.5, 30.0)
+        self.watch_interval_spin.setSingleStep(0.5)
+        self.watch_interval_spin.setSuffix(" sec")
+        self.watch_interval_spin.setValue(self._config.screen_watch_interval_sec)
+        form.addRow("Watch Interval:", self.watch_interval_spin)
+
+        layout.addLayout(form)
+
+        layout.addWidget(QLabel("About You (role, goals, habits — remembered every session):"))
+        self.user_profile_edit = QPlainTextEdit(self._config.user_profile)
+        self.user_profile_edit.setFixedHeight(78)
+        self.user_profile_edit.setPlaceholderText(
+            "e.g. I'm a developer/student in Hong Kong working on AI apps, usually coding in VS Code and browsing Chrome."
+        )
+        layout.addWidget(self.user_profile_edit)
+
+        self.screen_watch_chk = QCheckBox(
+            "Always watch my screen in background (updates context only when screen changes)"
+        )
+        self.screen_watch_chk.setChecked(self._config.screen_watch_enabled)
+        self.start_orb_chk = QCheckBox(
+            "Start directly as small Floating Arc Reactor Orb (click orb or press Ctrl+Shift+J anytime)"
+        )
+        self.start_orb_chk.setChecked(self._config.start_as_floating_orb)
+        self.tray_close_chk = QCheckBox(
+            "Keep J.A.R.V.I.S. alive as Floating Orb + System Tray when closing window"
+        )
+        self.tray_close_chk.setChecked(self._config.keep_in_tray_on_close)
+
+        for chk in (self.screen_watch_chk, self.start_orb_chk, self.tray_close_chk):
+            layout.addWidget(chk)
+
+        layout.addStretch()
+        return tab
+
+    def _build_brain_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        hint = QLabel(
+            "Point J.A.R.V.I.S. to your Second Brain directories (raw notes, context wiki, "
+            "research, projects, and custom skill markdown files)."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #77bed0; font-size: 11px;")
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        form.setSpacing(8)
+        self._dir_edits: dict[str, QLineEdit] = {}
+        entries = [
+            ("workspace_dir", "Main Workspace:"),
+            ("brain_raw_dir", "Raw / Inbox:"),
+            ("brain_wiki_dir", "Context / Wiki:"),
+            ("brain_research_dir", "Research:"),
+            ("brain_projects_dir", "Projects:"),
+            ("brain_skills_dir", "Skills / Agents:"),
+        ]
+        for attr, label in entries:
+            row = QHBoxLayout()
+            edit = QLineEdit(getattr(self._config, attr, ""))
+            edit.setPlaceholderText("Not selected")
+            browse = QPushButton("BROWSE")
+            browse.setFixedWidth(82)
+            browse.clicked.connect(lambda _c=False, e=edit: self._pick_dir(e))
+            row.addWidget(edit)
+            row.addWidget(browse)
+            form.addRow(label, row)
+            self._dir_edits[attr] = edit
+
+        layout.addLayout(form)
+
+        self.memory_chk = QCheckBox(
+            "Auto-load persistent memory (MEMORY.md inside Wiki folder, or ~/.jarvis_ai/MEMORY.md)"
+        )
+        self.memory_chk.setChecked(self._config.memory_enabled)
+        layout.addWidget(self.memory_chk)
+        layout.addStretch()
+        return tab
+
+    def _build_safety_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(9)
+
+        self.hide_capture_chk = QCheckBox("Hide J.A.R.V.I.S. window momentarily while scanning screen")
+        self.hide_capture_chk.setChecked(self._config.hide_on_capture)
+        self.on_top_chk = QCheckBox("Keep window always on top")
+        self.on_top_chk.setChecked(self._config.always_on_top)
+        self.voice_chk = QCheckBox("Enable offline TTS voice output in Classic mode (pyttsx3)")
+        self.voice_chk.setChecked(self._config.voice_enabled)
+        self.live_screen_chk = QCheckBox("Stream screen frames continuously when Gemini Live starts")
+        self.live_screen_chk.setChecked(self._config.live_share_screen)
+        self.confirm_write_chk = QCheckBox("Ask confirmation before creating/overwriting files")
+        self.confirm_write_chk.setChecked(self._config.confirm_file_writes)
+        self.confirm_del_chk = QCheckBox("Ask confirmation before deleting files (recommended)")
+        self.confirm_del_chk.setChecked(self._config.confirm_file_deletes)
+
+        for chk in (
+            self.hide_capture_chk,
+            self.on_top_chk,
+            self.voice_chk,
+            self.live_screen_chk,
+            self.confirm_write_chk,
+            self.confirm_del_chk,
+        ):
+            layout.addWidget(chk)
+
+        prompt_header = QHBoxLayout()
+        prompt_header.addWidget(QLabel("System Persona:"))
+        reset_btn = QPushButton("RESET")
+        reset_btn.setFixedWidth(72)
+        reset_btn.clicked.connect(lambda: self.prompt_edit.setPlainText(DEFAULT_SYSTEM_PROMPT))
+        prompt_header.addStretch()
+        prompt_header.addWidget(reset_btn)
+        layout.addLayout(prompt_header)
+
+        self.prompt_edit = QPlainTextEdit(self._config.system_prompt)
+        self.prompt_edit.setFixedHeight(110)
+        layout.addWidget(self.prompt_edit)
+        layout.addStretch()
+        return tab
+
+    def _pick_dir(self, target_edit: QLineEdit) -> None:
+        start = target_edit.text().strip() or os.path.expanduser("~")
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder", start)
+        if folder:
+            target_edit.setText(os.path.abspath(folder))
+
+    def _on_provider_changed(self) -> None:
+        key = self.provider_combo.currentData()
+        preset = PROVIDER_PRESETS.get(key)
+        if preset:
+            self.base_url_edit.setText(preset["base_url"])
+            self.model_edit.setText(preset["model"])
+
+    def _toggle_key_visibility(self) -> None:
+        if self.api_key_edit.echoMode() == QLineEdit.EchoMode.Password:
+            self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.toggle_key_btn.setText("HIDE")
+        else:
+            self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+            self.toggle_key_btn.setText("SHOW")
+
+    def _collect_config(self) -> JarvisConfig:
+        self._config.mode = str(self.mode_combo.currentData())
+        self._config.provider = str(self.provider_combo.currentData())
+        self._config.api_key = self.api_key_edit.text().strip()
+        self._config.base_url = self.base_url_edit.text().strip()
+        self._config.model = self.model_edit.text().strip()
+        self._config.vision_mode = str(self.vision_mode_combo.currentData())
+        self._config.gemini_api_key = self.gemini_live_key_edit.text().strip()
+        self._config.gemini_live_model = self.live_model_edit.text().strip() or DEFAULT_GEMINI_LIVE_MODEL
+        self._config.gemini_voice = str(self.voice_combo.currentData())
+        self._config.temperature = float(self.temp_spin.value())
+        self._config.max_tokens = int(self.max_tokens_spin.value())
+        for attr, edit in self._dir_edits.items():
+            setattr(self._config, attr, edit.text().strip())
+        self._config.memory_enabled = self.memory_chk.isChecked()
+        self._config.user_name = self.user_name_edit.text().strip()
+        self._config.preferred_language = str(self.lang_combo.currentData())
+        self._config.user_profile = self.user_profile_edit.toPlainText().strip()
+        self._config.screen_watch_enabled = self.screen_watch_chk.isChecked()
+        self._config.screen_watch_interval_sec = float(self.watch_interval_spin.value())
+        self._config.start_as_floating_orb = self.start_orb_chk.isChecked()
+        self._config.keep_in_tray_on_close = self.tray_close_chk.isChecked()
+        self._config.hide_on_capture = self.hide_capture_chk.isChecked()
+        self._config.always_on_top = self.on_top_chk.isChecked()
+        self._config.voice_enabled = self.voice_chk.isChecked()
+        self._config.live_share_screen = self.live_screen_chk.isChecked()
+        self._config.confirm_file_writes = self.confirm_write_chk.isChecked()
+        self._config.confirm_file_deletes = self.confirm_del_chk.isChecked()
+        self._config.system_prompt = self.prompt_edit.toPlainText().strip() or DEFAULT_SYSTEM_PROMPT
+        return self._config
+
+    def _fetch_models(self) -> None:
+        cfg = self._collect_config()
+        self.detect_models_btn.setEnabled(False)
+        self.status_label.setStyleSheet("color: #ffb800;")
+        self.status_label.setText(f"Detecting models at {cfg.base_url} ...")
+
+        def _worker() -> None:
+            try:
+                models = JarvisAIClient(cfg).list_available_models()
+                self.models_fetched.emit(True, models)
+            except Exception as exc:
+                self.models_fetched.emit(False, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_models_fetched(self, ok: bool, payload: object) -> None:
+        self.detect_models_btn.setEnabled(True)
+        if not ok:
+            self.status_label.setStyleSheet("color: #ff6b6b;")
+            self.status_label.setText(f"✗ Could not fetch models: {payload}")
+            return
+        models = list(payload) if isinstance(payload, list) else []
+        if not models:
+            self.status_label.setStyleSheet("color: #ffb800;")
+            self.status_label.setText("No models found. Make sure Ollama / LM Studio is running and has a model loaded.")
+            return
+        self.status_label.setStyleSheet("color: #00f5a0;")
+        self.status_label.setText(f"✓ Found {len(models)} model(s).")
+        choice, accepted = QInputDialog.getItem(
+            self,
+            "Select Detected Model",
+            "Available models:",
+            models,
+            0,
+            False,
+        )
+        if accepted and choice:
+            self.model_edit.setText(choice)
+
+    def _test_uplink(self) -> None:
+        cfg = self._collect_config()
+        self.test_btn.setEnabled(False)
+        self.status_label.setStyleSheet("color: #ffb800;")
+        self.status_label.setText("Testing neural uplink...")
+
+        def _worker() -> None:
+            try:
+                client = JarvisAIClient(cfg)
+                msg = client.test_connection()
+                self.test_finished.emit(True, msg)
+            except Exception as exc:
+                self.test_finished.emit(False, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_test_result(self, ok: bool, message: str) -> None:
+        self.test_btn.setEnabled(True)
+        if ok:
+            self.status_label.setStyleSheet("color: #00f5a0;")
+            self.status_label.setText(f"✓ {message}")
+        else:
+            self.status_label.setStyleSheet("color: #ff6b6b;")
+            self.status_label.setText(f"✗ {message}")
+
+    def _save_and_accept(self) -> None:
+        cfg = self._collect_config()
+        if not cfg.base_url:
+            QMessageBox.warning(self, "Missing Base URL", "Please enter a valid API Base URL.")
+            return
+        if not cfg.model:
+            QMessageBox.warning(self, "Missing Model", "Please enter a model name.")
+            return
+        self.accept()
+
+    def result_config(self) -> JarvisConfig:
+        return self._config
