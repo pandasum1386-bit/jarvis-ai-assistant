@@ -129,9 +129,10 @@ class SettingsDialog(QDialog):
         layout.addWidget(header)
 
         tabs = QTabWidget()
-        tabs.addTab(self._build_api_tab(), "API & LOCAL MODELS")
-        tabs.addTab(self._build_personal_tab(), "PERSONAL AI & WATCHER")
-        tabs.addTab(self._build_brain_tab(), "SECOND BRAIN FOLDERS")
+        tabs.addTab(self._build_api_tab(), "API & MODELS")
+        tabs.addTab(self._build_personal_tab(), "PERSONAL & WATCH")
+        tabs.addTab(self._build_permissions_tab(), "PC CONTROL & RULES")
+        tabs.addTab(self._build_brain_tab(), "SECOND BRAIN")
         tabs.addTab(self._build_safety_tab(), "SAFETY & PERSONA")
         layout.addWidget(tabs)
 
@@ -283,25 +284,34 @@ class SettingsDialog(QDialog):
             self.lang_combo.setCurrentIndex(l_idx)
         form.addRow("Language:", self.lang_combo)
 
+        self.watch_mode_combo = QComboBox()
+        self.watch_mode_combo.addItem("Smart Low-CPU (Recommended — window title only, captures when you ask)", "smart")
+        self.watch_mode_combo.addItem("Periodic Background Capture (slower interval, no idle OCR)", "periodic")
+        self.watch_mode_combo.addItem("Manual Only (only when you click SCAN SCREEN)", "off")
+        wm_idx = self.watch_mode_combo.findData(self._config.screen_watch_mode)
+        if wm_idx >= 0:
+            self.watch_mode_combo.setCurrentIndex(wm_idx)
+        form.addRow("Watch Mode:", self.watch_mode_combo)
+
         self.watch_interval_spin = QDoubleSpinBox()
-        self.watch_interval_spin.setRange(1.5, 30.0)
-        self.watch_interval_spin.setSingleStep(0.5)
+        self.watch_interval_spin.setRange(4.0, 60.0)
+        self.watch_interval_spin.setSingleStep(1.0)
         self.watch_interval_spin.setSuffix(" sec")
-        self.watch_interval_spin.setValue(self._config.screen_watch_interval_sec)
-        form.addRow("Watch Interval:", self.watch_interval_spin)
+        self.watch_interval_spin.setValue(max(4.0, self._config.screen_watch_interval_sec))
+        form.addRow("Periodic Interval:", self.watch_interval_spin)
 
         layout.addLayout(form)
 
         layout.addWidget(QLabel("About You (role, goals, habits — remembered every session):"))
         self.user_profile_edit = QPlainTextEdit(self._config.user_profile)
-        self.user_profile_edit.setFixedHeight(78)
+        self.user_profile_edit.setFixedHeight(70)
         self.user_profile_edit.setPlaceholderText(
             "e.g. I'm a developer/student in Hong Kong working on AI apps, usually coding in VS Code and browsing Chrome."
         )
         layout.addWidget(self.user_profile_edit)
 
         self.screen_watch_chk = QCheckBox(
-            "Always watch my screen in background (updates context only when screen changes)"
+            "Enable screen watching (low-CPU Smart mode by default)"
         )
         self.screen_watch_chk.setChecked(self._config.screen_watch_enabled)
         self.start_orb_chk = QCheckBox(
@@ -349,6 +359,56 @@ class SettingsDialog(QDialog):
         pin_hint.setStyleSheet("color: #6ab5c7; font-size: 10px;")
         pin_hint.setWordWrap(True)
         layout.addWidget(pin_hint)
+
+        layout.addStretch()
+        return tab
+
+    def _build_permissions_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(9)
+
+        hint = QLabel(
+            "Control whether J.A.R.V.I.S. can move your cursor/keyboard and decide exactly which "
+            "apps and websites it is allowed or blocked from opening."
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #77bed0; font-size: 11px;")
+        layout.addWidget(hint)
+
+        self.allow_pc_chk = QCheckBox(
+            "Allow J.A.R.V.I.S. to control my PC cursor & keyboard (move, click, type, hotkeys, scroll)"
+        )
+        self.allow_pc_chk.setChecked(self._config.allow_pc_control)
+        self.confirm_pc_chk = QCheckBox(
+            "Ask my confirmation before every cursor / keyboard / app-launch action (recommended)"
+        )
+        self.confirm_pc_chk.setChecked(self._config.confirm_pc_actions)
+        layout.addWidget(self.allow_pc_chk)
+        layout.addWidget(self.confirm_pc_chk)
+
+        layout.addWidget(QLabel("Allowed Apps (comma-separated; leave empty to allow any non-blocked app):"))
+        self.allowed_apps_edit = QPlainTextEdit(self._config.allowed_apps)
+        self.allowed_apps_edit.setFixedHeight(52)
+        layout.addWidget(self.allowed_apps_edit)
+
+        layout.addWidget(QLabel("Blocked Apps (ALWAYS denied — e.g. cmd, powershell, regedit):"))
+        self.blocked_apps_edit = QPlainTextEdit(self._config.blocked_apps)
+        self.blocked_apps_edit.setFixedHeight(52)
+        layout.addWidget(self.blocked_apps_edit)
+
+        layout.addWidget(QLabel("Allowed Websites / Domains (optional — leave empty to allow any non-blocked site):"))
+        self.allowed_domains_edit = QPlainTextEdit(self._config.allowed_domains)
+        self.allowed_domains_edit.setFixedHeight(48)
+        self.allowed_domains_edit.setPlaceholderText("e.g. youtube.com, github.com, google.com")
+        layout.addWidget(self.allowed_domains_edit)
+
+        layout.addWidget(QLabel("Blocked Websites / Domains (ALWAYS denied):"))
+        self.blocked_domains_edit = QPlainTextEdit(self._config.blocked_domains)
+        self.blocked_domains_edit.setFixedHeight(48)
+        self.blocked_domains_edit.setPlaceholderText("e.g. paypal.com, bank.com")
+        layout.addWidget(self.blocked_domains_edit)
 
         layout.addStretch()
         return tab
@@ -495,10 +555,17 @@ class SettingsDialog(QDialog):
         self._config.preferred_language = str(self.lang_combo.currentData())
         self._config.user_profile = self.user_profile_edit.toPlainText().strip()
         self._config.screen_watch_enabled = self.screen_watch_chk.isChecked()
+        self._config.screen_watch_mode = str(self.watch_mode_combo.currentData())
         self._config.screen_watch_interval_sec = float(self.watch_interval_spin.value())
         self._config.start_as_floating_orb = self.start_orb_chk.isChecked()
         self._config.keep_in_tray_on_close = self.tray_close_chk.isChecked()
         self._config.launch_at_startup = self.launch_startup_chk.isChecked()
+        self._config.allow_pc_control = self.allow_pc_chk.isChecked()
+        self._config.confirm_pc_actions = self.confirm_pc_chk.isChecked()
+        self._config.allowed_apps = self.allowed_apps_edit.toPlainText().strip()
+        self._config.blocked_apps = self.blocked_apps_edit.toPlainText().strip()
+        self._config.allowed_domains = self.allowed_domains_edit.toPlainText().strip()
+        self._config.blocked_domains = self.blocked_domains_edit.toPlainText().strip()
         self._config.hide_on_capture = self.hide_capture_chk.isChecked()
         self._config.always_on_top = self.on_top_chk.isChecked()
         self._config.voice_enabled = self.voice_chk.isChecked()

@@ -372,5 +372,42 @@ class TestWindowsIntegration(unittest.TestCase):
         self.assertTrue(JarvisConfig.from_dict(cfg.to_dict()).launch_at_startup)
 
 
+class TestPCControlAndPermissions(unittest.TestCase):
+    def test_app_allow_and_block_rules(self) -> None:
+        from jarvis.pc_control import check_app_permission
+
+        ok, _ = check_app_permission("chrome", allowed_raw="chrome, notepad", blocked_raw="powershell, cmd")
+        self.assertTrue(ok)
+        ok_blocked, reason = check_app_permission("powershell", allowed_raw="chrome, powershell", blocked_raw="powershell, cmd")
+        self.assertFalse(ok_blocked)
+        self.assertIn("Blocked", reason)
+        ok_not_listed, _ = check_app_permission("spotify", allowed_raw="chrome, notepad", blocked_raw="cmd")
+        self.assertFalse(ok_not_listed)
+
+    def test_domain_allow_and_block_rules(self) -> None:
+        from jarvis.pc_control import check_domain_permission
+
+        ok, _ = check_domain_permission("https://www.youtube.com/watch?v=1", allowed_raw="youtube.com, github.com")
+        self.assertTrue(ok)
+        ok_deny, _ = check_domain_permission("https://evil.com", allowed_raw="youtube.com")
+        self.assertFalse(ok_deny)
+        ok_blk, _ = check_domain_permission("https://paypal.com/login", blocked_raw="paypal.com")
+        self.assertFalse(ok_blk)
+
+    def test_pc_cursor_denied_when_disabled(self) -> None:
+        cfg = JarvisConfig(allow_pc_control=False, blocked_domains="paypal.com")
+        ex = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("AA", "ok"),
+            get_config=lambda: cfg,
+        )
+        res = ex.execute("click_mouse", {"x": 100, "y": 100})
+        self.assertIn("DENIED", res)
+        res_web = ex.execute("open_website", {"url": "https://paypal.com"})
+        self.assertIn("DENIED", res_web)
+        res_app = ex.execute("launch_app", {"app_name": "powershell"})
+        self.assertIn("DENIED", res_app)
+
+
 if __name__ == "__main__":
     unittest.main()

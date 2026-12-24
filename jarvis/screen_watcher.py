@@ -1,8 +1,12 @@
-"""Always-on background Screen Watcher for J.A.R.V.I.S. personal AI companion.
+"""Low-CPU Smart Screen Watcher for J.A.R.V.I.S.
 
-Quietly monitors screen changes at a low interval, deduplicates unchanged frames,
-tracks active window history, and maintains a rolling visual/OCR context buffer so
-J.A.R.V.I.S. always knows what you are looking at without manual screenshots.
+Modes:
+- "smart" (default, ~0% idle CPU): Only tracks the active window title in the background.
+  Screenshots and OCR run *on demand* right when you ask a question, cached by frame hash
+  so follow-up questions reuse the same result with zero wasted CPU.
+- "periodic": Optionally captures a tiny thumbnail every N seconds and only compresses /
+  runs OCR when the screen actually changes by more than the threshold.
+- "off": Manual SCAN SCREEN only.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ class ScreenSnapshot:
     ocr_text: str = ""
     width: int = 0
     height: int = 0
+    sig: Optional[List[int]] = None
 
 
 def compute_frame_signature(jpeg_bytes: bytes) -> Optional[List[int]]:
@@ -52,19 +57,21 @@ def frame_diff_ratio(sig_a: Optional[List[int]], sig_b: Optional[List[int]]) -> 
 
 
 class ScreenWatcher:
-    """Daemon thread that watches the screen and maintains a rolling context buffer."""
+    """Low-CPU background screen & active-window watcher with on-demand OCR caching."""
 
     def __init__(
         self,
-        get_interval_sec: Callable[[], float] = lambda: 4.0,
+        get_interval_sec: Callable[[], float] = lambda: 10.0,
+        get_mode: Callable[[], str] = lambda: "smart",
         should_extract_ocr: Callable[[], bool] = lambda: False,
         on_snapshot: Optional[Callable[[ScreenSnapshot], None]] = None,
         on_error: Optional[Callable[[str], None]] = None,
         max_history: int = 6,
-        change_threshold: float = 0.015,
+        change_threshold: float = 0.02,
         capture_fn: Optional[Callable[[], tuple[bytes, str, int, int]]] = None,
     ) -> None:
         self.get_interval_sec = get_interval_sec
+        self.get_mode = get_mode
         self.should_extract_ocr = should_extract_ocr
         self.on_snapshot = on_snapshot
         self.on_error = on_error
@@ -73,7 +80,11 @@ class ScreenWatcher:
 
         self._lock = threading.Lock()
         self._history: Deque[ScreenSnapshot] = deque(maxlen=max_history)
+        self._window_history: Deque[str] = deque(maxlen=8)
+        self._last_window_title: str = ""
         self._last_sig: Optional[List[int]] = None
+        self._cached_ocr_sig: Optional[List[int]] = None
+        self._cached_ocr_text: str = ""
         self._stop_event = threading.Event()
         self._paused = True
         self._thread: Optional[threading.Thread] = None
@@ -107,9 +118,34 @@ class ScreenWatcher:
     def clear(self) -> None:
         with self._lock:
             self._history.clear()
+            self._window_history.clear()
+            self._last_window_title = ""
             self._last_sig = None
+            self._cached_ocr_sig = None
+            self._cached_ocr_text = ""
 
-    def capture_once(self, force: bool = False) -> Optional[ScreenSnapshot]:
+    def poll_window_only(self) -> Optional[str]:
+        """Ultra-cheap active window tracker (~0% CPU, no screenshot or OCR)."""
+        win_info = get_active_window_info()
+        if not win_info:
+            return None
+        first_line = win_info.splitlines()[0].strip()
+        if first_line and first_line != self._last_window_title:
+            self._last_window_title = first_line
+            ts = datetime.now().strftime("%H:%M:%S")
+            with self._lock:
+                self._window_history.append(f"- {ts}: {first_line}")
+            if self.on_snapshot:
+                try:
+                    self.on_snapshot(
+                        ScreenSnapshot(timestamp=ts, window_info=win_info, jpeg_b64="")
+                    )
+                except Exception:
+                    pass
+            return first_line
+        return None
+
+    def capture_once(self, force: bool = False, run_ocr: Optional[bool] = None) -> Optional[ScreenSnapshot]:
         """Capture one frame and append to rolling history if the screen changed."""
         if self._capture_fn is not None:
             jpeg_bytes, b64, w, h = self._capture_fn()
@@ -124,12 +160,18 @@ class ScreenWatcher:
 
         self._last_sig = sig
         win_info = get_active_window_info()
+        should_ocr = self.should_extract_ocr() if run_ocr is None else bool(run_ocr)
         ocr_text = ""
-        if self.should_extract_ocr():
-            try:
-                ocr_text = extract_text_from_jpeg_b64(b64)
-            except Exception:
-                ocr_text = ""
+        if should_ocr:
+            if sig is not None and self._cached_ocr_sig is not None and frame_diff_ratio(self._cached_ocr_sig, sig) < 0.01:
+                ocr_text = self._cached_ocr_text
+            else:
+                try:
+                    ocr_text = extract_text_from_jpeg_b64(b64)
+                    self._cached_ocr_sig = sig
+                    self._cached_ocr_text = ocr_text
+                except Exception:
+                    ocr_text = ""
 
         snap = ScreenSnapshot(
             timestamp=datetime.now().strftime("%H:%M:%S"),
@@ -138,6 +180,7 @@ class ScreenWatcher:
             ocr_text=ocr_text,
             width=w,
             height=h,
+            sig=sig,
         )
         with self._lock:
             self._history.append(snap)
@@ -148,39 +191,71 @@ class ScreenWatcher:
                 pass
         return snap
 
+    def capture_for_query(self, need_ocr: bool) -> Optional[ScreenSnapshot]:
+        """Smart low-CPU capture invoked ONLY right when the user asks a question."""
+        try:
+            snap = self.capture_once(force=True, run_ocr=need_ocr)
+            return snap or self.latest_snapshot()
+        except Exception as exc:
+            if self.on_error:
+                try:
+                    self.on_error(str(exc))
+                except Exception:
+                    pass
+            return self.latest_snapshot()
+
     def build_watch_context(self, include_latest_ocr: bool = True) -> str:
-        """Format a compact timeline of recent screen observations for the AI."""
+        """Format a compact timeline of recent windows and latest watched screen for the AI."""
         with self._lock:
+            win_lines = list(self._window_history)
             snaps = list(self._history)
-        if not snaps:
+        if not win_lines and not snaps:
             return ""
+
         lines: List[str] = ["[Live Screen Watch Context]"]
-        for s in snaps[-4:]:
-            first_win = s.window_info.splitlines()[0] if s.window_info else f"Screen {s.width}x{s.height}"
-            lines.append(f"- {s.timestamp}: {first_win}")
-        latest = snaps[-1]
-        if include_latest_ocr and latest.ocr_text:
-            snippet = latest.ocr_text[:4500]
-            lines.append(f"\n[Latest Watched Screen Details ({latest.timestamp})]\n{snippet}")
-        elif latest.window_info:
-            lines.append(f"\n[Current Windows ({latest.timestamp})]\n{latest.window_info}")
+        if win_lines:
+            lines.extend(win_lines[-5:])
+        else:
+            for s in snaps[-4:]:
+                first_win = s.window_info.splitlines()[0] if s.window_info else f"Screen {s.width}x{s.height}"
+                lines.append(f"- {s.timestamp}: {first_win}")
+
+        if snaps:
+            latest = snaps[-1]
+            if include_latest_ocr and latest.ocr_text:
+                snippet = latest.ocr_text[:4500]
+                lines.append(f"\n[Latest Watched Screen Details ({latest.timestamp})]\n{snippet}")
+            elif latest.window_info:
+                lines.append(f"\n[Current Windows ({latest.timestamp})]\n{latest.window_info}")
         return "\n".join(lines)
 
     def _loop(self) -> None:
+        last_periodic_ts = 0.0
         while not self._stop_event.is_set():
             if not self._paused:
+                mode = (self.get_mode() or "smart").lower()
                 try:
-                    self.capture_once(force=False)
+                    # Cheap active-window tracking uses nearly 0% CPU
+                    if mode in ("smart", "periodic"):
+                        self.poll_window_only()
+                    # Heavy screenshot capture ONLY runs in explicit "periodic" mode, never "smart"
+                    if mode == "periodic":
+                        interval = max(4.0, float(self.get_interval_sec() or 10.0))
+                        now = time.time()
+                        if now - last_periodic_ts >= interval:
+                            last_periodic_ts = now
+                            # Never burn CPU running OCR during idle background loop!
+                            self.capture_once(force=False, run_ocr=False)
                 except Exception as exc:
                     if self.on_error:
                         try:
                             self.on_error(str(exc))
                         except Exception:
                             pass
-            interval = max(1.5, float(self.get_interval_sec() or 4.0))
-            # Sleep in short slices so stop/pause responds quickly
+
+            sleep_sec = 2.0
             waited = 0.0
-            while waited < interval and not self._stop_event.is_set():
-                step = min(0.25, interval - waited)
+            while waited < sleep_sec and not self._stop_event.is_set():
+                step = min(0.25, sleep_sec - waited)
                 time.sleep(step)
                 waited += step

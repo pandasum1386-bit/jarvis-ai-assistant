@@ -114,12 +114,21 @@ class JarvisConfig:
     preferred_language: str = "Auto (match user)"
     user_profile: str = ""
 
-    # Always-On Personal Companion & Screen Watcher
+    # Always-On Personal Companion & Low-CPU Screen Watcher
     screen_watch_enabled: bool = True
-    screen_watch_interval_sec: float = 4.0
+    screen_watch_mode: str = "smart"  # "smart" (~0% CPU, on-demand capture), "periodic", or "off"
+    screen_watch_interval_sec: float = 10.0
     start_as_floating_orb: bool = False
     keep_in_tray_on_close: bool = True
     launch_at_startup: bool = False
+
+    # PC Cursor Control & App/Website Permissions (opt-in safety)
+    allow_pc_control: bool = False
+    confirm_pc_actions: bool = True
+    allowed_apps: str = "chrome, edge, firefox, notepad, calc, explorer, code, spotify, paint, word, excel"
+    blocked_apps: str = "cmd, powershell, pwsh, regedit, taskmgr, diskpart, format, wscript, cscript"
+    allowed_domains: str = ""
+    blocked_domains: str = ""
 
     # Behavior & safety
     system_prompt: str = DEFAULT_SYSTEM_PROMPT

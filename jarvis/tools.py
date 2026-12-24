@@ -194,6 +194,76 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": ["name"],
         },
     },
+    {
+        "name": "launch_app",
+        "description": "Open a desktop application (e.g. chrome, edge, notepad, calc, explorer, code) if allowed by the user's permission rules.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "app_name": {"type": "string", "description": "Application name, alias, or executable path."}
+            },
+            "required": ["app_name"],
+        },
+    },
+    {
+        "name": "move_mouse",
+        "description": "Move the PC mouse cursor smoothly to screen coordinates (x, y). Requires PC Control enabled in Settings.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "Horizontal pixel coordinate on primary screen."},
+                "y": {"type": "integer", "description": "Vertical pixel coordinate on primary screen."},
+            },
+            "required": ["x", "y"],
+        },
+    },
+    {
+        "name": "click_mouse",
+        "description": "Move to (x, y) and click the mouse button. Requires PC Control enabled in Settings.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer", "description": "Optional X coordinate."},
+                "y": {"type": "integer", "description": "Optional Y coordinate."},
+                "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button."},
+                "double": {"type": "boolean", "description": "Double-click if true."},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "type_text",
+        "description": "Type text (English or Chinese) into the currently focused window. Requires PC Control enabled in Settings.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "Text to type."}
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "press_hotkey",
+        "description": "Press a keyboard key or shortcut combo (e.g. 'enter', 'ctrl+t', 'ctrl+l', 'alt+tab'). Requires PC Control enabled.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "keys": {"type": "string", "description": "Key combo joined with '+'."}
+            },
+            "required": ["keys"],
+        },
+    },
+    {
+        "name": "scroll_screen",
+        "description": "Scroll the active window up (positive) or down (negative). Requires PC Control enabled.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "amount": {"type": "integer", "description": "Scroll steps (positive=up, negative=down)."}
+            },
+            "required": ["amount"],
+        },
+    },
 ]
 
 
@@ -302,8 +372,24 @@ class ToolExecutor:
         self.last_captured_summary = summary
         return f"{summary}. The screenshot image has been attached for your visual inspection."
 
+    def _check_web_allowed(self, url: str) -> Optional[str]:
+        if self.get_config is None:
+            return None
+        from .pc_control import check_domain_permission
+
+        cfg = self.get_config()
+        allowed, reason = check_domain_permission(
+            url,
+            allowed_raw=getattr(cfg, "allowed_domains", ""),
+            blocked_raw=getattr(cfg, "blocked_domains", ""),
+        )
+        return None if allowed else reason
+
     def _tool_open_website(self, args: Dict[str, Any]) -> str:
         url = validate_http_url(str(args.get("url", "")))
+        deny = self._check_web_allowed(url)
+        if deny:
+            return f"DENIED: {deny}"
         webbrowser.open(url, new=2)
         return f"Opened website in default browser: {url}"
 
@@ -320,11 +406,17 @@ class ToolExecutor:
             "youtube": f"https://www.youtube.com/results?search_query={encoded}",
         }
         url = urls.get(engine, urls["google"])
+        deny = self._check_web_allowed(url)
+        if deny:
+            return f"DENIED: {deny}"
         webbrowser.open(url, new=2)
         return f"Opened {engine} search in browser for '{query}': {url}"
 
     def _tool_fetch_webpage(self, args: Dict[str, Any]) -> str:
         url = validate_http_url(str(args.get("url", "")))
+        deny = self._check_web_allowed(url)
+        if deny:
+            return f"DENIED: {deny}"
         resp = requests.get(
             url,
             timeout=15,
@@ -491,4 +583,90 @@ class ToolExecutor:
         cfg = self.get_config()
         name = str(args.get("name", "")).strip()
         return load_skill_content(cfg, name)
+
+    def _require_pc_control(self, action_desc: str) -> Optional[str]:
+        if self.get_config is None:
+            return "DENIED: PC Control configuration is not connected."
+        cfg = self.get_config()
+        if not getattr(cfg, "allow_pc_control", False):
+            return (
+                "DENIED: PC Cursor Control is currently OFF. "
+                "Turn on 'PC Control' in the HUD or Settings → PC CONTROL & PERMISSIONS."
+            )
+        if getattr(cfg, "confirm_pc_actions", True) and self.confirm_cb is not None:
+            ok = self.confirm_cb("Allow PC Action?", f"J.A.R.V.I.S. wants to:\n\n{action_desc}")
+            if not ok:
+                return f"CANCELLED by user: {action_desc}"
+        return None
+
+    def _tool_launch_app(self, args: Dict[str, Any]) -> str:
+        app_name = str(args.get("app_name", "")).strip()
+        if not app_name:
+            raise ValueError("app_name cannot be empty.")
+        from .pc_control import check_app_permission, launch_application
+
+        if self.get_config is not None:
+            cfg = self.get_config()
+            allowed, reason = check_app_permission(
+                app_name,
+                allowed_raw=getattr(cfg, "allowed_apps", ""),
+                blocked_raw=getattr(cfg, "blocked_apps", ""),
+            )
+            if not allowed:
+                return f"DENIED: {reason}"
+            if getattr(cfg, "confirm_pc_actions", True) and self.confirm_cb is not None:
+                if not self.confirm_cb("Launch Application?", f"Open '{app_name}'?"):
+                    return f"CANCELLED by user: launching '{app_name}' was declined."
+        return launch_application(app_name)
+
+    def _tool_move_mouse(self, args: Dict[str, Any]) -> str:
+        x, y = int(args["x"]), int(args["y"])
+        deny = self._require_pc_control(f"Move mouse cursor to ({x}, {y})")
+        if deny:
+            return deny
+        from .pc_control import move_mouse_smooth
+
+        tx, ty = move_mouse_smooth(x, y)
+        return f"Moved mouse cursor to ({tx}, {ty})."
+
+    def _tool_click_mouse(self, args: Dict[str, Any]) -> str:
+        x = int(args["x"]) if "x" in args and args["x"] is not None else None
+        y = int(args["y"]) if "y" in args and args["y"] is not None else None
+        button = str(args.get("button", "left"))
+        double = bool(args.get("double", False))
+        loc = f"({x}, {y})" if (x is not None and y is not None) else "current cursor position"
+        deny = self._require_pc_control(f"{'Double-click' if double else 'Click'} {button} mouse at {loc}")
+        if deny:
+            return deny
+        from .pc_control import click_mouse
+
+        return click_mouse(x=x, y=y, button=button, double=double)
+
+    def _tool_type_text(self, args: Dict[str, Any]) -> str:
+        text = str(args.get("text", ""))
+        preview = text[:120] + ("..." if len(text) > 120 else "")
+        deny = self._require_pc_control(f"Type text into active window:\n{preview}")
+        if deny:
+            return deny
+        from .pc_control import type_text_unicode
+
+        return type_text_unicode(text)
+
+    def _tool_press_hotkey(self, args: Dict[str, Any]) -> str:
+        keys = str(args.get("keys", "")).strip()
+        deny = self._require_pc_control(f"Press keyboard shortcut: {keys}")
+        if deny:
+            return deny
+        from .pc_control import press_hotkey
+
+        return press_hotkey(keys)
+
+    def _tool_scroll_screen(self, args: Dict[str, Any]) -> str:
+        amount = int(args.get("amount", -5))
+        deny = self._require_pc_control(f"Scroll screen by {amount} step(s)")
+        if deny:
+            return deny
+        from .pc_control import scroll_screen
+
+        return scroll_screen(amount)
 

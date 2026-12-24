@@ -47,135 +47,152 @@ from .voice import VoiceEngine, listen_once
 
 MAIN_QSS = """
 QWidget#rootFrame {
-    background-color: rgba(6, 15, 24, 242);
-    border: 1.5px solid #00c8e6;
-    border-radius: 14px;
+    background-color: rgba(5, 12, 20, 246);
+    border: 1.5px solid rgba(0, 229, 255, 0.72);
+    border-radius: 16px;
 }
 QWidget#titleBar {
-    background-color: rgba(9, 25, 40, 220);
-    border-top-left-radius: 13px;
-    border-top-right-radius: 13px;
-    border-bottom: 1px solid #0e4a5e;
+    background-color: rgba(8, 22, 36, 238);
+    border-top-left-radius: 15px;
+    border-top-right-radius: 15px;
+    border-bottom: 1px solid rgba(0, 229, 255, 0.24);
 }
 QFrame#sidePanel {
-    background-color: rgba(7, 20, 32, 225);
-    border: 1px solid #0f4458;
-    border-radius: 10px;
+    background-color: rgba(7, 18, 30, 228);
+    border: 1px solid rgba(0, 212, 240, 0.26);
+    border-radius: 12px;
 }
 QFrame#card {
-    background-color: rgba(10, 28, 44, 190);
-    border: 1px solid #134d63;
-    border-radius: 8px;
+    background-color: rgba(11, 27, 43, 198);
+    border: 1px solid rgba(0, 200, 230, 0.22);
+    border-radius: 10px;
 }
 QLabel {
-    color: #d7f6ff;
-    font-family: "Segoe UI", "Consolas", sans-serif;
+    color: #dff7ff;
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 QLabel#titleText {
     color: #00e5ff;
     font-size: 15px;
-    font-weight: bold;
-    letter-spacing: 3px;
+    font-weight: 700;
+    letter-spacing: 3.5px;
 }
 QLabel#subtle {
-    color: #77bed0;
+    color: #78bfd1;
     font-size: 11px;
 }
 QLabel#sectionTitle {
-    color: #00e5ff;
+    color: #00d8f5;
     font-size: 10px;
-    font-weight: bold;
-    letter-spacing: 1.5px;
+    font-weight: 700;
+    letter-spacing: 1.8px;
 }
 QPushButton {
-    background-color: #0c2638;
-    color: #b7f2ff;
-    border: 1px solid #18647d;
-    border-radius: 6px;
-    padding: 6px 10px;
+    background-color: rgba(14, 38, 56, 220);
+    color: #c8f5ff;
+    border: 1px solid rgba(0, 200, 230, 0.36);
+    border-radius: 7px;
+    padding: 7px 10px;
     font-size: 11px;
-    font-weight: bold;
+    font-weight: 600;
 }
 QPushButton:hover {
-    background-color: #13415c;
+    background-color: rgba(20, 64, 92, 240);
     border-color: #00e5ff;
     color: #ffffff;
 }
 QPushButton:disabled {
-    color: #4b7382;
-    border-color: #193744;
-    background-color: #081822;
+    color: #4f7887;
+    border-color: rgba(40, 82, 98, 0.45);
+    background-color: rgba(8, 22, 32, 160);
 }
 QPushButton#winBtn {
     background-color: transparent;
     border: none;
-    color: #8adff0;
+    color: #96e3f5;
     font-size: 13px;
-    padding: 4px 10px;
-    border-radius: 5px;
+    padding: 5px 10px;
+    border-radius: 6px;
 }
 QPushButton#winBtn:hover {
-    background-color: rgba(0, 229, 255, 45);
+    background-color: rgba(0, 229, 255, 40);
     color: #ffffff;
 }
 QPushButton#closeBtn {
     background-color: transparent;
     border: none;
-    color: #8adff0;
+    color: #96e3f5;
     font-size: 13px;
-    padding: 4px 10px;
-    border-radius: 5px;
+    padding: 5px 11px;
+    border-radius: 6px;
 }
 QPushButton#closeBtn:hover {
-    background-color: #cc2936;
+    background-color: #d62839;
     color: #ffffff;
 }
 QPushButton#sendBtn {
-    background-color: #00cce6;
-    color: #031018;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #00d4f5, stop:1 #00a9d6);
+    color: #04111b;
     border: none;
-    border-radius: 8px;
+    border-radius: 9px;
     padding: 10px 18px;
     font-size: 12px;
-    font-weight: bold;
-    letter-spacing: 1px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
 }
 QPushButton#sendBtn:hover {
-    background-color: #4deeff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #55f0ff, stop:1 #00d4f5);
 }
 QPushButton#sendBtn:disabled {
-    background-color: #164454;
+    background-color: #163d4d;
     color: #5b8796;
 }
 QTextBrowser#chatView {
-    background-color: rgba(5, 13, 21, 215);
-    border: 1px solid #0f4458;
-    border-radius: 10px;
-    padding: 10px;
-    color: #e4faff;
-    font-family: "Segoe UI", sans-serif;
+    background-color: rgba(4, 11, 19, 220);
+    border: 1px solid rgba(0, 212, 240, 0.24);
+    border-radius: 12px;
+    padding: 12px;
+    color: #eafbff;
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
     font-size: 13px;
 }
 QTextBrowser#toolLog {
-    background-color: rgba(4, 12, 19, 200);
-    border: 1px solid #0e3b4c;
-    border-radius: 6px;
-    color: #7ee3f5;
+    background-color: rgba(3, 10, 17, 210);
+    border: 1px solid rgba(0, 180, 210, 0.2);
+    border-radius: 8px;
+    color: #82e3f5;
     font-family: "Consolas", "Courier New", monospace;
     font-size: 10px;
-    padding: 4px;
+    padding: 6px;
 }
 QPlainTextEdit#inputBox {
-    background-color: #0a1b29;
-    color: #ecfcff;
-    border: 1.5px solid #165c73;
-    border-radius: 8px;
-    padding: 8px;
+    background-color: rgba(9, 24, 38, 235);
+    color: #f0fdff;
+    border: 1.5px solid rgba(0, 200, 230, 0.42);
+    border-radius: 10px;
+    padding: 9px 11px;
     font-size: 13px;
-    font-family: "Segoe UI", sans-serif;
+    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 QPlainTextEdit#inputBox:focus {
     border-color: #00e5ff;
+    background-color: rgba(11, 30, 46, 245);
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 7px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(0, 212, 240, 0.35);
+    border-radius: 3px;
+    min-height: 24px;
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(0, 229, 255, 0.72);
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
 }
 """
 
@@ -244,9 +261,10 @@ class JarvisMainWindow(QMainWindow):
         self._apply_window_flags()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        # Always-on background Screen Watcher
+        # Always-on low-CPU Smart Screen Watcher
         self.screen_watcher = ScreenWatcher(
             get_interval_sec=lambda: self.config.screen_watch_interval_sec,
+            get_mode=lambda: self.config.screen_watch_mode,
             should_extract_ocr=lambda: not self.config.expects_image_vision(),
             on_snapshot=lambda snap: self.watch_snapshot_logged.emit(
                 snap.window_info.splitlines()[0] if snap.window_info else f"Frame {snap.width}x{snap.height}"
@@ -469,10 +487,15 @@ class JarvisMainWindow(QMainWindow):
         qa_hdr.setObjectName("sectionTitle")
         ql.addWidget(qa_hdr)
 
-        self.watch_btn = QPushButton("ALWAYS WATCH: ON")
-        self.watch_btn.setToolTip("Continuously watch your screen in background so JARVIS always knows what you see")
+        self.watch_btn = QPushButton("SMART WATCH: ON")
+        self.watch_btn.setToolTip("Low-CPU Smart Watch tracks active window and captures on demand when you ask")
         self.watch_btn.clicked.connect(self._toggle_screen_watch)
         ql.addWidget(self.watch_btn)
+
+        self.pc_control_btn = QPushButton("PC CURSOR: OFF")
+        self.pc_control_btn.setToolTip("Allow J.A.R.V.I.S. to move cursor, click, type, and use hotkeys")
+        self.pc_control_btn.clicked.connect(self._toggle_pc_control)
+        ql.addWidget(self.pc_control_btn)
 
         row1 = QHBoxLayout()
         self.scan_btn = QPushButton("SCAN SCREEN")
@@ -655,12 +678,21 @@ class JarvisMainWindow(QMainWindow):
         if self.screen_watcher.is_watching():
             self.screen_watcher.pause()
             self.config.screen_watch_enabled = False
-            self._append_tool_log("screen_watch", "Paused background screen watching")
+            self._append_tool_log("screen_watch", "Paused screen watching")
         else:
             self.config.screen_watch_enabled = True
+            if self.config.screen_watch_mode == "off":
+                self.config.screen_watch_mode = "smart"
             self.screen_watcher.start()
-            self._append_tool_log("screen_watch", "Always-on background screen watch ACTIVE")
+            self._append_tool_log("screen_watch", f"Watch ACTIVE ({self.config.screen_watch_mode} low-CPU mode)")
         save_config(self.config)
+        self._sync_watch_ui()
+
+    def _toggle_pc_control(self) -> None:
+        self.config.allow_pc_control = not self.config.allow_pc_control
+        save_config(self.config)
+        state = "ON" if self.config.allow_pc_control else "OFF"
+        self._append_tool_log("pc_control", f"PC cursor & keyboard control set to {state}")
         self._sync_watch_ui()
 
     def _sync_watch_ui(self) -> None:
@@ -670,12 +702,21 @@ class JarvisMainWindow(QMainWindow):
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.update_tooltip()
         self.quick_bar.set_status(self.reactor.state(), watching, live_on)
-        self.watch_btn.setText("ALWAYS WATCH: ON" if watching else "ALWAYS WATCH: OFF")
+        mode_lbl = self.config.screen_watch_mode.upper()
+        self.watch_btn.setText(f"{mode_lbl} WATCH: ON" if watching else "WATCH: OFF")
         self.watch_btn.setStyleSheet(
-            "background-color: #2b2408; color: #ffca28; border: 1px solid #ffb800;"
+            "background-color: rgba(48, 36, 8, 220); color: #ffd147; border: 1px solid rgba(255, 190, 26, 0.72);"
             if watching
             else ""
         )
+        if getattr(self, "pc_control_btn", None) is not None:
+            pc_on = bool(self.config.allow_pc_control)
+            self.pc_control_btn.setText("PC CURSOR: ON" if pc_on else "PC CURSOR: OFF")
+            self.pc_control_btn.setStyleSheet(
+                "background-color: rgba(8, 46, 36, 220); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.72);"
+                if pc_on
+                else ""
+            )
         if getattr(self, "_tray_watch_action", None) is not None:
             self._tray_watch_action.setChecked(watching)
 
@@ -1025,22 +1066,21 @@ class JarvisMainWindow(QMainWindow):
         img_desc = self._attached_image_desc
         self._clear_attachment()
 
-        # Always-On Screen Watch: attach latest watched screen context automatically!
-        watch_context = ""
-        if self.screen_watcher.is_watching():
-            watch_context = self.screen_watcher.build_watch_context(
-                include_latest_ocr=not self.config.expects_image_vision()
-            )
-            if not img_b64 and self.config.expects_image_vision():
-                img_b64 = self.screen_watcher.latest_image_b64()
-                if img_b64:
-                    img_desc = "Live Screen Watch"
-
+        # Low-CPU Smart Watch: only take fresh screenshot / cached OCR right when asking a question
+        want_smart_capture = (
+            self.screen_watcher.is_watching()
+            and self.config.screen_watch_mode in ("smart", "periodic")
+            and not img_b64
+        )
         display_user = text + (f"\n[Attached: {img_desc}]" if img_b64 else "")
         self._append_chat("YOU", display_user, "#ffb800", "rgba(255,184,0,0.08)", align="right")
 
         # If Gemini Live session is running, send straight into the live stream!
         if self._live_session and self._live_session.is_running():
+            if not img_b64 and want_smart_capture:
+                snap = self.screen_watcher.capture_for_query(need_ocr=False)
+                if snap and snap.jpeg_b64:
+                    img_b64 = snap.jpeg_b64
             if img_b64:
                 self._live_session.send_screen_frame(img_b64)
             self._live_session.send_text(text)
@@ -1057,11 +1097,24 @@ class JarvisMainWindow(QMainWindow):
 
         def _worker() -> None:
             try:
+                active_img = img_b64
+                watch_context = ""
+                if want_smart_capture:
+                    need_ocr = not cfg_snapshot.expects_image_vision()
+                    snap = self.screen_watcher.capture_for_query(need_ocr=need_ocr)
+                    watch_context = self.screen_watcher.build_watch_context(include_latest_ocr=need_ocr)
+                    if snap and snap.jpeg_b64 and cfg_snapshot.expects_image_vision():
+                        active_img = snap.jpeg_b64
+                elif self.screen_watcher.is_watching():
+                    watch_context = self.screen_watcher.build_watch_context(
+                        include_latest_ocr=not cfg_snapshot.expects_image_vision()
+                    )
+
                 client = JarvisAIClient(cfg_snapshot)
                 reply = client.run_turn(
                     history=history_snapshot,
                     user_text=text,
-                    image_b64_jpeg=img_b64,
+                    image_b64_jpeg=active_img,
                     executor=self.executor,
                     on_status=lambda s: self.status_changed.emit(s),
                     on_tool_log=lambda n, r: self.tool_logged.emit(n, r),
