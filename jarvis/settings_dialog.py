@@ -378,14 +378,19 @@ class SettingsDialog(QDialog):
         layout.addWidget(hint)
 
         self.allow_pc_chk = QCheckBox(
-            "Allow J.A.R.V.I.S. to control my PC cursor & keyboard (move, click, type, hotkeys, scroll)"
+            "Allow J.A.R.V.I.S. / OpenClaw mode (let AI control File Explorer, apps & cursor)"
         )
         self.allow_pc_chk.setChecked(self._config.allow_pc_control)
+        self.virtual_cursor_chk = QCheckBox(
+            "Use dedicated BLUE AI cursor only (never hijack my real mouse — recommended)"
+        )
+        self.virtual_cursor_chk.setChecked(self._config.virtual_cursor_only)
         self.confirm_pc_chk = QCheckBox(
             "Ask my confirmation before every cursor / keyboard / app-launch action (recommended)"
         )
         self.confirm_pc_chk.setChecked(self._config.confirm_pc_actions)
         layout.addWidget(self.allow_pc_chk)
+        layout.addWidget(self.virtual_cursor_chk)
         layout.addWidget(self.confirm_pc_chk)
 
         layout.addWidget(QLabel("Allowed Apps (comma-separated; leave empty to allow any non-blocked app):"))
@@ -561,6 +566,7 @@ class SettingsDialog(QDialog):
         self._config.keep_in_tray_on_close = self.tray_close_chk.isChecked()
         self._config.launch_at_startup = self.launch_startup_chk.isChecked()
         self._config.allow_pc_control = self.allow_pc_chk.isChecked()
+        self._config.virtual_cursor_only = self.virtual_cursor_chk.isChecked()
         self._config.confirm_pc_actions = self.confirm_pc_chk.isChecked()
         self._config.allowed_apps = self.allowed_apps_edit.toPlainText().strip()
         self._config.blocked_apps = self.blocked_apps_edit.toPlainText().strip()

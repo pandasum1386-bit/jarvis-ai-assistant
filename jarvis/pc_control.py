@@ -343,3 +343,179 @@ def launch_application(app_name: str) -> str:
     else:
         subprocess.Popen([target])
     return f"Launched application: {cleaned} ({target})"
+
+
+# ------------------------------------------------------------------
+# OpenClaw-style File Explorer automation (no real-mouse hijacking)
+# ------------------------------------------------------------------
+_SKIP_SEARCH_DIRS = {
+    "$recycle.bin",
+    "system volume information",
+    "windows.old",
+    "winsxs",
+    "__pycache__",
+    "node_modules",
+}
+
+
+def resolve_search_directory(search_dir: str, fallback_workspace: str = "") -> str:
+    """Resolve friendly Chinese/English folder names (e.g. '下載', '桌面', 'D:\\') to real paths."""
+    raw = (search_dir or "").strip()
+    if not raw:
+        return fallback_workspace or str(os.path.expanduser("~"))
+
+    low = raw.lower()
+    home = os.path.expanduser("~")
+    aliases = {
+        "desktop": os.path.join(home, "Desktop"),
+        "桌面": os.path.join(home, "Desktop"),
+        "downloads": os.path.join(home, "Downloads"),
+        "download": os.path.join(home, "Downloads"),
+        "下載": os.path.join(home, "Downloads"),
+        "下载": os.path.join(home, "Downloads"),
+        "documents": os.path.join(home, "Documents"),
+        "docs": os.path.join(home, "Documents"),
+        "文件": os.path.join(home, "Documents"),
+        "文档": os.path.join(home, "Documents"),
+        "pictures": os.path.join(home, "Pictures"),
+        "圖片": os.path.join(home, "Pictures"),
+        "图片": os.path.join(home, "Pictures"),
+        "videos": os.path.join(home, "Videos"),
+        "影片": os.path.join(home, "Videos"),
+        "music": os.path.join(home, "Music"),
+        "音樂": os.path.join(home, "Music"),
+        "home": home,
+        "workspace": fallback_workspace or home,
+    }
+    if low in aliases:
+        return aliases[low]
+    # Drive letter like "C", "C:", "D:"
+    if len(raw) in (1, 2) and raw[0].isalpha() and (len(raw) == 1 or raw[1] == ":"):
+        return f"{raw[0].upper()}:\\"
+    return os.path.abspath(os.path.expanduser(raw))
+
+
+def find_files_fast(
+    root_dir: str,
+    query: str,
+    max_results: int = 12,
+    max_seconds: float = 8.0,
+) -> List[str]:
+    """Fast recursive file search supporting substring or wildcard (e.g. '*.exe', 'setup.exe')."""
+    import fnmatch
+
+    cleaned = (query or "").strip().lower()
+    if not cleaned:
+        return []
+    is_glob = any(ch in cleaned for ch in ("*", "?"))
+    deadline = time.time() + max(1.0, float(max_seconds))
+    matches: List[str] = []
+
+    if not os.path.isdir(root_dir):
+        return []
+
+    for dirpath, dirnames, filenames in os.walk(root_dir):
+        if time.time() > deadline:
+            break
+        dirnames[:] = [d for d in dirnames if d.lower() not in _SKIP_SEARCH_DIRS]
+        for fname in filenames:
+            low_name = fname.lower()
+            hit = fnmatch.fnmatch(low_name, cleaned) if is_glob else (cleaned in low_name)
+            if hit:
+                matches.append(os.path.join(dirpath, fname))
+                if len(matches) >= max_results:
+                    return matches
+    return matches
+
+
+def get_explorer_window_rect() -> Optional[Tuple[int, int, int, int]]:
+    """Return (left, top, right, bottom) of the topmost File Explorer window on Windows."""
+    if not sys.platform.startswith("win"):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        found: List[Tuple[int, int, int, int]] = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def _enum_cb(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            cls_buf = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, cls_buf, 64)
+            if cls_buf.value == "CabinetWClass":
+                rect = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    if rect.right - rect.left > 250 and rect.bottom - rect.top > 200:
+                        found.append((int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)))
+                        return False
+            return True
+
+        user32.EnumWindows(_enum_cb, 0)
+        return found[0] if found else None
+    except Exception:
+        return None
+
+
+def open_explorer_folder(folder_path: str) -> None:
+    """Open Windows File Explorer directly at `folder_path`."""
+    if sys.platform.startswith("win"):
+        subprocess.Popen(["explorer.exe", str(folder_path)])
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder_path)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder_path)])
+
+
+def open_explorer_select(file_path: str) -> None:
+    """Open Windows File Explorer and highlight `file_path` without touching the user's mouse."""
+    if sys.platform.startswith("win"):
+        subprocess.Popen(f'explorer.exe /select,"{file_path}"')
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(file_path)])
+    else:
+        subprocess.Popen(["xdg-open", os.path.dirname(file_path)])
+
+
+def open_file_properties_windows(file_path: str) -> bool:
+    """Open the genuine Windows File Properties (內容) dialog via ShellExecuteExW."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        SEE_MASK_INVOKEIDLIST = 0x0000000C
+        SW_SHOW = 5
+
+        class SHELLEXECUTEINFOW(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("fMask", ctypes.c_ulong),
+                ("hwnd", wintypes.HWND),
+                ("lpVerb", wintypes.LPCWSTR),
+                ("lpFile", wintypes.LPCWSTR),
+                ("lpParameters", wintypes.LPCWSTR),
+                ("lpDirectory", wintypes.LPCWSTR),
+                ("nShow", ctypes.c_int),
+                ("hInstApp", wintypes.HINSTANCE),
+                ("lpIDList", ctypes.c_void_p),
+                ("lpClass", wintypes.LPCWSTR),
+                ("hkeyClass", wintypes.HKEY),
+                ("dwHotKey", wintypes.DWORD),
+                ("hIcon", wintypes.HANDLE),
+                ("hProcess", wintypes.HANDLE),
+            ]
+
+        sei = SHELLEXECUTEINFOW()
+        sei.cbSize = ctypes.sizeof(sei)
+        sei.fMask = SEE_MASK_INVOKEIDLIST
+        sei.lpVerb = "properties"
+        sei.lpFile = str(file_path)
+        sei.nShow = SW_SHOW
+        return bool(ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)))  # type: ignore[attr-defined]
+    except Exception:
+        return False
+

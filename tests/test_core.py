@@ -409,5 +409,66 @@ class TestPCControlAndPermissions(unittest.TestCase):
         self.assertIn("DENIED", res_app)
 
 
+class TestOpenClawExplorerAndBlueCursor(unittest.TestCase):
+    def test_find_files_fast_and_dir_aliases(self) -> None:
+        from jarvis.pc_control import find_files_fast, resolve_search_directory
+
+        self.assertTrue(resolve_search_directory("下載").endswith("Downloads"))
+        self.assertTrue(resolve_search_directory("桌面").endswith("Desktop"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sub = root / "tools"
+            sub.mkdir()
+            exe = sub / "MyHelperApp.exe"
+            exe.write_bytes(b"MZ")
+            hits = find_files_fast(str(root), "MyHelperApp.exe")
+            self.assertEqual(len(hits), 1)
+            self.assertTrue(hits[0].endswith("MyHelperApp.exe"))
+            glob_hits = find_files_fast(str(root), "*.exe")
+            self.assertEqual(len(glob_hits), 1)
+
+    def test_explorer_find_and_inspect_emits_blue_cursor_steps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "demo_tool.exe"
+            target.write_bytes(b"MZ")
+            cfg = JarvisConfig(
+                allow_pc_control=True,
+                virtual_cursor_only=True,
+                confirm_pc_actions=False,
+                allowed_apps="explorer, chrome",
+                blocked_apps="cmd, powershell",
+            )
+            cursor_events = []
+            ex = ToolExecutor(
+                get_workspace_dir=lambda: str(root),
+                capture_screen_cb=lambda _m: ("AA", "ok"),
+                get_config=lambda: cfg,
+                on_cursor_action=lambda x, y, lbl, clk: cursor_events.append((x, y, lbl, clk)),
+            )
+            with patch("jarvis.pc_control.open_explorer_folder") as mock_open, patch(
+                "jarvis.pc_control.open_explorer_select"
+            ) as mock_sel, patch(
+                "jarvis.pc_control.open_file_properties_windows", return_value=True
+            ) as mock_props, patch(
+                "jarvis.pc_control.get_explorer_window_rect", return_value=(100, 100, 1100, 800)
+            ), patch("time.sleep"):
+                res = ex.execute(
+                    "explorer_find_and_inspect",
+                    {"query": "demo_tool.exe", "search_dir": str(root), "action": "properties"},
+                )
+
+            mock_open.assert_called_once()
+            mock_sel.assert_called_once_with(str(target))
+            mock_props.assert_called_once_with(str(target))
+            self.assertIn("blue AI cursor", res)
+            self.assertIn("Properties", res)
+            labels = " | ".join(e[2] for e in cursor_events)
+            self.assertIn("檔案總管", labels)
+            self.assertIn("搜尋欄", labels)
+            self.assertIn("demo_tool.exe", labels)
+            self.assertIn("內容", labels)
+
+
 if __name__ == "__main__":
     unittest.main()

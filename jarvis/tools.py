@@ -264,6 +264,34 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": ["amount"],
         },
     },
+    {
+        "name": "explorer_find_and_inspect",
+        "description": (
+            "OpenClaw-style autonomous File Explorer workflow using J.A.R.V.I.S.'s dedicated BLUE AI cursor "
+            "(without hijacking the user's real mouse). From ONE prompt it: opens File Explorer at the target "
+            "folder/drive, moves the blue cursor to the top-right search bar, searches for the filename (e.g. "
+            "xxx.exe), highlights the found file, and right-clicks to open its Properties (內容) dialog (or selects/opens it)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Filename or wildcard to search for (e.g. 'setup.exe', '*.exe', 'report').",
+                },
+                "search_dir": {
+                    "type": "string",
+                    "description": "Folder or drive to search in (e.g. 'D:\\', 'C:\\Users', '下載', '桌面', 'Documents', or empty for mounted workspace).",
+                },
+                "action": {
+                    "type": "string",
+                    "enum": ["properties", "select", "open"],
+                    "description": "What to do after finding the file: 'properties' (open File Properties/內容, default), 'select' (highlight in Explorer), or 'open' (launch/open file).",
+                },
+            },
+            "required": ["query"],
+        },
+    },
 ]
 
 
@@ -344,6 +372,7 @@ class ToolExecutor:
         confirm_writes: Callable[[], bool] = lambda: True,
         confirm_deletes: Callable[[], bool] = lambda: True,
         get_config: Optional[Callable[[], Any]] = None,
+        on_cursor_action: Optional[Callable[[int, int, str, str], None]] = None,
     ) -> None:
         self.get_workspace_dir = get_workspace_dir
         self.capture_screen_cb = capture_screen_cb
@@ -351,9 +380,17 @@ class ToolExecutor:
         self.confirm_writes = confirm_writes
         self.confirm_deletes = confirm_deletes
         self.get_config = get_config
+        self.on_cursor_action = on_cursor_action
         # Stores the most recent captured screenshot data URL for the AI loop to attach
         self.last_captured_image_b64: Optional[str] = None
         self.last_captured_summary: Optional[str] = None
+
+    def _emit_cursor(self, x: int, y: int, label: str, click: str = "") -> None:
+        if self.on_cursor_action is not None:
+            try:
+                self.on_cursor_action(int(x), int(y), str(label), str(click))
+            except Exception:
+                pass
 
     def execute(self, name: str, args: Dict[str, Any]) -> str:
         """Dispatch a tool call and return a text result string."""
@@ -621,9 +658,13 @@ class ToolExecutor:
 
     def _tool_move_mouse(self, args: Dict[str, Any]) -> str:
         x, y = int(args["x"]), int(args["y"])
-        deny = self._require_pc_control(f"Move mouse cursor to ({x}, {y})")
+        deny = self._require_pc_control(f"Move AI blue cursor to ({x}, {y})")
         if deny:
             return deny
+        self._emit_cursor(x, y, f"移動游標至 ({x}, {y})", "")
+        cfg = self.get_config() if self.get_config else None
+        if cfg and getattr(cfg, "virtual_cursor_only", True):
+            return f"Moved dedicated BLUE AI cursor to ({x}, {y}) without hijacking your real mouse."
         from .pc_control import move_mouse_smooth
 
         tx, ty = move_mouse_smooth(x, y)
@@ -638,6 +679,16 @@ class ToolExecutor:
         deny = self._require_pc_control(f"{'Double-click' if double else 'Click'} {button} mouse at {loc}")
         if deny:
             return deny
+        if x is not None and y is not None:
+            action_txt = f"{'雙擊' if double else '點擊'} {'右鍵' if button == 'right' else '左鍵'}"
+            self._emit_cursor(x, y, action_txt, button)
+        cfg = self.get_config() if self.get_config else None
+        if cfg and getattr(cfg, "virtual_cursor_only", True):
+            return (
+                f"Displayed dedicated BLUE AI cursor {button} click at {loc}. "
+                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON. "
+                "For File Explorer searches and Properties, use explorer_find_and_inspect."
+            )
         from .pc_control import click_mouse
 
         return click_mouse(x=x, y=y, button=button, double=double)
@@ -669,4 +720,134 @@ class ToolExecutor:
         from .pc_control import scroll_screen
 
         return scroll_screen(amount)
+
+    def _tool_explorer_find_and_inspect(self, args: Dict[str, Any]) -> str:
+        """OpenClaw-style one-prompt File Explorer search -> select -> right-click Properties."""
+        import time as _time
+
+        query = str(args.get("query", "")).strip()
+        if not query:
+            raise ValueError("query cannot be empty.")
+        raw_dir = str(args.get("search_dir", "")).strip()
+        action = str(args.get("action", "properties")).strip().lower()
+        if action not in ("properties", "select", "open"):
+            action = "properties"
+
+        if self.get_config is not None:
+            cfg = self.get_config()
+            if not getattr(cfg, "allow_pc_control", False):
+                return (
+                    "DENIED: OpenClaw / PC Control is currently OFF. "
+                    "Turn on 'PC CURSOR' in the HUD sidebar or Settings → PC CONTROL & RULES."
+                )
+            from .pc_control import check_app_permission
+
+            allowed, reason = check_app_permission(
+                "explorer",
+                allowed_raw=getattr(cfg, "allowed_apps", ""),
+                blocked_raw=getattr(cfg, "blocked_apps", ""),
+            )
+            if not allowed:
+                return f"DENIED: {reason}"
+            if getattr(cfg, "confirm_pc_actions", True) and self.confirm_cb is not None:
+                desc = (
+                    f"Run File Explorer autonomous search:\n"
+                    f"• Folder: {raw_dir or self.get_workspace_dir() or 'Home'}\n"
+                    f"• Search: {query}\n"
+                    f"• Action: {action}"
+                )
+                if not self.confirm_cb("OpenClaw File Explorer", desc):
+                    return f"CANCELLED by user: Explorer search for '{query}' was declined."
+
+        from .pc_control import (
+            find_files_fast,
+            get_explorer_window_rect,
+            get_screen_size,
+            open_explorer_folder,
+            open_explorer_select,
+            open_file_properties_windows,
+            resolve_search_directory,
+        )
+
+        target_dir = resolve_search_directory(raw_dir, fallback_workspace=self.get_workspace_dir())
+        if not os.path.isdir(target_dir):
+            return f"Folder not found: '{target_dir}'."
+
+        sw, sh = get_screen_size()
+        # Step 1: Open File Explorer & animate blue AI cursor
+        self._emit_cursor(int(sw * 0.28), int(sh * 0.22), f"正在打開檔案總管：{os.path.basename(target_dir) or target_dir}", "left")
+        open_explorer_folder(target_dir)
+        _time.sleep(0.95)
+
+        # Step 2: Glide blue AI cursor to Explorer's top-right search bar
+        rect = get_explorer_window_rect()
+        if rect:
+            left, top, right, bottom = rect
+            search_x = max(left + 120, right - 150)
+            search_y = top + 72
+            result_x = left + max(260, int((right - left) * 0.42))
+            result_y = top + 185
+        else:
+            search_x = int(sw * 0.78)
+            search_y = int(sh * 0.16)
+            result_x = int(sw * 0.42)
+            result_y = int(sh * 0.32)
+
+        self._emit_cursor(search_x, search_y, "點擊右上角搜尋欄...", "left")
+        _time.sleep(0.65)
+
+        # Step 3: Show typing query and perform fast accurate search on disk
+        self._emit_cursor(search_x, search_y, f"正在搜尋：{query}", "")
+        matches = find_files_fast(target_dir, query, max_results=12, max_seconds=8.0)
+
+        if not matches:
+            self._emit_cursor(result_x, result_y, f"找不到符合「{query}」的檔案", "")
+            return f"Searched '{target_dir}' for '{query}', but no matching files were found."
+
+        best = matches[0]
+        fname = os.path.basename(best)
+
+        # Step 4: Highlight the found file inside File Explorer
+        self._emit_cursor(result_x, result_y, f"找到檔案：{fname}", "left")
+        open_explorer_select(best)
+        _time.sleep(0.85)
+
+        # Refresh position if Explorer repositioned
+        rect2 = get_explorer_window_rect()
+        if rect2:
+            left, top, right, bottom = rect2
+            result_x = left + max(260, int((right - left) * 0.42))
+            result_y = top + 185
+
+        # Step 5: Perform requested action (default: right-click -> Properties / 內容)
+        if action == "properties":
+            self._emit_cursor(result_x, result_y, f"右鍵開啟「{fname}」內容...", "right")
+            _time.sleep(0.45)
+            opened = open_file_properties_windows(best)
+            action_note = (
+                "Opened native Windows File Properties (內容) dialog"
+                if opened
+                else "Selected file in Explorer (Properties API unavailable on this OS)"
+            )
+        elif action == "open":
+            self._emit_cursor(result_x, result_y, f"正在開啟：{fname}", "left")
+            _time.sleep(0.35)
+            open_path_with_os(Path(best))
+            action_note = "Opened file with default application"
+        else:
+            self._emit_cursor(result_x, result_y, f"已選取：{fname}", "left")
+            action_note = "Highlighted file in File Explorer"
+
+        extra = ""
+        if len(matches) > 1:
+            others = "\n".join(f"  - {m}" for m in matches[1:6])
+            extra = f"\nOther matches ({len(matches) - 1} more):\n{others}"
+
+        return (
+            f"Completed File Explorer workflow using dedicated blue AI cursor (your real mouse was NOT hijacked).\n"
+            f"- Searched folder: {target_dir}\n"
+            f"- Query: {query}\n"
+            f"- Found file: {best}\n"
+            f"- Result: {action_note}{extra}"
+        )
 

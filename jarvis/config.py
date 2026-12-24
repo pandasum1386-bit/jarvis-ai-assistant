@@ -124,6 +124,7 @@ class JarvisConfig:
 
     # PC Cursor Control & App/Website Permissions (opt-in safety)
     allow_pc_control: bool = False
+    virtual_cursor_only: bool = True  # Dedicated blue AI cursor + Win32/Shell APIs (never hijack real mouse)
     confirm_pc_actions: bool = True
     allowed_apps: str = "chrome, edge, firefox, notepad, calc, explorer, code, spotify, paint, word, excel"
     blocked_apps: str = "cmd, powershell, pwsh, regedit, taskmgr, diskpart, format, wscript, cscript"

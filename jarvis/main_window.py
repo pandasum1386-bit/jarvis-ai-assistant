@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from . import __app_name__, __version__
 from .ai_client import JarvisAIClient
+from .ai_cursor import AICursorOverlay
 from .companion import FloatingOrbWindow, GlobalHotkeyListener, QuickAskBar
 from .config import JarvisConfig, load_config, save_config
 from .gemini_live import GeminiLiveSession
@@ -229,6 +230,7 @@ class JarvisMainWindow(QMainWindow):
     live_closed = Signal()
     hotkey_triggered = Signal()
     watch_snapshot_logged = Signal(str)
+    cursor_action = Signal(int, int, str, str)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -260,6 +262,9 @@ class JarvisMainWindow(QMainWindow):
         self.setMinimumSize(820, 560)
         self._apply_window_flags()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        # Dedicated large glowing BLUE AI cursor overlay (never hijacks real mouse)
+        self.ai_cursor = AICursorOverlay()
 
         # Always-on low-CPU Smart Screen Watcher
         self.screen_watcher = ScreenWatcher(
@@ -326,6 +331,7 @@ class JarvisMainWindow(QMainWindow):
             confirm_writes=lambda: self.config.confirm_file_writes,
             confirm_deletes=lambda: self.config.confirm_file_deletes,
             get_config=lambda: self.config,
+            on_cursor_action=lambda x, y, lbl, clk: self.cursor_action.emit(x, y, lbl, clk),
         )
 
     def _apply_window_flags(self) -> None:
@@ -611,6 +617,7 @@ class JarvisMainWindow(QMainWindow):
         self.live_closed.connect(self._on_live_closed)
         self.hotkey_triggered.connect(self._on_hotkey_pressed)
         self.watch_snapshot_logged.connect(self._on_watch_snapshot)
+        self.cursor_action.connect(lambda x, y, lbl, clk: self.ai_cursor.show_action(x, y, lbl, clk))
 
     def _setup_system_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
@@ -1239,6 +1246,7 @@ class JarvisMainWindow(QMainWindow):
         self.screen_watcher.stop()
         if self._live_session and self._live_session.is_running():
             self._live_session.stop()
+        self.ai_cursor.close()
         self.quick_bar.close()
         self.mini_orb.close()
         if getattr(self, "tray_icon", None) is not None:
