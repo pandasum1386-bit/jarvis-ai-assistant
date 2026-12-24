@@ -119,6 +119,7 @@ class JarvisConfig:
     screen_watch_interval_sec: float = 4.0
     start_as_floating_orb: bool = False
     keep_in_tray_on_close: bool = True
+    launch_at_startup: bool = False
 
     # Behavior & safety
     system_prompt: str = DEFAULT_SYSTEM_PROMPT

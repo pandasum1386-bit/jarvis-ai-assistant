@@ -810,10 +810,15 @@ class JarvisMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _open_settings(self) -> None:
         was_hud_visible = self.isVisible()
-        dlg = SettingsDialog(self.config, parent=self if was_hud_visible else None)
+        dlg = SettingsDialog(self.config, parent=self if was_hud_visible else None, icon_path=self._icon_path)
         if dlg.exec():
             self.config = dlg.result_config()
             save_config(self.config)
+            from .windows_integration import set_startup_enabled
+
+            ok_startup, msg_startup = set_startup_enabled(self.config.launch_at_startup)
+            if ok_startup:
+                self._append_tool_log("startup", msg_startup)
             self._apply_window_flags()
             if was_hud_visible:
                 self.show()

@@ -12,9 +12,14 @@ def _resource_path(relative: str) -> Path:
 
 
 def main() -> int:
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     from jarvis.main_window import JarvisMainWindow
+    from jarvis.windows_integration import set_app_user_model_id
+
+    # Must run before QApplication so Windows lets the user pin JARVIS to the taskbar
+    set_app_user_model_id()
 
     app = QApplication(sys.argv)
     app.setApplicationName("J.A.R.V.I.S.")
@@ -24,6 +29,9 @@ def main() -> int:
     icon_path = _resource_path("assets/jarvis.ico")
     if not icon_path.exists():
         icon_path = _resource_path("assets/jarvis.png")
+
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
 
     window = JarvisMainWindow(icon_path=icon_path if icon_path.exists() else None)
     if "--orb" in sys.argv or window.config.start_as_floating_orb:

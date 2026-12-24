@@ -361,5 +361,16 @@ class TestPersonalCompanionAndWatcher(unittest.TestCase):
         self.assertIn("def main(): pass", ctx)
 
 
+class TestWindowsIntegration(unittest.TestCase):
+    def test_startup_command_and_config_flag(self) -> None:
+        from jarvis.windows_integration import build_startup_command
+
+        cmd = build_startup_command(executable="/usr/bin/python3", main_script="/app/main.py")
+        self.assertIn("main.py", cmd)
+        self.assertTrue(cmd.startswith('"'))
+        cfg = JarvisConfig(launch_at_startup=True)
+        self.assertTrue(JarvisConfig.from_dict(cfg.to_dict()).launch_at_startup)
+
+
 if __name__ == "__main__":
     unittest.main()

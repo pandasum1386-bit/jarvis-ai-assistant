@@ -111,8 +111,9 @@ class SettingsDialog(QDialog):
     test_finished = Signal(bool, str)
     models_fetched = Signal(bool, object)
 
-    def __init__(self, config: JarvisConfig, parent=None) -> None:
+    def __init__(self, config: JarvisConfig, parent=None, icon_path=None) -> None:
         super().__init__(parent)
+        self._icon_path = icon_path
         self.setWindowTitle("J.A.R.V.I.S. // Neural Uplink & Second Brain Settings")
         self.setMinimumWidth(600)
         self.setStyleSheet(DIALOG_QSS)
@@ -312,11 +313,56 @@ class SettingsDialog(QDialog):
         )
         self.tray_close_chk.setChecked(self._config.keep_in_tray_on_close)
 
-        for chk in (self.screen_watch_chk, self.start_orb_chk, self.tray_close_chk):
+        from .windows_integration import is_startup_enabled
+
+        self.launch_startup_chk = QCheckBox(
+            "Open J.A.R.V.I.S. automatically when my PC turns on (Windows Startup)"
+        )
+        self.launch_startup_chk.setChecked(
+            bool(self._config.launch_at_startup or is_startup_enabled())
+        )
+
+        for chk in (
+            self.screen_watch_chk,
+            self.start_orb_chk,
+            self.tray_close_chk,
+            self.launch_startup_chk,
+        ):
             layout.addWidget(chk)
+
+        # Taskbar pinning helper buttons
+        pin_row = QHBoxLayout()
+        pin_row.setSpacing(8)
+        desktop_sc_btn = QPushButton("CREATE DESKTOP SHORTCUT")
+        desktop_sc_btn.setToolTip("Creates a J.A.R.V.I.S. shortcut on your Desktop (right-click it -> Pin to taskbar)")
+        desktop_sc_btn.clicked.connect(lambda: self._make_shortcut("desktop"))
+        start_sc_btn = QPushButton("ADD TO START MENU (FOR PIN)")
+        start_sc_btn.setToolTip("Adds J.A.R.V.I.S. to Start Menu so you can right-click -> Pin to taskbar")
+        start_sc_btn.clicked.connect(lambda: self._make_shortcut("start_menu"))
+        pin_row.addWidget(desktop_sc_btn)
+        pin_row.addWidget(start_sc_btn)
+        layout.addLayout(pin_row)
+
+        pin_hint = QLabel(
+            "Tip: Right-click J.A.R.V.I.S. on your taskbar (or the created shortcut) → 'Pin to taskbar'."
+        )
+        pin_hint.setStyleSheet("color: #6ab5c7; font-size: 10px;")
+        pin_hint.setWordWrap(True)
+        layout.addWidget(pin_hint)
 
         layout.addStretch()
         return tab
+
+    def _make_shortcut(self, location: str) -> None:
+        from .windows_integration import create_app_shortcut
+
+        ok, msg = create_app_shortcut(location=location, icon_path=self._icon_path)
+        if ok:
+            self.status_label.setStyleSheet("color: #00f5a0;")
+            self.status_label.setText(f"✓ {msg} — Right-click it → 'Pin to taskbar'.")
+        else:
+            self.status_label.setStyleSheet("color: #ff6b6b;")
+            self.status_label.setText(f"✗ {msg}")
 
     def _build_brain_tab(self) -> QWidget:
         tab = QWidget()
@@ -452,6 +498,7 @@ class SettingsDialog(QDialog):
         self._config.screen_watch_interval_sec = float(self.watch_interval_spin.value())
         self._config.start_as_floating_orb = self.start_orb_chk.isChecked()
         self._config.keep_in_tray_on_close = self.tray_close_chk.isChecked()
+        self._config.launch_at_startup = self.launch_startup_chk.isChecked()
         self._config.hide_on_capture = self.hide_capture_chk.isChecked()
         self._config.always_on_top = self.on_top_chk.isChecked()
         self._config.voice_enabled = self.voice_chk.isChecked()
