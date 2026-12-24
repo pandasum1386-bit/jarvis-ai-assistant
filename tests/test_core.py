@@ -39,7 +39,8 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(loaded.provider, "gemini")
             self.assertEqual(loaded.api_key, "test-key-123")
             self.assertEqual(loaded.effective_provider_mode(), "gemini")
-            self.assertEqual(loaded.recent_folders[0], "/folder/a")
+            import os
+            self.assertEqual(loaded.recent_folders[0], os.path.abspath("/folder/a"))
             self.assertEqual(len(loaded.recent_folders), 2)
 
     def test_unknown_fields_ignored(self) -> None:
