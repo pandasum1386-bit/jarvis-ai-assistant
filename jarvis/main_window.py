@@ -1883,6 +1883,8 @@ class JarvisMainWindow(QMainWindow):
                 preferred_chinese=pref_cn,
                 piper_voice_en=getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
                 piper_voice_zh=getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium"),
+                translate_to_en=bool(getattr(self.config, "speak_english_translate", True)),
+                config=self.config,
                 on_done=lambda: self.tts_finished.emit(),
             )
 

@@ -138,8 +138,9 @@ class JarvisConfig:
     jarvis_voice: str = "en-GB-RyanNeural"  # Edge English fallback/Cantonese companion voice
     jarvis_voice_zh_hk: str = "zh-HK-WanLungNeural"  # Cantonese (廣東話) voice
     jarvis_voice_zh_cn: str = "zh-CN-YunxiNeural"  # Mandarin (普通話/國語) voice
-    voice_auto_lang: bool = True  # Auto-switch between English, Cantonese, and Mandarin
-    voice_chat_lang: str = "en-US"  # STT language hint (en-US, yue-Hant-HK, zh-TW, zh-CN, auto)
+    voice_auto_lang: bool = True  # Auto-switch between English, Cantonese, and Mandarin when not translating to EN
+    speak_english_translate: bool = True  # Translate non-English text replies and speak them out in English
+    voice_chat_lang: str = "auto"  # STT language hint (auto = speak Cantonese/English/any language)
     hide_on_capture: bool = True
     always_on_top: bool = False
     confirm_file_writes: bool = True

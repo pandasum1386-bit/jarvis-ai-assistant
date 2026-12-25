@@ -326,6 +326,12 @@ class SettingsDialog(QDialog):
         stt_row.addWidget(self.voice_auto_lang_chk)
         form.addRow("Mic (Whisper):", stt_row)
 
+        self.speak_en_translate_chk = QCheckBox(
+            "Translate & speak non-English replies in English (you can still speak Cantonese / any language)"
+        )
+        self.speak_en_translate_chk.setChecked(bool(getattr(self._config, "speak_english_translate", True)))
+        form.addRow("", self.speak_en_translate_chk)
+
         tune_row = QHBoxLayout()
         self.temp_spin = QDoubleSpinBox()
         self.temp_spin.setRange(0.0, 2.0)
@@ -703,6 +709,7 @@ class SettingsDialog(QDialog):
         self._config.jarvis_voice_zh_hk = str(self.jarvis_voice_hk_combo.currentData())
         self._config.jarvis_voice_zh_cn = str(self.jarvis_voice_zh_combo.currentData())
         self._config.voice_auto_lang = self.voice_auto_lang_chk.isChecked()
+        self._config.speak_english_translate = self.speak_en_translate_chk.isChecked()
         self._config.voice_chat_lang = str(self.voice_chat_lang_combo.currentData())
         self._config.temperature = float(self.temp_spin.value())
         self._config.max_tokens = int(self.max_tokens_spin.value())

@@ -98,6 +98,82 @@ def contains_cjk(text: str) -> bool:
     return cjk_count >= 2
 
 
+def needs_english_translation(text: str) -> bool:
+    """Return True if text contains non-English script (CJK, Japanese, Korean, etc.) that should be translated to English for speech."""
+    if not text:
+        return False
+    if contains_cjk(text):
+        return True
+    non_ascii = sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
+    return non_ascii >= 3
+
+
+def translate_to_english(text: str, config: Optional[object] = None) -> str:
+    """Translate any non-English text to natural spoken English (LLM first, Google Translate fallback)."""
+    src = (text or "").strip()
+    if not src or not needs_english_translation(src):
+        return src
+
+    # 1) Fast lightweight LLM translation if config is available
+    if config is not None:
+        try:
+            import requests
+
+            mode = config.effective_provider_mode()  # type: ignore[attr-defined]
+            if mode == "openai" and (config.is_local_provider() or getattr(config, "api_key", "").strip()):  # type: ignore[attr-defined]
+                base = config.normalized_base_url().rstrip("/")  # type: ignore[attr-defined]
+                url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+                headers = {"Content-Type": "application/json"}
+                api_key = getattr(config, "api_key", "").strip()
+                if api_key:
+                    headers["Authorization"] = f"Bearer {api_key}"
+                resp = requests.post(
+                    url,
+                    headers=headers,
+                    json={
+                        "model": getattr(config, "model", ""),
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Translate the following text into natural, concise spoken English. "
+                                    "Output ONLY the English translation:\n\n" + src[:700]
+                                ),
+                            }
+                        ],
+                        "max_tokens": 300,
+                        "temperature": 0.2,
+                    },
+                    timeout=8,
+                )
+                if resp.ok:
+                    out = str(resp.json()["choices"][0]["message"].get("content") or "").strip()
+                    if out and not needs_english_translation(out):
+                        return out
+        except Exception:
+            pass
+
+    # 2) Fast free HTTP fallback
+    try:
+        import urllib.parse
+        import requests
+
+        q = urllib.parse.quote(src[:800])
+        r = requests.get(
+            f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={q}",
+            timeout=5,
+        )
+        if r.ok:
+            data = r.json()
+            if isinstance(data, list) and data and isinstance(data[0], list):
+                translated = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
+                if translated:
+                    return translated
+    except Exception:
+        pass
+    return src
+
+
 def detect_speech_language(text: str, preferred_chinese: str = "yue") -> str:
     """Detect whether a text snippet is 'en', 'yue' (Cantonese), or 'zh' (Mandarin)."""
     if not text or not contains_cjk(text):
@@ -299,6 +375,8 @@ class VoiceEngine:
         preferred_chinese: str = "yue",
         piper_voice_en: str = "en_GB-alan-medium",
         piper_voice_zh: str = "zh_CN-huayan-medium",
+        translate_to_en: bool = False,
+        config: Optional[object] = None,
         on_done: Optional[Callable[[], None]] = None,
     ) -> None:
         clean = strip_markdown_for_speech(text)
@@ -316,13 +394,19 @@ class VoiceEngine:
                     return
                 self._speaking = True
                 try:
+                    spoken_text = clean
+                    use_auto = auto_lang
+                    if translate_to_en and needs_english_translation(spoken_text):
+                        spoken_text = translate_to_english(spoken_text, config=config)
+                        use_auto = False
+
                     eng = (engine or "piper").lower()
                     segments = split_speech_segments(
-                        clean,
+                        spoken_text,
                         english_voice=voice_name,
                         cantonese_voice=cantonese_voice,
                         mandarin_voice=mandarin_voice,
-                        auto_lang=auto_lang,
+                        auto_lang=use_auto,
                         preferred_chinese=preferred_chinese,
                     )
                     any_ok = False
@@ -330,7 +414,6 @@ class VoiceEngine:
                         if self._stop_event.is_set():
                             break
                         if eng == "piper" and self.is_piper_available():
-                            # Use Piper for English & Mandarin; use Edge for Cantonese (zh-HK) if available
                             if seg_voice.startswith("zh-HK") and self.is_edge_available():
                                 if self._speak_edge_neural(seg_text, seg_voice):
                                     any_ok = True
@@ -344,7 +427,7 @@ class VoiceEngine:
                                 any_ok = True
                                 continue
                     if not any_ok and not self._stop_event.is_set():
-                        self._speak_pyttsx3(clean)
+                        self._speak_pyttsx3(spoken_text)
                 except Exception:
                     pass
                 finally:
