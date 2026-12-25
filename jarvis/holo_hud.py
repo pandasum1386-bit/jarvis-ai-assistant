@@ -1168,3 +1168,401 @@ class AgentTaskBarWidget(ChamferPanel):
         if len(steps) > 8:
             rows.append(f"<span style='color:#7eb8d6;'>... +{len(steps) - 8} more</span>")
         self._steps_label.setText("<br>".join(rows))
+
+
+class BracketPanel(QFrame):
+    """Minimalist dark-teal glass panel with glowing cyan L-shaped corner brackets (photo-2.png style)."""
+
+    def __init__(
+        self,
+        title: str,
+        right_text: str = "",
+        parent: QWidget | None = None,
+        accent: QColor | None = None,
+        closable: bool = False,
+    ) -> None:
+        super().__init__(parent)
+        self._accent = accent or QColor(0, 224, 255)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.on_visibility_changed = None
+
+        self._root = QVBoxLayout(self)
+        self._root.setContentsMargins(11, 8, 11, 9)
+        self._root.setSpacing(5)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(6)
+        self.title_label = QLabel(title.upper())
+        self.title_label.setStyleSheet(
+            "color: #bceeff; font-family: 'Consolas', 'Segoe UI'; font-size: 10px; font-weight: 700; letter-spacing: 1.5px;"
+        )
+        hdr.addWidget(self.title_label)
+        hdr.addStretch()
+        self.right_label = QLabel(right_text)
+        self.right_label.setStyleSheet(
+            "color: #79cce8; font-family: 'Consolas'; font-size: 9px;"
+        )
+        hdr.addWidget(self.right_label)
+        if closable:
+            cb = QPushButton("✕")
+            cb.setFixedSize(16, 16)
+            cb.setCursor(Qt.CursorShape.PointingHandCursor)
+            cb.setStyleSheet(
+                "QPushButton { background: transparent; color: #79cce8; border: none; font-size: 10px; padding: 0px; }"
+                "QPushButton:hover { color: #ff7a88; }"
+            )
+            cb.clicked.connect(lambda: self.set_panel_visible(False))
+            hdr.addWidget(cb)
+        self._root.addLayout(hdr)
+
+        self.body_layout = QVBoxLayout()
+        self.body_layout.setContentsMargins(0, 2, 0, 0)
+        self.body_layout.setSpacing(4)
+        self._root.addLayout(self.body_layout, stretch=1)
+
+    def set_right_text(self, text: str) -> None:
+        self.right_label.setText(text)
+
+    def set_panel_visible(self, visible: bool) -> None:
+        target = bool(visible)
+        eff = self.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(self)
+            self.setGraphicsEffect(eff)
+        prev = getattr(self, "_panel_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        if target:
+            eff.setOpacity(0.0)
+            self.setVisible(True)
+            anim = QPropertyAnimation(eff, b"opacity", self)
+            anim.setDuration(190)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._panel_anim = anim
+            anim.start()
+        else:
+            if not self.isVisible():
+                return
+            anim = QPropertyAnimation(eff, b"opacity", self)
+            anim.setDuration(150)
+            anim.setStartValue(eff.opacity())
+            anim.setEndValue(0.0)
+            anim.setEasingCurve(QEasingCurve.Type.InCubic)
+            anim.finished.connect(lambda: self.setVisible(False))
+            self._panel_anim = anim
+            anim.start()
+
+    def toggle_panel(self) -> None:
+        self.set_panel_visible(not self.isVisible())
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        r = QRectF(1.0, 1.0, w - 2.0, h - 2.0)
+
+        p.fillRect(r, QColor(4, 15, 26, 168))
+        p.setPen(QPen(QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 68), 1.0))
+        p.drawRect(r)
+
+        # Glowing cyan L-shaped corner brackets
+        bl = 10.0
+        p.setPen(QPen(QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 230), 1.7))
+        for sx, x0 in ((1, r.left()), (-1, r.right())):
+            for sy, y0 in ((1, r.top()), (-1, r.bottom())):
+                p.drawLine(QPointF(x0, y0), QPointF(x0 + sx * bl, y0))
+                p.drawLine(QPointF(x0, y0), QPointF(x0, y0 + sy * bl))
+
+        # Subtle header divider
+        p.setPen(QPen(QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 55), 1.0))
+        p.drawLine(QPointF(10, 26), QPointF(w - 10, 26))
+
+
+class MiniRingGaugeWidget(QWidget):
+    """Row of 4 small glowing circular telemetry rings (top-left of photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(58)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._items = [("CPU", 0.0), ("MEM", 0.0), ("CORE", 85.0), ("DISK", 0.0)]
+
+    def set_values(self, cpu: float, mem: float, core: float, disk: float) -> None:
+        self._items = [("CPU", cpu), ("MEM", mem), ("CORE", core), ("DISK", disk)]
+        if self.isVisible():
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = float(self.width())
+        n = len(self._items)
+        step = w / n
+        for i, (lbl, val) in enumerate(self._items):
+            cx = step * (i + 0.5)
+            cy = 24.0
+            rad = 17.0
+            rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
+            p.setPen(QPen(QColor(22, 74, 102, 130), 2.8))
+            p.drawEllipse(rect)
+
+            col = COL_AMBER if val >= 85.0 else QColor(0, 232, 255)
+            arc_pen = QPen(col, 3.0)
+            arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(arc_pen)
+            span = int(-360.0 * max(0.05, min(1.0, val / 100.0)) * 16)
+            p.drawArc(rect, 90 * 16, span)
+
+            p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
+            p.setPen(QColor(230, 250, 255))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{int(val)}")
+
+            p.setFont(QFont("Consolas", 7))
+            p.setPen(QColor(115, 195, 224))
+            p.drawText(QRectF(cx - 24, 44, 48, 12), Qt.AlignmentFlag.AlignCenter, lbl)
+
+
+class BigCoreRingWidget(QWidget):
+    """Large glowing circular INTEGRITY / CORE gauge (top-right of photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(114, 114)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._value = 96.0
+        self._label = "INTEGRITY"
+        self._angle = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(45)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def set_value(self, pct: float, label: str = "INTEGRITY") -> None:
+        self._value = max(0.0, min(100.0, float(pct)))
+        self._label = label
+        if self.isVisible():
+            self.update()
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        self._angle = (self._angle + 0.9) % 360.0
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        rad = 44.0
+        rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
+
+        # Outer halo
+        halo = QRadialGradient(QPointF(cx, cy), rad + 12)
+        halo.setColorAt(0.65, QColor(0, 224, 255, 45))
+        halo.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(cx, cy), rad + 12, rad + 12)
+
+        p.setBrush(QColor(4, 14, 24, 200))
+        p.setPen(QPen(QColor(22, 82, 112, 150), 3.0))
+        p.drawEllipse(rect)
+
+        arc_pen = QPen(QColor(95, 242, 255, 240), 4.0)
+        arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(arc_pen)
+        p.drawArc(rect, int((90 - self._angle * 0.25) * 16), int(-360.0 * (self._value / 100.0) * 16))
+
+        p.setFont(QFont("Consolas", 18, QFont.Weight.Bold))
+        p.setPen(QColor(235, 252, 255))
+        p.drawText(QRectF(cx - 34, cy - 18, 68, 24), Qt.AlignmentFlag.AlignCenter, f"{int(self._value)}")
+
+        p.setFont(QFont("Consolas", 7, QFont.Weight.Bold))
+        p.setPen(QColor(118, 206, 236))
+        p.drawText(QRectF(cx - 38, cy + 8, 76, 14), Qt.AlignmentFlag.AlignCenter, self._label)
+
+
+class RadarWidget(QWidget):
+    """Animated rotating cyan radar sweep (upper-left of photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(168)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._angle = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(36)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        self._angle = (self._angle + 2.2) % 360.0
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w * 0.5, (h - 18.0) * 0.5
+        R = min(w * 0.36, (h - 24.0) * 0.45)
+
+        p.setBrush(QColor(4, 16, 28, 160))
+        p.setPen(QPen(QColor(48, 164, 214, 130), 1.1))
+        for f in (1.0, 0.66, 0.33):
+            p.drawEllipse(QPointF(cx, cy), R * f, R * f)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+
+        p.setPen(QPen(QColor(48, 164, 214, 70), 0.8))
+        p.drawLine(QPointF(cx - R, cy), QPointF(cx + R, cy))
+        p.drawLine(QPointF(cx, cy - R), QPointF(cx, cy + R))
+
+        # Rotating sweep cone
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle)
+        cone = QPainterPath()
+        cone.moveTo(0, 0)
+        cone.arcTo(QRectF(-R, -R, R * 2, R * 2), 0, 42)
+        cone.closeSubpath()
+        p.fillPath(cone, QColor(0, 224, 255, 42))
+        p.setPen(QPen(QColor(135, 246, 255, 215), 1.5))
+        p.drawLine(QPointF(0, 0), QPointF(R, 0))
+        p.restore()
+
+        # Subtle target blips
+        p.setPen(Qt.PenStyle.NoPen)
+        for bx, by in ((-0.42, -0.25), (0.38, -0.35), (-0.22, 0.48)):
+            p.setBrush(QColor(120, 245, 255, 200))
+            p.drawEllipse(QPointF(cx + bx * R, cy + by * R), 2.3, 2.3)
+
+        p.setFont(QFont("Consolas", 7))
+        p.setPen(QColor(115, 198, 226, 195))
+        p.drawText(QRectF(4, h - 15, w - 8, 14), Qt.AlignmentFlag.AlignLeft, "RADAR // LOCAL GRID")
+        p.drawText(QRectF(4, h - 15, w - 8, 14), Qt.AlignmentFlag.AlignRight, "CONTACTS: 3")
+
+
+class TimelineStripWidget(QWidget):
+    """Top-center horizontal day strip (01..31 with active day glowing, matching photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(22)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def paintEvent(self, _event) -> None:
+        from datetime import datetime
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        today = datetime.now().day
+        days = range(max(1, today - 11), min(32, today + 12))
+        items = list(days)
+        w = float(self.width())
+        step = min(22.0, w / max(1, len(items)))
+        start_x = (w - step * len(items)) * 0.5
+        p.setFont(QFont("Consolas", 7, QFont.Weight.Bold))
+        for i, d in enumerate(items):
+            rx = QRectF(start_x + i * step, 2, step - 2, 16)
+            if d == today:
+                p.fillRect(rx, QColor(165, 245, 255, 235))
+                p.setPen(QColor(4, 18, 30))
+            else:
+                p.setPen(QColor(72, 148, 182, 165))
+                p.drawRect(rx)
+            p.drawText(rx, Qt.AlignmentFlag.AlignCenter, f"{d:02d}")
+
+
+class EcgWaveWidget(QWidget):
+    """Bottom-right animated cyan ECG / neural pulse waveform (matching photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedHeight(38)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._phase = 0.0
+        self._boost = 0.0
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def set_boost(self, level: float) -> None:
+        self._boost = max(0.0, min(1.0, float(level)))
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        self._phase = (self._phase + 0.14 + self._boost * 0.18) % (math.pi * 20)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        mid = h * 0.52
+        pts = []
+        n = 54
+        for i in range(n):
+            x = (i / (n - 1)) * w
+            t = (i * 0.42 - self._phase) % (math.pi * 2)
+            spike = 0.0
+            if 0.6 < t < 1.1:
+                spike = -math.sin((t - 0.6) / 0.5 * math.pi) * (0.65 + self._boost * 0.35)
+            elif 1.1 <= t < 1.45:
+                spike = math.sin((t - 1.1) / 0.35 * math.pi) * (0.45 + self._boost * 0.3)
+            elif 1.55 < t < 1.95:
+                spike = -math.sin((t - 1.55) / 0.4 * math.pi) * 0.25
+            y = mid + spike * (h * 0.38)
+            pts.append(QPointF(x, y))
+        p.setPen(QPen(QColor(80, 232, 255, 220), 1.6))
+        p.drawPolyline(QPolygonF(pts))
+
+
+class StarfieldBackdrop(QWidget):
+    """Drifting deep-space cyan bokeh starfield backdrop (matching photo-2.png)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        import random
+
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        rng = random.Random(42)
+        self._stars = [
+            [rng.random(), rng.random(), rng.uniform(0.8, 3.6), rng.uniform(0.0002, 0.0007), rng.randint(45, 165)]
+            for _ in range(58)
+        ]
+        self._timer = QTimer(self)
+        self._timer.setInterval(55)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        for s in self._stars:
+            s[1] -= s[3]
+            if s[1] < 0.0:
+                s[1] = 1.0
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        bg = QLinearGradient(0, 0, 0, h)
+        bg.setColorAt(0.0, QColor(2, 9, 17, 236))
+        bg.setColorAt(0.5, QColor(3, 15, 26, 232))
+        bg.setColorAt(1.0, QColor(2, 8, 16, 240))
+        p.fillRect(QRectF(0, 0, w, h), bg)
+
+        p.setPen(Qt.PenStyle.NoPen)
+        for sx, sy, rad, _spd, alpha in self._stars:
+            p.setBrush(QColor(115, 235, 255, alpha))
+            p.drawEllipse(QPointF(sx * w, sy * h), rad, rad)
