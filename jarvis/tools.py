@@ -54,7 +54,7 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "search_web",
-        "description": "Open a web search in the user's default browser using the given query.",
+        "description": "Search the internet for the query; results with photos and text are shown to the user in the JARVIS Web Results window.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -477,6 +477,7 @@ class ToolExecutor:
         on_cursor_action: Optional[Callable[[int, int, str, str], None]] = None,
         password_cb: Optional[Callable[[str, str], str]] = None,
         on_task_plan: Optional[Callable[[str, List[Dict[str, str]]], None]] = None,
+        on_web_results: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> None:
         self.get_workspace_dir = get_workspace_dir
         self.capture_screen_cb = capture_screen_cb
@@ -487,6 +488,7 @@ class ToolExecutor:
         self.on_cursor_action = on_cursor_action
         self.password_cb = password_cb
         self.on_task_plan = on_task_plan
+        self.on_web_results = on_web_results
         # Stores the most recent captured screenshot data URL for the AI loop to attach
         self.last_captured_image_b64: Optional[str] = None
         self.last_captured_summary: Optional[str] = None
@@ -637,6 +639,56 @@ class ToolExecutor:
             "call capture_screen FIRST to inspect what is actually on screen before typing!"
         )
 
+    _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+
+    def _fetch_image_bytes(self, urls: List[str], limit: int = 6) -> List[Dict[str, Any]]:
+        """Download small image thumbnails (worker thread) for the Web Results window."""
+        out: List[Dict[str, Any]] = []
+        for src in urls:
+            if len(out) >= limit:
+                break
+            try:
+                if not re.match(r"^https?://", src or "", flags=re.I):
+                    continue
+                r = requests.get(src, timeout=4, headers={"User-Agent": self._UA})
+                ctype = r.headers.get("content-type", "").lower()
+                if r.ok and r.content and len(r.content) < 3_000_000 and ("image" in ctype or not ctype):
+                    out.append({"src": src, "data": r.content})
+            except Exception:
+                continue
+        return out
+
+    def _search_image_urls(self, query: str, limit: int = 8) -> List[str]:
+        """Fetch image thumbnail URLs from Bing Images (no API key)."""
+        try:
+            r = requests.get(
+                f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(query)}&form=HDRSC2",
+                timeout=5,
+                headers={"User-Agent": self._UA},
+            )
+            if not r.ok:
+                return []
+            thumbs = re.findall(r"turl&quot;:&quot;(https?://[^&]+?)&quot;", r.text)
+            if not thumbs:
+                thumbs = re.findall(r'"turl":"(https?://[^"]+)"', r.text)
+            seen: List[str] = []
+            for t in thumbs:
+                t = html.unescape(t)
+                if t not in seen:
+                    seen.append(t)
+                if len(seen) >= limit:
+                    break
+            return seen
+        except Exception:
+            return []
+
+    def _emit_web(self, payload: Dict[str, Any]) -> None:
+        if self.on_web_results is not None:
+            try:
+                self.on_web_results(payload)
+            except Exception:
+                pass
+
     def _tool_search_web(self, args: Dict[str, Any]) -> str:
         query = str(args.get("query", "")).strip()
         if not query:
@@ -657,31 +709,42 @@ class ToolExecutor:
 
         sw, sh = get_screen_size()
         self._emit_cursor(int(sw * 0.45), int(sh * 0.18), f"正在 {engine} 搜尋：{query[:28]}", "left")
-        webbrowser.open(url, new=2)
+        show_window = self.on_web_results is not None
+        if not show_window:
+            webbrowser.open(url, new=2)
 
-        # Also fetch live web snippets so JARVIS can answer directly from the web
+        # Fetch live web snippets so JARVIS can answer directly from the web
         snippets: List[str] = []
+        results: List[Dict[str, str]] = []
         try:
             ddg_url = f"https://html.duckduckgo.com/html/?q={encoded}"
             if self._check_web_allowed(ddg_url) is None:
-                resp = requests.get(
-                    ddg_url,
-                    timeout=6,
-                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-                )
+                resp = requests.get(ddg_url, timeout=6, headers={"User-Agent": self._UA})
                 if resp.ok:
                     links = re.findall(r'(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', resp.text)
                     descs = re.findall(r'(?is)<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', resp.text)
-                    for idx, (href, raw_title) in enumerate(links[:5]):
+                    for idx, (href, raw_title) in enumerate(links[:6]):
                         title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", raw_title))).strip()
                         desc = ""
                         if idx < len(descs):
                             desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", descs[idx]))).strip()
-                        snippets.append(f"- {title} ({href}): {desc}" if desc else f"- {title} ({href})")
+                        real = html.unescape(href)
+                        m = re.search(r"[?&]uddg=([^&]+)", real)
+                        if m:
+                            real = urllib.parse.unquote(m.group(1))
+                        elif real.startswith("//"):
+                            real = "https:" + real
+                        results.append({"title": title, "url": real, "snippet": desc})
+                        snippets.append(f"- {title} ({real}): {desc}" if desc else f"- {title} ({real})")
         except Exception:
             pass
 
-        base = f"Opened {engine} search in browser for '{query}': {url}"
+        if show_window:
+            images = self._fetch_image_bytes(self._search_image_urls(query), limit=6)
+            self._emit_web({"kind": "search", "query": query, "url": url, "results": results, "images": images})
+
+        where = "J.A.R.V.I.S. Web Results window" if show_window else "browser"
+        base = f"Showed {engine} search for '{query}' in the {where}: {url}"
         if snippets:
             return base + "\n\nTop web results:\n" + "\n".join(snippets)
         return base
@@ -698,12 +761,37 @@ class ToolExecutor:
         )
         resp.raise_for_status()
         content_type = resp.headers.get("content-type", "")
+        img_urls: List[str] = []
+        page_title = url
         if "html" in content_type.lower():
-            text = strip_html_to_text(resp.text)
+            raw = resp.text
+            text = strip_html_to_text(raw)
+            tm = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw)
+            if tm:
+                page_title = re.sub(r"\s+", " ", html.unescape(tm.group(1))).strip() or url
+            for pat in (
+                r'(?is)<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)',
+                r'(?is)<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image',
+                r'(?is)<img[^>]+src=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)',
+            ):
+                for found in re.findall(pat, raw)[:6]:
+                    img_urls.append(urllib.parse.urljoin(url, html.unescape(found)))
         else:
             text = resp.text
         if len(text) > MAX_WEBPAGE_CHARS:
             text = text[:MAX_WEBPAGE_CHARS] + "\n...[truncated]"
+        if self.on_web_results is not None:
+            dedup = list(dict.fromkeys(img_urls))
+            self._emit_web(
+                {
+                    "kind": "page",
+                    "query": page_title,
+                    "url": url,
+                    "results": [{"title": page_title, "url": url, "snippet": ""}],
+                    "images": self._fetch_image_bytes(dedup, limit=6),
+                    "text": text,
+                }
+            )
         return f"Content from {url} (HTTP {resp.status_code}):\n{text}"
 
     def _tool_list_files(self, args: Dict[str, Any]) -> str:

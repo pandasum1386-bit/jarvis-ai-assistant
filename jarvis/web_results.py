@@ -1,0 +1,215 @@
+"""Holographic Web Results window: shows photos + browsed text when JARVIS searches the internet."""
+
+from __future__ import annotations
+
+import html
+import webbrowser
+from typing import Any, Dict, List
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QUrl
+from PySide6.QtGui import QCursor, QDesktopServices, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+WEB_QSS = """
+QFrame#webShell {
+    background: rgba(4, 16, 28, 236);
+    border: 1px solid rgba(0, 229, 255, 150);
+    border-radius: 10px;
+}
+QLabel#webTitle { color: #8ff3ff; font: bold 13px 'Segoe UI'; letter-spacing: 2px; }
+QLabel#webQuery { color: #e8fbff; font: 12px 'Segoe UI'; }
+QTextBrowser {
+    background: rgba(0, 30, 46, 160);
+    border: 1px solid rgba(0, 229, 255, 70);
+    border-radius: 6px;
+    color: #d8f6ff;
+    font: 12px 'Segoe UI';
+    padding: 6px;
+}
+QPushButton {
+    background: rgba(0, 229, 255, 30);
+    color: #bff6ff;
+    border: 1px solid rgba(0, 229, 255, 140);
+    border-radius: 5px;
+    padding: 4px 12px;
+    font: bold 11px 'Segoe UI';
+}
+QPushButton:hover { background: rgba(0, 229, 255, 70); }
+QScrollArea { background: transparent; border: none; }
+QLabel#webImg {
+    border: 1px solid rgba(0, 229, 255, 110);
+    border-radius: 6px;
+    background: rgba(0, 20, 34, 200);
+}
+QLabel#webImg:hover { border: 1px solid #8ff3ff; }
+"""
+
+
+class _ClickableImage(QLabel):
+    def __init__(self, link: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._link = link
+        self.setObjectName("webImg")
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self._link:
+            QDesktopServices.openUrl(QUrl(self._link))
+        super().mousePressEvent(event)
+
+
+class WebResultsWindow(QWidget):
+    """Frameless always-on-top HUD panel with image strip and browsed text."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet(WEB_QSS)
+        self.resize(620, 560)
+        self._drag_pos = None
+        self._primary_url = ""
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        shell = QFrame(self)
+        shell.setObjectName("webShell")
+        outer.addWidget(shell)
+
+        lay = QVBoxLayout(shell)
+        lay.setContentsMargins(14, 10, 14, 12)
+        lay.setSpacing(8)
+
+        header = QHBoxLayout()
+        self.title_lbl = QLabel("WEB INTEL // J.A.R.V.I.S.")
+        self.title_lbl.setObjectName("webTitle")
+        header.addWidget(self.title_lbl)
+        header.addStretch(1)
+        self.open_btn = QPushButton("OPEN IN BROWSER")
+        self.open_btn.clicked.connect(self._open_primary)
+        header.addWidget(self.open_btn)
+        close_btn = QPushButton("✕")
+        close_btn.setFixedWidth(34)
+        close_btn.clicked.connect(self.hide)
+        header.addWidget(close_btn)
+        lay.addLayout(header)
+
+        self.query_lbl = QLabel("")
+        self.query_lbl.setObjectName("webQuery")
+        self.query_lbl.setWordWrap(True)
+        lay.addWidget(self.query_lbl)
+
+        self.img_scroll = QScrollArea()
+        self.img_scroll.setWidgetResizable(True)
+        self.img_scroll.setFixedHeight(150)
+        self.img_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.img_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.img_host = QWidget()
+        self.img_row = QHBoxLayout(self.img_host)
+        self.img_row.setContentsMargins(0, 0, 0, 0)
+        self.img_row.setSpacing(8)
+        self.img_scroll.setWidget(self.img_host)
+        lay.addWidget(self.img_scroll)
+
+        self.text_view = QTextBrowser()
+        self.text_view.setOpenExternalLinks(True)
+        lay.addWidget(self.text_view, 1)
+
+    # -- dragging ---------------------------------------------------------
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._drag_pos = None
+        super().mouseReleaseEvent(event)
+
+    def _open_primary(self) -> None:
+        if self._primary_url:
+            webbrowser.open(self._primary_url, new=2)
+
+    # -- content ----------------------------------------------------------
+    def _clear_images(self) -> None:
+        while self.img_row.count():
+            item = self.img_row.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def show_results(self, payload: Dict[str, Any]) -> None:
+        kind = str(payload.get("kind", "search"))
+        query = str(payload.get("query", ""))
+        self._primary_url = str(payload.get("url", ""))
+        self.title_lbl.setText("WEB SEARCH // J.A.R.V.I.S." if kind == "search" else "WEB PAGE // J.A.R.V.I.S.")
+        self.query_lbl.setText(f"▸ {query}")
+
+        self._clear_images()
+        images: List[Dict[str, Any]] = list(payload.get("images") or [])
+        shown = 0
+        for img in images:
+            data = img.get("data")
+            if not data:
+                continue
+            pix = QPixmap()
+            if not pix.loadFromData(bytes(data)):
+                continue
+            lbl = _ClickableImage(str(img.get("link") or img.get("src") or ""))
+            lbl.setFixedSize(190, 132)
+            lbl.setPixmap(pix.scaled(186, 128, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.img_row.addWidget(lbl)
+            shown += 1
+        self.img_row.addStretch(1)
+        self.img_scroll.setVisible(shown > 0)
+
+        parts: List[str] = []
+        for r in payload.get("results") or []:
+            title = html.escape(str(r.get("title", "")))
+            url = html.escape(str(r.get("url", "")), quote=True)
+            snippet = html.escape(str(r.get("snippet", "")))
+            parts.append(
+                f"<p style='margin:0 0 10px 0'><a href='{url}' style='color:#7fe9ff;font-weight:bold;"
+                f"text-decoration:none'>{title}</a><br><span style='color:#7aa9b8;font-size:10px'>{url}</span>"
+                f"<br>{snippet}</p>"
+            )
+        text = str(payload.get("text", "")).strip()
+        if text:
+            safe = html.escape(text[:6000]).replace("\n", "<br>")
+            parts.append(f"<p style='color:#d8f6ff'>{safe}</p>")
+        self.text_view.setHtml("".join(parts) or "<p>No readable content found.</p>")
+
+        self._place_and_show()
+
+    def _place_and_show(self) -> None:
+        if not self.isVisible():
+            screen = QApplication.primaryScreen()
+            if screen is not None:
+                geo = screen.availableGeometry()
+                self.move(geo.right() - self.width() - 160, geo.top() + 80)
+            self.setWindowOpacity(0.0)
+            self.show()
+            anim = QPropertyAnimation(self, b"windowOpacity", self)
+            anim.setDuration(240)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._fade = anim
+            anim.start()
+        self.raise_()
+        self.activateWindow()

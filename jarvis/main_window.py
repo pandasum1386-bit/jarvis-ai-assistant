@@ -314,6 +314,7 @@ class JarvisMainWindow(QMainWindow):
     tts_finished = Signal()
     task_plan_updated = Signal(str, object)
     mic_level_changed = Signal(float)
+    web_results_ready = Signal(object)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -443,6 +444,7 @@ class JarvisMainWindow(QMainWindow):
             on_cursor_action=lambda x, y, lbl, clk: self.cursor_action.emit(x, y, lbl, clk),
             password_cb=self._password_from_worker,
             on_task_plan=lambda g, s: self.task_plan_updated.emit(g, s),
+            on_web_results=lambda payload: self.web_results_ready.emit(payload),
         )
 
         # Auto-start Ollama server & preload selected model if configured
@@ -896,6 +898,19 @@ class JarvisMainWindow(QMainWindow):
         self.tts_finished.connect(self._on_tts_finished)
         self.task_plan_updated.connect(self._on_task_plan_updated)
         self.mic_level_changed.connect(self._on_mic_level)
+        self.web_results_ready.connect(self._show_web_results)
+
+    def _show_web_results(self, payload: object) -> None:
+        """Open the holographic Web Results window with photos + browsed text."""
+        if not isinstance(payload, dict):
+            return
+        win = getattr(self, "_web_results_win", None)
+        if win is None:
+            from .web_results import WebResultsWindow
+
+            win = WebResultsWindow()
+            self._web_results_win = win
+        win.show_results(payload)
 
     def _on_mic_level(self, level: float) -> None:
         self.reactor.set_mic_level(level)

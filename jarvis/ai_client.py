@@ -145,8 +145,14 @@ class JarvisAIClient:
                 f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
                 f"use short `label` on mouse/type actions."
             )
+        style = (
+            "\nREPLY STYLE: Answer like a calm executive butler in ONLY 1-2 short sentences, "
+            "e.g. \"Sir, here is the X I found — <one brief note>.\" No lists, headings or long explanations "
+            "unless the user explicitly asks for details. Web results are already shown to the user in a window, "
+            "so just summarise the key finding."
+        )
         return (
-            f"{base}"
+            f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"
             f"{watch_block}"
         )
@@ -686,7 +692,7 @@ class JarvisAIClient:
             messages.append(
                 {
                     "role": "user",
-                    "content": "Provide your final concise answer to the user now based on the results above.",
+                    "content": "Give your final answer now in 1-2 short sentences, like: Sir, here is what I found — brief note.",
                 }
             )
             wresp = requests.post(
@@ -812,7 +818,7 @@ class JarvisAIClient:
             contents.append(
                 {
                     "role": "user",
-                    "parts": [{"text": "Provide your final concise answer to the user now based on the results above."}],
+                    "parts": [{"text": "Give your final answer now in 1-2 short sentences, like: Sir, here is what I found — brief note."}],
                 }
             )
             wresp = requests.post(
