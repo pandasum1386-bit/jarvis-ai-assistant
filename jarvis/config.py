@@ -125,7 +125,7 @@ class JarvisConfig:
     agent_max_steps: int = 90
     full_pc_access: bool = False
     allow_pc_control: bool = False
-    virtual_cursor_only: bool = True  # Dedicated blue AI cursor + Win32/Shell APIs (never hijack real mouse)
+    virtual_cursor_only: bool = False  # When False, performs real mouse clicks & real keyboard typing alongside blue cursor FX
     confirm_pc_actions: bool = True
     allowed_apps: str = "chrome, edge, firefox, notepad, calc, explorer, code, spotify, paint, word, excel"
     blocked_apps: str = "cmd, powershell, pwsh, regedit, taskmgr, diskpart, format, wscript, cscript"

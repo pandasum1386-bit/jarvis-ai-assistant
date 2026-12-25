@@ -1072,9 +1072,11 @@ class JarvisMainWindow(QMainWindow):
 
     def _toggle_pc_control(self) -> None:
         self.config.allow_pc_control = not self.config.allow_pc_control
+        if self.config.allow_pc_control:
+            self.config.virtual_cursor_only = False
         save_config(self.config)
         state = "ON" if self.config.allow_pc_control else "OFF"
-        self._append_tool_log("pc_control", f"PC cursor & keyboard control set to {state}")
+        self._append_tool_log("pc_control", f"Real mouse & keyboard control set to {state}")
         self._sync_watch_ui()
 
     def _demo_blue_cursor(self) -> None:

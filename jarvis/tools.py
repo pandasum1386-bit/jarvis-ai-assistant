@@ -569,7 +569,33 @@ class ToolExecutor:
         sw, sh = get_screen_size()
         self._emit_cursor(int(sw * 0.45), int(sh * 0.18), f"正在 {engine} 搜尋：{query[:28]}", "left")
         webbrowser.open(url, new=2)
-        return f"Opened {engine} search in browser for '{query}': {url}"
+
+        # Also fetch live web snippets so JARVIS can answer directly from the web
+        snippets: List[str] = []
+        try:
+            ddg_url = f"https://html.duckduckgo.com/html/?q={encoded}"
+            if self._check_web_allowed(ddg_url) is None:
+                resp = requests.get(
+                    ddg_url,
+                    timeout=6,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                )
+                if resp.ok:
+                    links = re.findall(r'(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', resp.text)
+                    descs = re.findall(r'(?is)<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', resp.text)
+                    for idx, (href, raw_title) in enumerate(links[:5]):
+                        title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", raw_title))).strip()
+                        desc = ""
+                        if idx < len(descs):
+                            desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", descs[idx]))).strip()
+                        snippets.append(f"- {title} ({href}): {desc}" if desc else f"- {title} ({href})")
+        except Exception:
+            pass
+
+        base = f"Opened {engine} search in browser for '{query}': {url}"
+        if snippets:
+            return base + "\n\nTop web results:\n" + "\n".join(snippets)
+        return base
 
     def _tool_fetch_webpage(self, args: Dict[str, Any]) -> str:
         url = validate_http_url(str(args.get("url", "")))

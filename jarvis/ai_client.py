@@ -338,6 +338,9 @@ class JarvisAIClient:
         is_reasoner = "reasoner" in self.config.model.lower()
         char_budget = 10_000 if self.config.is_local_provider() else 28_000
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
+        last_sig: Optional[str] = None
+        repeat_count = 0
+        executed_log: List[str] = []
 
         for _step in range(max(1, int(step_limit))):
             if on_status:
@@ -405,10 +408,18 @@ class JarvisAIClient:
                 except json.JSONDecodeError:
                     args = {}
 
+                sig = f"{name}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
+                if sig == last_sig:
+                    repeat_count += 1
+                else:
+                    last_sig = sig
+                    repeat_count = 1
+
                 if on_status:
                     on_status("SCANNING" if name == "capture_screen" else "EXECUTING")
                 executor.last_captured_image_b64 = None
                 result = executor.execute(name, args)
+                executed_log.append(f"{name}: {result[:140]}")
                 if on_tool_log:
                     on_tool_log(name, result[:220])
                 if executor.last_captured_image_b64:
@@ -421,6 +432,12 @@ class JarvisAIClient:
                         if on_tool_log:
                             on_tool_log("screen_ocr", f"Extracted {len(ocr_text)} chars")
                         result = f"{result}\n\n{ocr_text[:1400]}"
+
+                if repeat_count >= 3:
+                    result += (
+                        "\n\n[SYSTEM NOTE: You already ran this exact action 3+ times in a row. "
+                        "Do NOT repeat it again. Either try a different approach or give the user a clear final answer now.]"
+                    )
 
                 messages.append(
                     {
@@ -444,7 +461,37 @@ class JarvisAIClient:
                     )
                 messages.append({"role": "user", "content": content_parts})
 
-        return "Reached maximum tool steps without a final answer."
+        # Force one final tool-free wrap-up turn so JARVIS never says "Reached maximum tool steps..."
+        try:
+            if on_status:
+                on_status("THINKING")
+            wrap_messages = self._prune_openai_messages(messages, max_chars=char_budget)
+            wrap_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Provide your final answer to the user now based on the actions and results above. "
+                        "Be concise and direct; do not mention tool step limits."
+                    ),
+                }
+            )
+            wrap_payload: Dict[str, Any] = {
+                "model": self.config.model,
+                "messages": wrap_messages,
+                "max_tokens": self.config.max_tokens,
+            }
+            if not is_reasoner:
+                wrap_payload["temperature"] = self.config.temperature
+            wresp = requests.post(url, headers=headers, json=wrap_payload, timeout=90)
+            if wresp.ok:
+                wtext = str(wresp.json()["choices"][0]["message"].get("content") or "").strip()
+                if wtext:
+                    return wtext
+        except Exception:
+            pass
+        if executed_log:
+            return "Completed actions:\n- " + "\n- ".join(executed_log[-5:])
+        return "Done."
 
     # ------------------------------------------------------------------
     # Anthropic Claude Messages API
@@ -542,7 +589,36 @@ class JarvisAIClient:
                 )
             messages.append({"role": "user", "content": tool_results})
 
-        return "Reached maximum tool steps without a final answer."
+        # Final tool-free wrap-up turn so JARVIS never outputs a max-steps error
+        try:
+            if on_status:
+                on_status("THINKING")
+            messages.append(
+                {
+                    "role": "user",
+                    "content": "Provide your final concise answer to the user now based on the results above.",
+                }
+            )
+            wresp = requests.post(
+                url,
+                headers=headers,
+                json={
+                    "model": self.config.model,
+                    "system": self._build_system_prompt(),
+                    "messages": messages,
+                    "temperature": self.config.temperature,
+                    "max_tokens": self.config.max_tokens,
+                },
+                timeout=90,
+            )
+            if wresp.ok:
+                texts = [b.get("text", "") for b in wresp.json().get("content", []) if b.get("type") == "text"]
+                out = "\n".join(texts).strip()
+                if out:
+                    return out
+        except Exception:
+            pass
+        return "Done."
 
     # ------------------------------------------------------------------
     # Google Gemini REST API
@@ -639,4 +715,35 @@ class JarvisAIClient:
                 )
             contents.append({"role": "user", "parts": response_parts})
 
-        return "Reached maximum tool steps without a final answer."
+        # Final tool-free wrap-up turn so JARVIS never outputs a max-steps error
+        try:
+            if on_status:
+                on_status("THINKING")
+            contents.append(
+                {
+                    "role": "user",
+                    "parts": [{"text": "Provide your final concise answer to the user now based on the results above."}],
+                }
+            )
+            wresp = requests.post(
+                url,
+                json={
+                    "system_instruction": {"parts": [{"text": self._build_system_prompt()}]},
+                    "contents": contents,
+                    "generationConfig": {
+                        "temperature": self.config.temperature,
+                        "maxOutputTokens": self.config.max_tokens,
+                    },
+                },
+                timeout=90,
+            )
+            if wresp.ok:
+                cands = wresp.json().get("candidates") or []
+                if cands:
+                    wparts = (cands[0].get("content") or {}).get("parts") or []
+                    out = "\n".join(p.get("text", "") for p in wparts if "text" in p).strip()
+                    if out:
+                        return out
+        except Exception:
+            pass
+        return "Done."

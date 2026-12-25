@@ -205,6 +205,62 @@ def move_mouse_smooth(x: int, y: int, duration_sec: float = 0.25, steps: int = 1
     return tx, ty
 
 
+def _win32_send_inputs(inputs: list) -> int:
+    """Call Win32 SendInput with a properly sized INPUT struct (x86/x64 safe)."""
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    if not inputs:
+        return 0
+    arr = (type(inputs[0]) * len(inputs))(*inputs)
+    return int(user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(inputs[0])))
+
+
+def _make_win32_input_types():
+    import ctypes
+    from ctypes import wintypes
+
+    ULONG_PTR = ctypes.c_size_t
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ULONG_PTR),
+        ]
+
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ("uMsg", wintypes.DWORD),
+            ("wParamL", wintypes.WORD),
+            ("wParamH", wintypes.WORD),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [
+            ("mi", MOUSEINPUT),
+            ("ki", KEYBDINPUT),
+            ("hi", HARDWAREINPUT),
+        ]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
+
+    return INPUT, _INPUT_UNION, MOUSEINPUT, KEYBDINPUT
+
+
 def click_mouse(
     x: Optional[int] = None,
     y: Optional[int] = None,
@@ -213,11 +269,13 @@ def click_mouse(
 ) -> str:
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC cursor control is only available on Windows.")
-    import ctypes
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+
     if x is not None and y is not None:
         tx, ty = move_mouse_smooth(int(x), int(y))
+        time.sleep(0.03)
     else:
         tx, ty = get_cursor_pos()
 
@@ -231,12 +289,14 @@ def click_mouse(
         btn = "left"
 
     clicks = 2 if double else 1
-    for _ in range(clicks):
-        user32.mouse_event(down, 0, 0, 0, 0)
-        time.sleep(0.03)
-        user32.mouse_event(up, 0, 0, 0, 0)
-        if clicks == 2:
-            time.sleep(0.06)
+    for i in range(clicks):
+        inp_down = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, down, 0, 0)))
+        inp_up = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, up, 0, 0)))
+        _win32_send_inputs([inp_down])
+        time.sleep(0.035)
+        _win32_send_inputs([inp_up])
+        if clicks == 2 and i == 0:
+            time.sleep(0.07)
 
     kind = "Double-clicked" if double else "Clicked"
     return f"{kind} {btn} mouse button at ({tx}, {ty})."
@@ -253,15 +313,17 @@ def drag_mouse_smooth(
     """Smoothly press left mouse at (start_x, start_y), glide to (end_x, end_y), and release."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC cursor drag control is only available on Windows.")
-    import ctypes
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+
     sx, sy = move_mouse_smooth(int(start_x), int(start_y), duration_sec=0.22, steps=12)
-    user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+    time.sleep(0.03)
+    _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, 0x0002, 0, 0)))])
     time.sleep(0.05)
     ex, ey = move_mouse_smooth(int(end_x), int(end_y), duration_sec=duration_sec, steps=steps)
     time.sleep(0.05)
-    user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+    _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, 0x0004, 0, 0)))])
     return f"Dragged mouse from ({sx}, {sy}) to ({ex}, {ey})."
 
 
@@ -269,11 +331,12 @@ def scroll_screen(amount: int) -> str:
     """Scroll vertically: positive = up, negative = down (e.g. -5 or 5)."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC cursor control is only available on Windows.")
-    import ctypes
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+    MOUSEEVENTF_WHEEL = 0x0800
     wheel_delta = int(amount) * 120
-    user32.mouse_event(0x0800, 0, 0, wheel_delta, 0)
+    _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, wheel_delta & 0xFFFFFFFF, MOUSEEVENTF_WHEEL, 0, 0)))])
     direction = "up" if wheel_delta >= 0 else "down"
     return f"Scrolled {direction} by {abs(int(amount))} step(s)."
 
@@ -288,64 +351,53 @@ def _vk_for_key(key_name: str) -> int:
 
 
 def press_hotkey(keys: str) -> str:
-    """Press a key or hotkey combo like 'ctrl+t', 'alt+tab', or 'enter'."""
+    """Press a key or hotkey combo like 'ctrl+t', 'alt+tab', or 'enter' via SendInput."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC keyboard control is only available on Windows.")
-    import ctypes
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, _, KEYBDINPUT = _make_win32_input_types()
+    INPUT_KEYBOARD = 1
+    KEYEVENTF_KEYUP = 0x0002
+
     parts = [p.strip() for p in (keys or "").split("+") if p.strip()]
     if not parts:
         raise ValueError("Hotkey cannot be empty.")
     vks = [_vk_for_key(p) for p in parts]
-    KEYEVENTF_KEYUP = 0x0002
+
     for vk in vks:
-        user32.keybd_event(vk, 0, 0, 0)
+        _win32_send_inputs([INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(vk, 0, 0, 0, 0)))])
         time.sleep(0.02)
     for vk in reversed(vks):
-        user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        _win32_send_inputs([INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(vk, 0, KEYEVENTF_KEYUP, 0, 0)))])
         time.sleep(0.02)
     return f"Pressed hotkey: {'+'.join(parts)}"
 
 
 def type_text_unicode(text: str) -> str:
-    """Type arbitrary Unicode text (English & Chinese) via Windows SendInput KEYEVENTF_UNICODE."""
+    """Type arbitrary Unicode text (English, Chinese, symbols) via properly-sized Win32 SendInput."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC keyboard control is only available on Windows.")
-    import ctypes
-    from ctypes import wintypes
 
+    INPUT, _INPUT_UNION, _, KEYBDINPUT = _make_win32_input_types()
     INPUT_KEYBOARD = 1
     KEYEVENTF_UNICODE = 0x0004
     KEYEVENTF_KEYUP = 0x0002
 
-    class KEYBDINPUT(ctypes.Structure):
-        _fields_ = [
-            ("wVk", wintypes.WORD),
-            ("wScan", wintypes.WORD),
-            ("dwFlags", wintypes.DWORD),
-            ("time", wintypes.DWORD),
-            ("dwExtraInfo", ctypes.POINTER(ctypes.c_ulong)),
-        ]
-
-    class _INPUT_UNION(ctypes.Union):
-        _fields_ = [("ki", KEYBDINPUT)]
-
-    class INPUT(ctypes.Structure):
-        _fields_ = [("type", wintypes.DWORD), ("u", _INPUT_UNION)]
-
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     for ch in text:
+        if ch == "\r":
+            continue
         if ch == "\n":
             press_hotkey("enter")
             continue
-        code = ord(ch)
-        for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
-            inp = INPUT(
-                type=INPUT_KEYBOARD,
-                u=_INPUT_UNION(ki=KEYBDINPUT(wVk=0, wScan=code, dwFlags=flags, time=0, dwExtraInfo=None)),
-            )
-            user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(inp))
+        if ch == "\t":
+            press_hotkey("tab")
+            continue
+        utf16 = ch.encode("utf-16-le")
+        for i in range(0, len(utf16), 2):
+            code = int.from_bytes(utf16[i : i + 2], "little")
+            down = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE, 0, 0)))
+            up = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0)))
+            _win32_send_inputs([down, up])
         time.sleep(0.008)
     return f"Typed {len(text)} character(s)."
 
