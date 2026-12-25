@@ -394,40 +394,50 @@ class VoiceEngine:
                     return
                 self._speaking = True
                 try:
-                    spoken_text = clean
-                    use_auto = auto_lang
-                    if translate_to_en and needs_english_translation(spoken_text):
-                        spoken_text = translate_to_english(spoken_text, config=config)
-                        use_auto = False
-
                     eng = (engine or "piper").lower()
-                    segments = split_speech_segments(
-                        spoken_text,
-                        english_voice=voice_name,
-                        cantonese_voice=cantonese_voice,
-                        mandarin_voice=mandarin_voice,
-                        auto_lang=use_auto,
-                        preferred_chinese=preferred_chinese,
-                    )
-                    any_ok = False
-                    for seg_voice, seg_text in segments:
+                    # Split into sentences first so sentence 1 speaks immediately
+                    raw_sentences = [
+                        s.strip()
+                        for s in re.split(r"(?<=[。！？；\.\!\?\n])\s*", clean)
+                        if s.strip()
+                    ] or [clean]
+
+                    for sentence in raw_sentences:
                         if self._stop_event.is_set():
                             break
-                        if eng == "piper" and self.is_piper_available():
-                            if seg_voice.startswith("zh-HK") and self.is_edge_available():
+                        spoken_text = sentence
+                        use_auto = auto_lang
+                        if translate_to_en and needs_english_translation(spoken_text):
+                            spoken_text = translate_to_english(spoken_text, config=config)
+                            use_auto = False
+
+                        segments = split_speech_segments(
+                            spoken_text,
+                            english_voice=voice_name,
+                            cantonese_voice=cantonese_voice,
+                            mandarin_voice=mandarin_voice,
+                            auto_lang=use_auto,
+                            preferred_chinese=preferred_chinese,
+                        )
+                        any_ok = False
+                        for seg_voice, seg_text in segments:
+                            if self._stop_event.is_set():
+                                break
+                            if eng == "piper" and self.is_piper_available():
+                                if seg_voice.startswith("zh-HK") and self.is_edge_available():
+                                    if self._speak_edge_neural(seg_text, seg_voice):
+                                        any_ok = True
+                                        continue
+                                pv = piper_voice_zh if seg_voice.startswith("zh-") else piper_voice_en
+                                if self._speak_piper(seg_text, pv):
+                                    any_ok = True
+                                    continue
+                            if eng in ("piper", "edge") and self.is_edge_available():
                                 if self._speak_edge_neural(seg_text, seg_voice):
                                     any_ok = True
                                     continue
-                            pv = piper_voice_zh if seg_voice.startswith("zh-") else piper_voice_en
-                            if self._speak_piper(seg_text, pv):
-                                any_ok = True
-                                continue
-                        if eng in ("piper", "edge") and self.is_edge_available():
-                            if self._speak_edge_neural(seg_text, seg_voice):
-                                any_ok = True
-                                continue
-                    if not any_ok and not self._stop_event.is_set():
-                        self._speak_pyttsx3(spoken_text)
+                        if not any_ok and not self._stop_event.is_set():
+                            self._speak_pyttsx3(spoken_text)
                 except Exception:
                     pass
                 finally:
@@ -458,36 +468,62 @@ class VoiceEngine:
             mode = status_buf.value.strip().lower()
             if mode in ("stopped", ""):
                 break
-            time.sleep(0.07)
+            time.sleep(0.05)
         _mci_send(f"close {self._MCI_ALIAS}")
         return True
+
+    def _get_piper_voice(self, piper_voice_name: str = "en_GB-alan-medium"):
+        from piper.voice import PiperVoice  # type: ignore
+
+        voice_obj = self._piper_cache.get(piper_voice_name)
+        if voice_obj is None:
+            onnx_path = _ensure_piper_voice_files(piper_voice_name)
+            if onnx_path is None:
+                return None
+            voice_obj = PiperVoice.load(str(onnx_path))
+            self._piper_cache[piper_voice_name] = voice_obj
+        return voice_obj
 
     def _speak_piper(self, text: str, piper_voice_name: str = "en_GB-alan-medium") -> bool:
         tmp_path = ""
         try:
-            from piper.voice import PiperVoice  # type: ignore
-
-            voice_obj = self._piper_cache.get(piper_voice_name)
-            if voice_obj is None:
-                onnx_path = _ensure_piper_voice_files(piper_voice_name)
-                if onnx_path is None:
-                    return False
-                voice_obj = PiperVoice.load(str(onnx_path))
-                self._piper_cache[piper_voice_name] = voice_obj
-
-            if self._stop_event.is_set():
+            voice_obj = self._get_piper_voice(piper_voice_name)
+            if voice_obj is None or self._stop_event.is_set():
                 return False
 
+            sr = int(getattr(voice_obj.config, "sample_rate", 22050))
+            # Fast path: stream int16 PCM directly via sounddevice (zero temp WAV / MCI delay)
+            try:
+                import numpy as np  # type: ignore
+                import sounddevice as sd  # type: ignore
+
+                with sd.OutputStream(samplerate=sr, channels=1, dtype="int16") as out_stream:
+                    played_any = False
+                    for chunk in voice_obj.synthesize(text):
+                        if self._stop_event.is_set():
+                            break
+                        raw = getattr(chunk, "audio_int16_bytes", None)
+                        if raw is None and isinstance(chunk, (bytes, bytearray)):
+                            raw = bytes(chunk)
+                        if raw:
+                            pcm = np.frombuffer(raw, dtype=np.int16).reshape(-1, 1)
+                            out_stream.write(pcm)
+                            played_any = True
+                    if played_any:
+                        return True
+            except Exception:
+                pass
+
+            # Fallback: write WAV and play via MCI
             fd, tmp_path = tempfile.mkstemp(prefix="jarvis_piper_", suffix=".wav")
             os.close(fd)
             with wave.open(tmp_path, "wb") as wav_file:
                 if hasattr(voice_obj, "synthesize_wav"):
                     voice_obj.synthesize_wav(text, wav_file)
                 else:
-                    # Compatibility with older/newer piper-tts synthesize API
                     wav_file.setnchannels(1)
                     wav_file.setsampwidth(2)
-                    wav_file.setframerate(int(getattr(voice_obj.config, "sample_rate", 22050)))
+                    wav_file.setframerate(sr)
                     for chunk in voice_obj.synthesize(text):
                         if hasattr(chunk, "audio_int16_bytes"):
                             wav_file.writeframes(chunk.audio_int16_bytes)
@@ -549,6 +585,18 @@ class VoiceEngine:
         except Exception:
             pass
 
+    def preload_piper_async(self, piper_voice_en: str = "en_GB-alan-medium", piper_voice_zh: str = "") -> None:
+        """Warm up Piper ONNX voice models in a background thread to eliminate first-speech delay."""
+        def _warm() -> None:
+            for pv in (piper_voice_en, piper_voice_zh):
+                if pv:
+                    try:
+                        self._get_piper_voice(pv)
+                    except Exception:
+                        pass
+
+        threading.Thread(target=_warm, name="JarvisPreloadPiper", daemon=True).start()
+
 
 def _get_whisper_model(model_size: str = "base"):
     from faster_whisper import WhisperModel  # type: ignore
@@ -557,9 +605,21 @@ def _get_whisper_model(model_size: str = "base"):
     with _WHISPER_LOCK:
         model = _WHISPER_CACHE.get(key)
         if model is None:
-            model = WhisperModel(key, device="cpu", compute_type="int8")
+            threads = min(4, max(2, os.cpu_count() or 2))
+            model = WhisperModel(key, device="cpu", compute_type="int8", cpu_threads=threads)
             _WHISPER_CACHE[key] = model
         return model
+
+
+def preload_whisper_async(model_size: str = "base") -> None:
+    """Warm up faster-whisper model in background so voice input starts instantly."""
+    def _warm() -> None:
+        try:
+            _get_whisper_model(model_size)
+        except Exception:
+            pass
+
+    threading.Thread(target=_warm, name="JarvisPreloadWhisper", daemon=True).start()
 
 
 def _map_stt_lang(language: str) -> Optional[str]:
@@ -582,6 +642,7 @@ def listen_once(
 ) -> str:
     """Capture microphone audio with live RMS talking level and transcribe locally via faster-whisper."""
     try:
+        from collections import deque
         import numpy as np  # type: ignore
         import sounddevice as sd  # type: ignore
     except ImportError as exc:
@@ -590,12 +651,14 @@ def listen_once(
         ) from exc
 
     sample_rate = 16000
-    chunk_samples = int(sample_rate * 0.08)  # 80ms frames
+    frame_sec = 0.05  # 50ms frames for snappier end-of-speech detection
+    chunk_samples = int(sample_rate * frame_sec)
+    preroll: "deque[np.ndarray]" = deque(maxlen=4)
     chunks: List["np.ndarray"] = []
     speech_started = False
     silence_sec = 0.0
     start_ts = time.monotonic()
-    voice_threshold = 0.015
+    voice_threshold = 0.014
 
     with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
         while True:
@@ -616,14 +679,18 @@ def listen_once(
                     pass
 
             if rms >= voice_threshold:
-                speech_started = True
+                if not speech_started:
+                    speech_started = True
+                    chunks.extend(preroll)
                 silence_sec = 0.0
                 chunks.append(mono)
             elif speech_started:
                 chunks.append(mono)
-                silence_sec += 0.08
-                if silence_sec >= 1.1:
+                silence_sec += frame_sec
+                if silence_sec >= 0.55:
                     break
+            else:
+                preroll.append(mono)
 
     if on_level is not None:
         try:
@@ -640,8 +707,10 @@ def listen_once(
     segments, _info = model.transcribe(
         audio,
         language=lang_code,
-        vad_filter=True,
+        vad_filter=False,
+        condition_on_previous_text=False,
         beam_size=1,
+        best_of=1,
     )
     text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
     return text

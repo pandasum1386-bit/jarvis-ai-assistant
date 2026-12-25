@@ -321,6 +321,13 @@ class JarvisMainWindow(QMainWindow):
         self._quitting = False
         self.config: JarvisConfig = load_config()
         self.voice = VoiceEngine()
+        from .voice import preload_whisper_async
+
+        preload_whisper_async(getattr(self.config, "whisper_model", "base"))
+        self.voice.preload_piper_async(
+            getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
+            getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium") if not getattr(self.config, "speak_english_translate", True) else "",
+        )
         self._voice_chat_active = False
         from .memory import load_chat_history
 

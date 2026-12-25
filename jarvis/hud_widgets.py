@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 STATE_COLORS = {
@@ -158,7 +158,7 @@ class ArcReactorWidget(QWidget):
             p.rotate(ang)
             major = i % 4 == 0
             p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 195 if major else 95), max(1.0, r * (0.018 if major else 0.011))))
-            p.drawLine(QPointF(0, -r * 0.80), QPointF(0, -r * (0.90 if major else 0.87)))
+            p.drawLine(QPointF(0, -r * 0.83), QPointF(0, -r * (0.91 if major else 0.88)))
             p.restore()
         p.restore()
 
@@ -166,10 +166,10 @@ class ArcReactorWidget(QWidget):
         p.save()
         p.translate(cx, cy)
         p.rotate(-self._angle * 1.15)
-        seg_pen = QPen(QColor(38, 175, 255, int(165 + pulse_val * 55 + lvl * 35)), max(4.0, r * 0.12))
+        seg_pen = QPen(QColor(38, 175, 255, int(165 + pulse_val * 55 + lvl * 35)), max(3.2, r * 0.095))
         seg_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         p.setPen(seg_pen)
-        seg_rect = QRectF(-r * 0.71, -r * 0.71, r * 1.42, r * 1.42)
+        seg_rect = QRectF(-r * 0.75, -r * 0.75, r * 1.50, r * 1.50)
         p.drawArc(seg_rect, int(15 * 16), int(155 * 16))
         p.drawArc(seg_rect, int(195 * 16), int(130 * 16))
         p.restore()
@@ -178,26 +178,26 @@ class ArcReactorWidget(QWidget):
         p.save()
         p.translate(cx, cy)
         p.rotate(self._angle * 0.6)
-        amber_pen = QPen(QColor(248, 194, 58, 225), max(1.8, r * 0.032))
+        amber_pen = QPen(QColor(248, 194, 58, 225), max(1.6, r * 0.028))
         amber_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(amber_pen)
-        amb_rect = QRectF(-r * 0.60, -r * 0.60, r * 1.20, r * 1.20)
+        amb_rect = QRectF(-r * 0.66, -r * 0.66, r * 1.32, r * 1.32)
         p.drawArc(amb_rect, int(145 * 16), int(72 * 16))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(255, 206, 72, 235))
         for k in range(4):
             a = math.radians(-115 + k * 16)
-            p.drawEllipse(QPointF(math.cos(a) * r * 0.59, math.sin(a) * r * 0.59), max(1.4, r * 0.025), max(1.4, r * 0.025))
+            p.drawEllipse(QPointF(math.cos(a) * r * 0.65, math.sin(a) * r * 0.65), max(1.2, r * 0.022), max(1.2, r * 0.022))
         p.restore()
 
         # 7. Bright white-cyan inner ring + live voice equalizer bars when talking
         p.save()
         p.translate(cx, cy)
         p.rotate(self._angle * 1.5)
-        inner_pen = QPen(QColor(215, 250, 255, 235), max(1.8, r * 0.036))
+        inner_pen = QPen(QColor(215, 250, 255, 235), max(1.5, r * 0.03))
         inner_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(inner_pen)
-        in_rect = QRectF(-r * 0.52, -r * 0.52, r * 1.04, r * 1.04)
+        in_rect = QRectF(-r * 0.60, -r * 0.60, r * 1.20, r * 1.20)
         p.drawArc(in_rect, int(12 * 16), int(156 * 16))
         p.drawArc(in_rect, int(192 * 16), int(156 * 16))
         p.restore()
@@ -210,30 +210,38 @@ class ArcReactorWidget(QWidget):
             for i in range(bar_n):
                 ang = (i / bar_n) * math.pi * 2.0 + self._angle * 0.04
                 wave = 0.45 + 0.55 * abs(math.sin(self._pulse * 2.4 + i * 0.7))
-                bar_len = r * (0.04 + lvl * 0.14 * wave)
-                p.setPen(QPen(QColor(135, 248, 255, int(160 + lvl * 90)), max(1.3, r * 0.02)))
+                bar_len = r * (0.035 + lvl * 0.12 * wave)
+                p.setPen(QPen(QColor(135, 248, 255, int(160 + lvl * 90)), max(1.2, r * 0.018)))
                 p.drawLine(
-                    QPointF(math.cos(ang) * r * 0.52, math.sin(ang) * r * 0.52),
-                    QPointF(math.cos(ang) * (r * 0.52 + bar_len), math.sin(ang) * (r * 0.52 + bar_len)),
+                    QPointF(math.cos(ang) * r * 0.60, math.sin(ang) * r * 0.60),
+                    QPointF(math.cos(ang) * (r * 0.60 + bar_len), math.sin(ang) * (r * 0.60 + bar_len)),
                 )
             p.restore()
 
-        # Faint geometric reticle ring in the center behind J.A.R.V.I.S. text
+        # Static geometric reticle & centered "J.A.R.V.I.S." text (never moves or overlaps the white ring)
+        base_r = dim * 0.405
         p.setPen(QPen(QColor(72, 188, 232, 55), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QPointF(cx, cy), r * 0.34, r * 0.34)
-        p.drawEllipse(QPointF(cx, cy), r * 0.22, r * 0.22)
+        p.drawEllipse(QPointF(cx, cy), base_r * 0.40, base_r * 0.40)
+        p.drawEllipse(QPointF(cx, cy), base_r * 0.25, base_r * 0.25)
 
-        # 8. Bold futuristic "J.A.R.V.I.S." text right in the center (matches J.A.R.V.I.S..webp)
-        font_sz = max(6, int(r * 0.145))
-        font = QFont("Segoe UI", font_sz, QFont.Weight.Bold)
-        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.8, r * 0.018))
+        # 8. Bold static "J.A.R.V.I.S." text auto-fitted cleanly inside the white inner ring
+        max_text_w = base_r * 0.94
+        pt_sz = max(5.0, base_r * 0.135)
+        spacing = 0.4 if dim < 110 else max(0.8, base_r * 0.012)
+        font = QFont("Segoe UI", 10, QFont.Weight.Bold)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
+        while pt_sz > 4.5:
+            font.setPointSizeF(pt_sz)
+            if QFontMetricsF(font).horizontalAdvance("J.A.R.V.I.S.") <= max_text_w:
+                break
+            pt_sz -= 0.4
         p.setFont(font)
-        # Soft cyan text glow
+        text_rect = QRectF(cx - base_r * 0.56, cy - base_r * 0.18, base_r * 1.12, base_r * 0.36)
         p.setPen(QColor(0, 229, 255, 110))
-        p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16 + 1, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
-        p.setPen(QColor(238, 252, 255, 250))
-        p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+        p.drawText(text_rect.translated(0, 1), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+        p.setPen(QColor(238, 252, 255, 252))
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
 
         # 9. 360° Surrounding Voice-Waveform Ring (聲紋環繞動畫) when voice is active
         voice_active = (self._state in ("LISTENING", "SPEAKING")) or (lvl > 0.02)
