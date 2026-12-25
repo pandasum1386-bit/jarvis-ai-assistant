@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import os
 import re
 import sys
@@ -17,13 +16,6 @@ from typing import Callable, Dict, List, Optional, Tuple
 from .config import APP_DIR
 
 PIPER_VOICES_DIR = APP_DIR / "piper_voices"
-
-FISH_AUDIO_MODELS: List[Tuple[str, str]] = [
-    ("s3-pro", "S3 Pro (Best Quality)"),
-    ("s3-pro-free", "S3 Pro Free ($0 Balance)"),
-    ("s2-pro", "S2 Pro"),
-    ("s1", "S1 (Legacy)"),
-]
 
 PIPER_ENGLISH_VOICES: List[Tuple[str, str]] = [
     ("en_GB-alan-medium", "Alan (British — Best JARVIS)"),
@@ -386,9 +378,6 @@ class VoiceEngine:
         translate_to_en: bool = False,
         config: Optional[object] = None,
         on_done: Optional[Callable[[], None]] = None,
-        fish_audio_api_key: str = "",
-        fish_audio_reference_id: str = "",
-        fish_audio_model: str = "s3-pro",
     ) -> None:
         clean = strip_markdown_for_speech(text)
         if not clean:
@@ -406,7 +395,6 @@ class VoiceEngine:
                 self._speaking = True
                 try:
                     eng = (engine or "piper").lower()
-                    fish_key = (fish_audio_api_key or os.environ.get("FISH_API_KEY", "")).strip()
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [
                         s.strip()
@@ -423,15 +411,6 @@ class VoiceEngine:
                             spoken_text = translate_to_english(spoken_text, config=config)
                             use_auto = False
 
-                        if eng == "fish_audio" and fish_key:
-                            if self._speak_fish_audio(
-                                spoken_text,
-                                api_key=fish_key,
-                                reference_id=fish_audio_reference_id,
-                                model=fish_audio_model,
-                            ):
-                                continue
-
                         segments = split_speech_segments(
                             spoken_text,
                             english_voice=voice_name,
@@ -444,7 +423,7 @@ class VoiceEngine:
                         for seg_voice, seg_text in segments:
                             if self._stop_event.is_set():
                                 break
-                            if eng in ("piper", "fish_audio") and self.is_piper_available():
+                            if eng == "piper" and self.is_piper_available():
                                 if seg_voice.startswith("zh-HK") and self.is_edge_available():
                                     if self._speak_edge_neural(seg_text, seg_voice):
                                         any_ok = True
@@ -453,7 +432,7 @@ class VoiceEngine:
                                 if self._speak_piper(seg_text, pv):
                                     any_ok = True
                                     continue
-                            if eng in ("piper", "fish_audio", "edge") and self.is_edge_available():
+                            if eng in ("piper", "edge") and self.is_edge_available():
                                 if self._speak_edge_neural(seg_text, seg_voice):
                                     any_ok = True
                                     continue
@@ -470,80 +449,6 @@ class VoiceEngine:
                             pass
 
         threading.Thread(target=_worker, name="JarvisVoiceTTS", daemon=True).start()
-
-    def _speak_fish_audio(
-        self,
-        text: str,
-        api_key: str,
-        reference_id: str = "",
-        model: str = "s3-pro",
-    ) -> bool:
-        """Synthesize speech via Fish Audio REST API (POST https://api.fish.audio/v1/tts)."""
-        key = (api_key or "").strip()
-        if not key or self._stop_event.is_set():
-            return False
-        tmp_path = ""
-        try:
-            import requests
-
-            payload: Dict[str, object] = {
-                "text": text,
-                "format": "wav",
-                "latency": "balanced",
-            }
-            ref = (reference_id or "").strip()
-            if ref:
-                payload["reference_id"] = ref
-
-            resp = requests.post(
-                "https://api.fish.audio/v1/tts",
-                headers={
-                    "Authorization": f"Bearer {key}",
-                    "Content-Type": "application/json",
-                    "model": (model or "s3-pro").strip(),
-                },
-                json=payload,
-                timeout=20,
-            )
-            if not resp.ok or not resp.content or self._stop_event.is_set():
-                return False
-
-            # Fast path: play WAV PCM directly from memory via sounddevice
-            try:
-                import numpy as np  # type: ignore
-                import sounddevice as sd  # type: ignore
-
-                with wave.open(io.BytesIO(resp.content), "rb") as wf:
-                    sr = wf.getframerate()
-                    ch = wf.getnchannels()
-                    sw = wf.getsampwidth()
-                    raw_frames = wf.readframes(wf.getnframes())
-                if sw == 2 and raw_frames:
-                    pcm = np.frombuffer(raw_frames, dtype=np.int16).reshape(-1, ch)
-                    step = max(1024, sr // 10)
-                    with sd.OutputStream(samplerate=sr, channels=ch, dtype="int16") as out_stream:
-                        for i in range(0, len(pcm), step):
-                            if self._stop_event.is_set():
-                                break
-                            out_stream.write(pcm[i : i + step])
-                    return True
-            except Exception:
-                pass
-
-            # Fallback: write temp WAV and play via MCI
-            fd, tmp_path = tempfile.mkstemp(prefix="jarvis_fish_", suffix=".wav")
-            os.close(fd)
-            with open(tmp_path, "wb") as f:
-                f.write(resp.content)
-            return self._play_audio_file_mci(tmp_path, "waveaudio")
-        except Exception:
-            return False
-        finally:
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
 
     def _play_audio_file_mci(self, file_path: str, mci_type: str) -> bool:
         if not sys.platform.startswith("win"):
