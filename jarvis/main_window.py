@@ -240,7 +240,11 @@ class JarvisMainWindow(QMainWindow):
         self._quitting = False
         self.config: JarvisConfig = load_config()
         self.voice = VoiceEngine()
-        self.history: List[Dict[str, str]] = []
+        from .memory import load_chat_history
+
+        self.history: List[Dict[str, str]] = (
+            load_chat_history() if self.config.memory_enabled else []
+        )
         self._live_session: Optional[GeminiLiveSession] = None
         self._live_screen_on = bool(self.config.live_share_screen)
         self._attached_image_b64: Optional[str] = None
@@ -960,6 +964,10 @@ class JarvisMainWindow(QMainWindow):
             f'<span style="color:#4b9fb5;">[{ts}]</span> '
             f'<span style="color:#00f5a0;"><b>{html.escape(tool_name)}</b></span>: {safe_sum}'
         )
+        if self.config.memory_enabled:
+            from .memory import record_action
+
+            record_action(self.config, tool_name, summary)
 
     # ------------------------------------------------------------------
     # Actions
@@ -1087,10 +1095,15 @@ class JarvisMainWindow(QMainWindow):
         self.attach_bar.setVisible(False)
 
     def _clear_chat(self) -> None:
+        from .memory import clear_action_journal, clear_chat_history_file, clear_task_memory
+
         self.history.clear()
+        clear_chat_history_file()
+        clear_task_memory(self.config)
+        clear_action_journal(self.config)
         self.chat_view.clear()
         self._clear_attachment()
-        self._append_system_banner("Conversation memory cleared.")
+        self._append_system_banner("Conversation, task memory, and recent action journal cleared.")
 
     def _voice_listen(self) -> None:
         if self._busy:
@@ -1249,6 +1262,10 @@ class JarvisMainWindow(QMainWindow):
         self.scan_btn.setEnabled(True)
         self._set_status("NOMINAL")
         self._append_chat("J.A.R.V.I.S.", reply, "#00e5ff", "rgba(0,229,255,0.09)")
+        if self.config.memory_enabled:
+            from .memory import save_chat_history
+
+            save_chat_history(self.history)
         if self.quick_bar.isVisible() or not self.isVisible():
             self.quick_bar.show_reply(reply)
             if not self.quick_bar.isVisible():

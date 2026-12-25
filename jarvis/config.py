@@ -146,6 +146,7 @@ class JarvisConfig:
     confirm_file_writes: bool = True
     confirm_file_deletes: bool = True  # Delete ALWAYS asks even if False (hard safety rule)
     max_tool_steps: int = 6
+    max_history_turns: int = 48
     recent_folders: list[str] = field(default_factory=list)
 
     def has_security_password(self) -> bool:

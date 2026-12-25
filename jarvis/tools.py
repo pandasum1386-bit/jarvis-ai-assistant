@@ -184,6 +184,29 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "update_task_memory",
+        "description": "Record what you are currently doing (goal, completed steps, next step, notes) so you never lose track across turns or restarts.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string", "description": "Current overall goal."},
+                "completed_steps": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Steps already completed.",
+                },
+                "next_step": {"type": "string", "description": "Exact next step to take."},
+                "notes": {"type": "string", "description": "Any important state or blocker (e.g. Chrome profile picker open)."},
+            },
+            "required": ["goal"],
+        },
+    },
+    {
+        "name": "clear_task_memory",
+        "description": "Clear the current working task scratchpad once the task is completely finished.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+    {
         "name": "load_skill",
         "description": "Load the full instructions for a custom skill markdown file from the user's Second Brain skills folder.",
         "parameters": {
@@ -756,6 +779,29 @@ class ToolExecutor:
         category = str(args.get("category", "note")).strip() or "note"
         path = append_memory(cfg, note=note, category=category)
         return f"Saved to memory ({path}): {note}"
+
+    def _tool_update_task_memory(self, args: Dict[str, Any]) -> str:
+        if self.get_config is None:
+            return "ERROR: Memory configuration is not connected."
+        from .memory import save_task_memory
+
+        cfg = self.get_config()
+        goal = str(args.get("goal", "")).strip()
+        done = args.get("completed_steps") or []
+        if not isinstance(done, list):
+            done = [str(done)]
+        next_step = str(args.get("next_step", "")).strip()
+        notes = str(args.get("notes", "")).strip()
+        path = save_task_memory(cfg, goal=goal, completed_steps=done, next_step=next_step, notes=notes)
+        return f"Updated working task memory ({path}): goal='{goal}', next='{next_step}'."
+
+    def _tool_clear_task_memory(self, _args: Dict[str, Any]) -> str:
+        if self.get_config is None:
+            return "ERROR: Memory configuration is not connected."
+        from .memory import clear_task_memory
+
+        clear_task_memory(self.get_config())
+        return "Cleared current working task memory."
 
     def _tool_load_skill(self, args: Dict[str, Any]) -> str:
         if self.get_config is None:

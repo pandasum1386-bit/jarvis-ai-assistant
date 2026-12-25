@@ -565,6 +565,45 @@ class TestAgentModeAndHardSafety(unittest.TestCase):
             self.assertFalse(src.exists())
             self.assertTrue(dst.exists())
 
+    def test_working_memory_journal_and_chat_persistence(self) -> None:
+        from jarvis.memory import (
+            build_context_block,
+            clear_action_journal,
+            clear_task_memory,
+            load_chat_history,
+            read_task_memory,
+            record_action,
+            save_chat_history,
+            save_task_memory,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wiki = Path(tmp) / "wiki"
+            wiki.mkdir()
+            cfg = JarvisConfig(brain_wiki_dir=str(wiki), memory_enabled=True)
+
+            save_task_memory(
+                cfg,
+                goal="Open Google and type hi",
+                completed_steps=["Opened Chrome"],
+                next_step="Pick user profile then click search bar",
+                notes="Chrome profile picker is currently open.",
+            )
+            record_action(cfg, "launch_app", "Launched chrome")
+            ctx = build_context_block(cfg)
+            self.assertIn("Open Google and type hi", ctx)
+            self.assertIn("Pick user profile", ctx)
+            self.assertIn("Launched chrome", ctx)
+
+            clear_task_memory(cfg)
+            clear_action_journal(cfg)
+            self.assertEqual(read_task_memory(cfg), {})
+
+            hist_file = Path(tmp) / "chat_history.json"
+            sample = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Hello Sir!"}]
+            save_chat_history(sample, hist_file)
+            self.assertEqual(load_chat_history(hist_file), sample)
+
 
 if __name__ == "__main__":
     unittest.main()

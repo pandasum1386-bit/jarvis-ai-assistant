@@ -272,7 +272,7 @@ class JarvisAIClient:
 
         use_image_vision = self.config.expects_image_vision()
         messages: List[Dict[str, Any]] = [{"role": "system", "content": self._build_system_prompt()}]
-        for turn in history[-16:]:
+        for turn in history[-max(16, int(getattr(self.config, "max_history_turns", 48))):]:
             messages.append({"role": turn["role"], "content": turn["content"]})
 
         if image_b64_jpeg:
@@ -414,7 +414,7 @@ class JarvisAIClient:
             "anthropic-version": "2023-06-01",
         }
         messages: List[Dict[str, Any]] = [
-            {"role": turn["role"], "content": turn["content"]} for turn in history[-16:]
+            {"role": turn["role"], "content": turn["content"]} for turn in history[-max(16, int(getattr(self.config, "max_history_turns", 48))):]
         ]
         user_blocks: List[Dict[str, Any]] = []
         if image_b64_jpeg:
@@ -510,7 +510,7 @@ class JarvisAIClient:
             f"?key={self.config.api_key.strip()}"
         )
         contents: List[Dict[str, Any]] = []
-        for turn in history[-16:]:
+        for turn in history[-max(16, int(getattr(self.config, "max_history_turns", 48))):]:
             role = "model" if turn["role"] == "assistant" else "user"
             contents.append({"role": role, "parts": [{"text": turn["content"]}]})
 

@@ -1,7 +1,8 @@
-"""Second Brain memory & skills loader for J.A.R.V.I.S."""
+"""Second Brain memory, persistent chat history, working task scratchpad, and skills loader."""
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -9,14 +10,32 @@ from typing import Dict, List, Tuple
 from .config import APP_DIR, JarvisConfig
 
 DEFAULT_MEMORY_FILE = APP_DIR / "MEMORY.md"
-MAX_MEMORY_CHARS = 4500
+CHAT_HISTORY_FILE = APP_DIR / "chat_history.json"
+TASK_MEMORY_FILE = APP_DIR / "current_task.json"
+ACTION_JOURNAL_FILE = APP_DIR / "action_journal.jsonl"
+
+MAX_MEMORY_CHARS = 16_000
+MAX_SAVED_CHAT_TURNS = 120
+MAX_JOURNAL_ITEMS = 12
+
+
+def _base_memory_dir(cfg: JarvisConfig) -> Path:
+    if cfg.brain_wiki_dir and Path(cfg.brain_wiki_dir).is_dir():
+        return Path(cfg.brain_wiki_dir)
+    return APP_DIR
 
 
 def _memory_path(cfg: JarvisConfig) -> Path:
     """Store MEMORY.md inside brain_wiki_dir if configured, else ~/.jarvis_ai/MEMORY.md."""
-    if cfg.brain_wiki_dir and Path(cfg.brain_wiki_dir).is_dir():
-        return Path(cfg.brain_wiki_dir) / "MEMORY.md"
-    return DEFAULT_MEMORY_FILE
+    return _base_memory_dir(cfg) / "MEMORY.md"
+
+
+def _task_path(cfg: JarvisConfig) -> Path:
+    return _base_memory_dir(cfg) / "current_task.json"
+
+
+def _journal_path(cfg: JarvisConfig) -> Path:
+    return _base_memory_dir(cfg) / "action_journal.jsonl"
 
 
 def read_memory(cfg: JarvisConfig) -> str:
@@ -26,7 +45,10 @@ def read_memory(cfg: JarvisConfig) -> str:
         return ""
     try:
         text = p.read_text(encoding="utf-8", errors="replace").strip()
-        return text[:MAX_MEMORY_CHARS]
+        if len(text) > MAX_MEMORY_CHARS:
+            # Keep newest entries at the end when trimming
+            return "...[older memory omitted]\n" + text[-MAX_MEMORY_CHARS:]
+        return text
     except OSError:
         return ""
 
@@ -47,11 +69,139 @@ def append_memory(cfg: JarvisConfig, note: str, category: str = "note") -> Path:
     return p
 
 
-def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
-    """Discover SKILL.md or *.md skill files inside brain_skills_dir.
+# ------------------------------------------------------------------
+# Persistent Working Memory ("what he is currently doing")
+# ------------------------------------------------------------------
+def read_task_memory(cfg: JarvisConfig) -> Dict[str, object]:
+    p = _task_path(cfg)
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
 
-    Returns list of (skill_name, short_description, file_path).
-    """
+
+def save_task_memory(
+    cfg: JarvisConfig,
+    goal: str,
+    completed_steps: List[str] | None = None,
+    next_step: str = "",
+    notes: str = "",
+) -> Path:
+    p = _task_path(cfg)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "goal": (goal or "").strip(),
+        "completed_steps": [str(s).strip() for s in (completed_steps or []) if str(s).strip()][-20:],
+        "next_step": (next_step or "").strip(),
+        "notes": (notes or "").strip()[:2000],
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    p.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return p
+
+
+def clear_task_memory(cfg: JarvisConfig) -> None:
+    p = _task_path(cfg)
+    try:
+        if p.exists():
+            p.unlink()
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------
+# Rolling Recent Action Journal (remembers recent tool actions)
+# ------------------------------------------------------------------
+def record_action(cfg: JarvisConfig, tool_name: str, summary: str) -> None:
+    p = _journal_path(cfg)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        entry = {
+            "ts": datetime.now().strftime("%H:%M:%S"),
+            "tool": str(tool_name),
+            "summary": str(summary).replace("\n", " ")[:200],
+        }
+        existing: List[str] = []
+        if p.exists():
+            existing = [ln for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+        existing.append(json.dumps(entry, ensure_ascii=False))
+        existing = existing[-40:]
+        p.write_text("\n".join(existing) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_recent_actions(cfg: JarvisConfig, limit: int = MAX_JOURNAL_ITEMS) -> List[str]:
+    p = _journal_path(cfg)
+    if not p.exists():
+        return []
+    try:
+        lines = [ln for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
+        out: List[str] = []
+        for ln in lines[-limit:]:
+            try:
+                obj = json.loads(ln)
+                out.append(f"- [{obj.get('ts', '')}] {obj.get('tool', '')}: {obj.get('summary', '')}")
+            except Exception:
+                continue
+        return out
+    except OSError:
+        return []
+
+
+def clear_action_journal(cfg: JarvisConfig) -> None:
+    p = _journal_path(cfg)
+    try:
+        if p.exists():
+            p.unlink()
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------
+# Persistent Conversation History (survives restarting JARVIS.exe)
+# ------------------------------------------------------------------
+def load_chat_history(path: Path = CHAT_HISTORY_FILE) -> List[Dict[str, str]]:
+    if not path.exists():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, list):
+            return []
+        cleaned: List[Dict[str, str]] = []
+        for item in raw[-MAX_SAVED_CHAT_TURNS:]:
+            if isinstance(item, dict) and item.get("role") in ("user", "assistant") and "content" in item:
+                cleaned.append({"role": str(item["role"]), "content": str(item["content"])})
+        return cleaned
+    except Exception:
+        return []
+
+
+def save_chat_history(history: List[Dict[str, str]], path: Path = CHAT_HISTORY_FILE) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        trimmed = history[-MAX_SAVED_CHAT_TURNS:]
+        path.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def clear_chat_history_file(path: Path = CHAT_HISTORY_FILE) -> None:
+    try:
+        if path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------
+# Skills Discovery & Prompt Context Block
+# ------------------------------------------------------------------
+def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
+    """Discover SKILL.md or *.md skill files inside brain_skills_dir."""
     skills_dir = cfg.brain_skills_dir
     if not skills_dir:
         return []
@@ -60,11 +210,9 @@ def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
         return []
 
     found: List[Tuple[str, str, Path]] = []
-    # Pattern 1: subfolders containing SKILL.md
     for skill_md in sorted(root.glob("*/SKILL.md")):
         name, desc = _parse_skill_header(skill_md, fallback_name=skill_md.parent.name)
         found.append((name, desc, skill_md))
-    # Pattern 2: top-level *.md files
     for md_file in sorted(root.glob("*.md")):
         if md_file.name.upper() == "README.MD":
             continue
@@ -117,7 +265,7 @@ def load_skill_content(cfg: JarvisConfig, skill_name: str) -> str:
 
 
 def build_context_block(cfg: JarvisConfig) -> str:
-    """Build the Personal Profile + Second Brain + Memory + Skills block for the system prompt."""
+    """Build Personal Profile + Working Task Memory + Recent Actions + Second Brain + Skills block."""
     parts: List[str] = []
 
     if cfg.user_name.strip() or cfg.user_profile.strip() or (
@@ -132,6 +280,28 @@ def build_context_block(cfg: JarvisConfig) -> str:
             parts.append(f"- About User: {cfg.user_profile.strip()}")
         parts.append("")
 
+    if cfg.memory_enabled:
+        task = read_task_memory(cfg)
+        if task.get("goal"):
+            parts.append("[Current Working Memory — What You Are Doing]")
+            parts.append(f"- Goal: {task.get('goal')}")
+            done = task.get("completed_steps") or []
+            if done:
+                parts.append("- Completed: " + " | ".join(str(x) for x in done[-10:]))
+            if task.get("next_step"):
+                parts.append(f"- Next Step: {task.get('next_step')}")
+            if task.get("notes"):
+                parts.append(f"- Notes: {task.get('notes')}")
+            if task.get("updated_at"):
+                parts.append(f"- Updated: {task.get('updated_at')}")
+            parts.append("")
+
+        recent = read_recent_actions(cfg)
+        if recent:
+            parts.append("[Recent Actions You Just Performed]")
+            parts.extend(recent)
+            parts.append("")
+
     parts.append("[Mounted Folders / Second Brain]")
     bmap: Dict[str, str] = cfg.brain_map()
     any_dir = False
@@ -145,7 +315,7 @@ def build_context_block(cfg: JarvisConfig) -> str:
     if cfg.memory_enabled:
         mem = read_memory(cfg)
         if mem:
-            parts.append("\n[User Memory / Context (MEMORY.md)]")
+            parts.append("\n[Long-Term User Memory (MEMORY.md)]")
             parts.append(mem)
 
     skills = discover_skills(cfg)
