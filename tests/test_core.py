@@ -631,5 +631,46 @@ class TestOllamaAutoStart(unittest.TestCase):
         self.assertIn("ready", msg.lower())
 
 
+class TestContextPruningAndSteps(unittest.TestCase):
+    def test_defaults_9x_steps_and_light_prompt(self) -> None:
+        cfg = JarvisConfig()
+        self.assertGreaterEqual(cfg.max_tool_steps, 54)
+        self.assertGreaterEqual(cfg.agent_max_steps, 90)
+        client = JarvisAIClient(cfg)
+        prompt = client._build_system_prompt()
+        self.assertLess(len(prompt), 600)
+
+    def test_prune_drops_old_screenshots_and_retries_on_http_400_context(self) -> None:
+        cfg = JarvisConfig(provider="ollama", base_url="http://localhost:11434/v1", model="qwen2.5vl:7b")
+        client = JarvisAIClient(cfg)
+        msgs = [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": [{"type": "text", "text": "s1"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAA"}}]},
+            {"role": "assistant", "content": "a1"},
+            {"role": "user", "content": [{"type": "text", "text": "s2"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,BBB"}}]},
+        ]
+        pruned = client._prune_openai_messages(msgs, max_chars=20_000)
+        # First screenshot replaced with placeholder, latest screenshot kept!
+        self.assertIsInstance(pruned[1]["content"], str)
+        self.assertIn("omitted", pruned[1]["content"])
+        self.assertIsInstance(pruned[3]["content"], list)
+
+        # Simulate HTTP 400 context length error -> automatic retry succeeds
+        err_resp = MagicMock()
+        err_resp.ok = False
+        err_resp.status_code = 400
+        err_resp.text = '{"error":"the prompt is longer than the context length currently available to the model"}'
+        ok_resp = MagicMock()
+        ok_resp.ok = True
+        ok_resp.json.return_value = {"choices": [{"message": {"role": "assistant", "content": "Recovered!"}}]}
+
+        ex = ToolExecutor(get_workspace_dir=lambda: "", capture_screen_cb=lambda _m: ("AA", "ok"))
+        long_hist = [{"role": "user", "content": "x" * 1500} for _ in range(10)]
+        with patch("jarvis.ai_client.requests.post", side_effect=[err_resp, ok_resp]) as mock_post:
+            reply = client.run_turn(history=long_hist, user_text="hi", image_b64_jpeg=None, executor=ex)
+        self.assertEqual(reply, "Recovered!")
+        self.assertEqual(mock_post.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

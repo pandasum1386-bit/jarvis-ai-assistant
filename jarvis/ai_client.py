@@ -81,46 +81,85 @@ class JarvisAIClient:
     def __init__(self, config: JarvisConfig) -> None:
         self.config = config
 
+    MAX_TOOL_RESULT_CHARS = 2200
+
+    def _trim_tool_result(self, text: str) -> str:
+        s = str(text or "")
+        if len(s) > self.MAX_TOOL_RESULT_CHARS:
+            return s[: self.MAX_TOOL_RESULT_CHARS] + "\n...[trimmed]"
+        return s
+
     def _build_system_prompt(self, extra_context: str = "") -> str:
         from .memory import build_context_block
 
         ctx_extra = extra_context or getattr(self, "_turn_extra_context", "")
         context_block = build_context_block(self.config)
-        watch_block = f"\n\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
-        agent_block = ""
-        if getattr(self.config, "agent_mode", False):
-            agent_block = (
-                "\n\n[AGENT MODE: ACTIVE]\n"
-                "You are operating in autonomous Agent Mode (like Antigravity Agent Mode). "
-                "When given a multi-step goal, observe the screen yourself using capture_screen whenever needed, "
-                "plan clearly, execute steps autonomously using your tools (saying politely 'Should I do that, Sir?' "
-                "only when confirmation is requested), verify the result on screen, and report completion concisely."
-            )
-        scope_label = "FULL PC (all drives & folders)" if getattr(self.config, "full_pc_access", False) else "Mounted Workspace Folder only"
+        watch_block = f"\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
+        scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace folder"
+        agent = " | AGENT MODE: think, check screen after opening apps (handle Chrome profile pickers first), verify, keep going." if getattr(self.config, "agent_mode", False) else ""
         return (
-            f"{self.config.system_prompt.strip()}\n\n"
-            f"{context_block}{watch_block}{agent_block}\n\n"
-            f"[File Access Scope] {scope_label}\n"
-            f"[THINK FIRST → OBSERVE → ACT → VERIFY]\n"
-            f"1. ALWAYS think first before acting: briefly plan what could be blocking the step.\n"
-            f"2. After calling `launch_app` or `open_website`, ALWAYS call `capture_screen` to SEE what actually opened!\n"
-            f"3. Check for blockers BEFORE typing — for example, if Chrome shows 'Who's using Chrome?' (user/profile picker), "
-            f"a cookie banner, or an unfocused search box, handle that FIRST (click the profile or ask the user which profile to pick), "
-            f"then `capture_screen` again, and ONLY THEN click the input box and call `type_text` (passing `x, y` of the input box + `label`).\n"
-            f"4. After typing or clicking, verify on screen with `capture_screen` if unsure whether it worked.\n\n"
-            f"[Mandatory Safety Rules]\n"
-            f"- NEVER send any file or message to any other human or bot (email, WhatsApp, Discord, Telegram, Slack, etc.) "
-            f"without calling `send_external_action` first so the user can enter their Security Password.\n"
-            f"- Deleting any file ALWAYS requires explicit confirmation via `delete_file`.\n"
-            f"- Always pass descriptive `label` text to `move_mouse`, `click_mouse`, and `type_text` so the user sees what you are clicking/typing beside the blue AI cursor.\n\n"
-            f"[Available Tools]\n"
-            f"capture_screen, open_website, search_web, fetch_webpage, "
-            f"list_files, search_files, read_file, write_file, move_file, open_file, delete_file, "
-            f"save_memory, load_skill, launch_app, explorer_find_and_inspect, send_external_action, "
-            f"move_mouse, click_mouse, drag_mouse, type_text, press_hotkey, scroll_screen.\n"
-            f"[Tip] When the user asks to find a file in File Explorer and open its Properties (內容), "
-            f"select it, or open it (e.g. '打開檔案總管找 xxx.exe 打開內容'), call explorer_find_and_inspect directly in one step."
+            f"{self.config.system_prompt.strip()}{agent}\n"
+            f"Scope: {scope}. Rules: check screen after launch_app/open_website before typing; "
+            f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
+            f"use short `label` on mouse/type actions."
+            f"{('\n' + context_block) if context_block else ''}"
+            f"{watch_block}"
         )
+
+    @staticmethod
+    def _is_context_length_error(resp: requests.Response) -> bool:
+        low = (resp.text or "").lower()
+        return resp.status_code == 400 and any(
+            k in low for k in ("context length", "too long", "maximum context", "token limit", "num_ctx")
+        )
+
+    @staticmethod
+    def _estimate_chars(messages: List[Dict[str, Any]]) -> int:
+        total = 0
+        for m in messages:
+            c = m.get("content")
+            if isinstance(c, str):
+                total += len(c)
+            elif isinstance(c, list):
+                for part in c:
+                    if isinstance(part, dict):
+                        if part.get("type") == "text":
+                            total += len(str(part.get("text", "")))
+                        elif part.get("type") == "image_url":
+                            total += 900  # rough vision token weight
+            if m.get("tool_calls"):
+                total += len(json.dumps(m["tool_calls"]))
+        return total
+
+    @classmethod
+    def _prune_openai_messages(
+        cls,
+        messages: List[Dict[str, Any]],
+        max_chars: int = 12_000,
+    ) -> List[Dict[str, Any]]:
+        """Keep system message + latest turns within context budget and drop old screenshots."""
+        if not messages:
+            return messages
+        system_msg = messages[0]
+        rest = list(messages[1:])
+
+        # Strip older image_url parts, keeping only the very latest screenshot message
+        seen_img = False
+        for i in range(len(rest) - 1, -1, -1):
+            c = rest[i].get("content")
+            if isinstance(c, list) and any(isinstance(p, dict) and p.get("type") == "image_url" for p in c):
+                if seen_img:
+                    texts = [str(p.get("text", "")) for p in c if isinstance(p, dict) and p.get("type") == "text"]
+                    rest[i] = {"role": rest[i]["role"], "content": " ".join(texts) + " [older screenshot omitted]"}
+                else:
+                    seen_img = True
+
+        # Drop oldest complete messages (avoid leaving orphaned tool messages at start)
+        while len(rest) > 2 and cls._estimate_chars([system_msg] + rest) > max_chars:
+            rest.pop(0)
+            while rest and rest[0].get("role") == "tool":
+                rest.pop(0)
+        return [system_msg] + rest
 
     def list_available_models(self) -> List[str]:
         """Query the configured endpoint for available models (works with Ollama, LM Studio, DeepSeek, OpenAI)."""
@@ -297,10 +336,13 @@ class JarvisAIClient:
 
         tools = _openai_tools()
         is_reasoner = "reasoner" in self.config.model.lower()
+        char_budget = 10_000 if self.config.is_local_provider() else 28_000
+        step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
 
-        for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
+        for _step in range(max(1, int(step_limit))):
             if on_status:
                 on_status("THINKING")
+            messages = self._prune_openai_messages(messages, max_chars=char_budget)
             payload: Dict[str, Any] = {
                 "model": self.config.model,
                 "messages": messages,
@@ -312,6 +354,15 @@ class JarvisAIClient:
                 payload["tool_choice"] = "auto"
 
             resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            # Auto-recover from local model context-length HTTP 400 by pruning harder and retrying!
+            if not resp.ok and self._is_context_length_error(resp):
+                if on_tool_log:
+                    on_tool_log("context_prune", "Prompt exceeded model context; compacting and retrying...")
+                char_budget = max(3_500, int(char_budget * 0.55))
+                messages = self._prune_openai_messages(messages, max_chars=char_budget)
+                payload["messages"] = messages
+                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
                 # Fallback 1: endpoint rejected tools/function calling (common on some local models)
@@ -329,7 +380,7 @@ class JarvisAIClient:
                         on_tool_log("screen_ocr", "Model rejected image_url; fell back to local OCR")
                     messages[-1] = {
                         "role": "user",
-                        "content": f"{user_text}\n\n[Attached Screen Capture Analysis]\n{ocr_text}",
+                        "content": f"{user_text}\n\n[Screen OCR]\n{ocr_text[:1400]}",
                     }
                     payload["messages"] = messages
                     resp = requests.post(url, headers=headers, json=payload, timeout=120)
@@ -369,13 +420,13 @@ class JarvisAIClient:
                         ocr_text = extract_text_from_jpeg_b64(cap_b64)
                         if on_tool_log:
                             on_tool_log("screen_ocr", f"Extracted {len(ocr_text)} chars")
-                        result = f"{result}\n\n{ocr_text}"
+                        result = f"{result}\n\n{ocr_text[:1400]}"
 
                 messages.append(
                     {
                         "role": "tool",
                         "tool_call_id": tc.get("id", f"call_{uuid.uuid4().hex[:8]}"),
-                        "content": result,
+                        "content": self._trim_tool_result(result),
                     }
                 )
 

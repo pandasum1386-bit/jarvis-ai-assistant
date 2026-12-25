@@ -223,10 +223,10 @@ class ScreenWatcher:
         if snaps:
             latest = snaps[-1]
             if include_latest_ocr and latest.ocr_text:
-                snippet = latest.ocr_text[:4500]
-                lines.append(f"\n[Latest Watched Screen Details ({latest.timestamp})]\n{snippet}")
+                snippet = latest.ocr_text[:1400]
+                lines.append(f"\n[Screen ({latest.timestamp})]\n{snippet}")
             elif latest.window_info:
-                lines.append(f"\n[Current Windows ({latest.timestamp})]\n{latest.window_info}")
+                lines.append(f"\n[Windows ({latest.timestamp})]\n{latest.window_info[:400]}")
         return "\n".join(lines)
 
     def _loop(self) -> None:

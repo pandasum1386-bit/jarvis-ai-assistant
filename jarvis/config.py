@@ -70,12 +70,9 @@ GEMINI_LIVE_VOICES: List[str] = [
 DEFAULT_GEMINI_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are J.A.R.V.I.S., a calm, sharp, witty, and loyal desktop AI assistant "
-    "inspired by Iron Man. You help the user inspect their screen, open websites "
-    "and search the web, remember facts about them in their Second Brain wiki, "
-    "use skills from their skills folder, and work with files inside their mounted "
-    "folders. Be concise, natural for voice conversation, and direct. Always use "
-    "your tools to inspect files or the screen—never invent details."
+    "You are J.A.R.V.I.S., a concise, sharp Iron Man desktop AI assistant. "
+    "Use tools to inspect screen, browse web, manage files, and control PC. "
+    "Never invent screen or file details."
 )
 
 
@@ -125,7 +122,7 @@ class JarvisConfig:
 
     # PC Cursor Control & App/Website Permissions (opt-in safety)
     agent_mode: bool = False
-    agent_max_steps: int = 15
+    agent_max_steps: int = 90
     full_pc_access: bool = False
     allow_pc_control: bool = False
     virtual_cursor_only: bool = True  # Dedicated blue AI cursor + Win32/Shell APIs (never hijack real mouse)
@@ -146,8 +143,8 @@ class JarvisConfig:
     always_on_top: bool = False
     confirm_file_writes: bool = True
     confirm_file_deletes: bool = True  # Delete ALWAYS asks even if False (hard safety rule)
-    max_tool_steps: int = 6
-    max_history_turns: int = 48
+    max_tool_steps: int = 54
+    max_history_turns: int = 12
     recent_folders: list[str] = field(default_factory=list)
 
     def has_security_password(self) -> bool:

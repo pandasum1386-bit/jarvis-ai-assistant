@@ -264,64 +264,58 @@ def load_skill_content(cfg: JarvisConfig, skill_name: str) -> str:
     raise FileNotFoundError(f"Skill '{skill_name}' not found. Available skills: {available}")
 
 
+MAX_MEMORY_PROMPT_CHARS = 1_800
+MAX_JOURNAL_ITEMS = 6
+
+
 def build_context_block(cfg: JarvisConfig) -> str:
-    """Build Personal Profile + Working Task Memory + Recent Actions + Second Brain + Skills block."""
+    """Build compact Profile + Task + Recent Actions + Second Brain + Skills block."""
     parts: List[str] = []
 
     if cfg.user_name.strip() or cfg.user_profile.strip() or (
         cfg.preferred_language and not cfg.preferred_language.startswith("Auto")
     ):
-        parts.append("[Personal AI Profile — Who You Assist]")
+        bits: List[str] = []
         if cfg.user_name.strip():
-            parts.append(f"- User Name: {cfg.user_name.strip()}")
+            bits.append(f"User:{cfg.user_name.strip()}")
         if cfg.preferred_language and not cfg.preferred_language.startswith("Auto"):
-            parts.append(f"- Preferred Language: {cfg.preferred_language}")
+            bits.append(f"Lang:{cfg.preferred_language}")
         if cfg.user_profile.strip():
-            parts.append(f"- About User: {cfg.user_profile.strip()}")
-        parts.append("")
+            bits.append(cfg.user_profile.strip()[:220])
+        parts.append("[Profile] " + " | ".join(bits))
 
     if cfg.memory_enabled:
         task = read_task_memory(cfg)
         if task.get("goal"):
-            parts.append("[Current Working Memory — What You Are Doing]")
-            parts.append(f"- Goal: {task.get('goal')}")
+            t_bits = [f"Goal:{task.get('goal')}"]
             done = task.get("completed_steps") or []
             if done:
-                parts.append("- Completed: " + " | ".join(str(x) for x in done[-10:]))
+                t_bits.append("Done:" + "; ".join(str(x) for x in done[-5:]))
             if task.get("next_step"):
-                parts.append(f"- Next Step: {task.get('next_step')}")
+                t_bits.append(f"Next:{task.get('next_step')}")
             if task.get("notes"):
-                parts.append(f"- Notes: {task.get('notes')}")
-            if task.get("updated_at"):
-                parts.append(f"- Updated: {task.get('updated_at')}")
-            parts.append("")
+                t_bits.append(f"Note:{str(task.get('notes'))[:260]}")
+            parts.append("[Task] " + " | ".join(t_bits))
 
-        recent = read_recent_actions(cfg)
+        recent = read_recent_actions(cfg, limit=MAX_JOURNAL_ITEMS)
         if recent:
-            parts.append("[Recent Actions You Just Performed]")
-            parts.extend(recent)
-            parts.append("")
+            compact_recent = [ln[:95] for ln in recent[-MAX_JOURNAL_ITEMS:]]
+            parts.append("[Recent]\n" + "\n".join(compact_recent))
 
-    parts.append("[Mounted Folders / Second Brain]")
     bmap: Dict[str, str] = cfg.brain_map()
-    any_dir = False
-    for label, path in bmap.items():
-        if path:
-            parts.append(f"- {label}: {path}")
-            any_dir = True
-    if not any_dir:
-        parts.append("- (no folders mounted yet)")
+    mounted = [f"{k}:{v}" for k, v in bmap.items() if v]
+    if mounted:
+        parts.append("[Folders] " + " | ".join(mounted))
 
     if cfg.memory_enabled:
         mem = read_memory(cfg)
         if mem:
-            parts.append("\n[Long-Term User Memory (MEMORY.md)]")
-            parts.append(mem)
+            if len(mem) > MAX_MEMORY_PROMPT_CHARS:
+                mem = "..." + mem[-MAX_MEMORY_PROMPT_CHARS:]
+            parts.append("[Memory]\n" + mem)
 
     skills = discover_skills(cfg)
     if skills:
-        parts.append("\n[Available Custom Skills (use load_skill to read)]")
-        for name, desc, _p in skills:
-            parts.append(f"- {name}: {desc}")
+        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[:16]))
 
     return "\n".join(parts)
