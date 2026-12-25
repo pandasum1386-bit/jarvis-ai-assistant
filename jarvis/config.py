@@ -130,7 +130,10 @@ class JarvisConfig:
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     voice_enabled: bool = False  # Speak out every reply JARVIS sends
     listen_enabled: bool = True  # Allow microphone listening (disable to mute mic input)
-    tts_engine: str = "piper"  # "piper" (local neural Piper TTS), "edge" (Edge Neural), or "pyttsx3"
+    tts_engine: str = "piper"  # "piper", "fish_audio", "edge", or "pyttsx3"
+    fish_audio_api_key: str = ""  # Fish Audio API key (or set FISH_API_KEY env var)
+    fish_audio_reference_id: str = ""  # Optional Fish Audio voice model reference_id
+    fish_audio_model: str = "s3-pro"  # Fish Audio backend model (s3-pro, s3-pro-free, s2-pro, s1)
     piper_voice_en: str = "en_GB-alan-medium"  # Piper English voice model
     piper_voice_zh: str = "zh_CN-huayan-medium"  # Piper Mandarin voice model
     whisper_model: str = "small"  # faster-whisper model size: tiny, base, small

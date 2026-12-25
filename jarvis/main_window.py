@@ -1859,6 +1859,9 @@ class JarvisMainWindow(QMainWindow):
                 translate_to_en=bool(getattr(self.config, "speak_english_translate", True)),
                 config=self.config,
                 on_done=lambda: self.tts_finished.emit(),
+                fish_audio_api_key=getattr(self.config, "fish_audio_api_key", ""),
+                fish_audio_reference_id=getattr(self.config, "fish_audio_reference_id", ""),
+                fish_audio_model=getattr(self.config, "fish_audio_model", "s3-pro"),
             )
 
     def _on_assistant_error(self, error_msg: str) -> None:

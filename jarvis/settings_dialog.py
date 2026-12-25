@@ -35,6 +35,7 @@ from .config import (
 from .voice import (
     CANTONESE_NEURAL_VOICES,
     ENGLISH_NEURAL_VOICES,
+    FISH_AUDIO_MODELS,
     MANDARIN_NEURAL_VOICES,
     PIPER_ENGLISH_VOICES,
     PIPER_MANDARIN_VOICES,
@@ -237,12 +238,31 @@ class SettingsDialog(QDialog):
 
         self.tts_engine_combo = QComboBox()
         self.tts_engine_combo.addItem("Piper Local Neural TTS (Fast Offline JARVIS Voice)", "piper")
+        self.tts_engine_combo.addItem("Fish Audio API (Ultra-Realistic Voice Cloning / Multi-Lang)", "fish_audio")
         self.tts_engine_combo.addItem("Edge Neural TTS (Online Natural Voice)", "edge")
         self.tts_engine_combo.addItem("Offline Windows Voice (pyttsx3 / SAPI5)", "pyttsx3")
         te_idx = self.tts_engine_combo.findData(self._config.tts_engine)
         if te_idx >= 0:
             self.tts_engine_combo.setCurrentIndex(te_idx)
         form.addRow("Voice Engine:", self.tts_engine_combo)
+
+        fish_row = QHBoxLayout()
+        self.fish_api_key_edit = QLineEdit(getattr(self._config, "fish_audio_api_key", ""))
+        self.fish_api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.fish_api_key_edit.setPlaceholderText("Fish Audio API Key (or FISH_API_KEY env var)")
+        self.fish_model_combo = QComboBox()
+        for fmid, fmlbl in FISH_AUDIO_MODELS:
+            self.fish_model_combo.addItem(fmlbl, fmid)
+        fm_idx = self.fish_model_combo.findData(getattr(self._config, "fish_audio_model", "s3-pro"))
+        if fm_idx >= 0:
+            self.fish_model_combo.setCurrentIndex(fm_idx)
+        fish_row.addWidget(self.fish_api_key_edit, stretch=2)
+        fish_row.addWidget(self.fish_model_combo, stretch=1)
+        form.addRow("Fish Audio Key / Model:", fish_row)
+
+        self.fish_ref_id_edit = QLineEdit(getattr(self._config, "fish_audio_reference_id", ""))
+        self.fish_ref_id_edit.setPlaceholderText("Optional Fish Audio voice reference_id (leave blank for default)")
+        form.addRow("Fish Voice ID:", self.fish_ref_id_edit)
 
         piper_row = QHBoxLayout()
         self.piper_en_combo = QComboBox()
@@ -702,6 +722,9 @@ class SettingsDialog(QDialog):
         self._config.vision_mode = str(self.vision_mode_combo.currentData())
         self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
         self._config.tts_engine = str(self.tts_engine_combo.currentData())
+        self._config.fish_audio_api_key = self.fish_api_key_edit.text().strip()
+        self._config.fish_audio_reference_id = self.fish_ref_id_edit.text().strip()
+        self._config.fish_audio_model = str(self.fish_model_combo.currentData())
         self._config.piper_voice_en = str(self.piper_en_combo.currentData())
         self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
         self._config.whisper_model = str(self.whisper_model_combo.currentData())
@@ -804,6 +827,9 @@ class SettingsDialog(QDialog):
             auto_lang=False,
             piper_voice_en=cfg.piper_voice_en,
             piper_voice_zh=cfg.piper_voice_zh,
+            fish_audio_api_key=cfg.fish_audio_api_key,
+            fish_audio_reference_id=cfg.fish_audio_reference_id,
+            fish_audio_model=cfg.fish_audio_model,
         )
 
     def _test_uplink(self) -> None:
