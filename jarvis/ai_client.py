@@ -145,12 +145,7 @@ class JarvisAIClient:
                 f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
                 f"use short `label` on mouse/type actions."
             )
-        style = (
-            "\nREPLY STYLE: Answer like a calm executive butler in ONLY 1-2 short sentences, "
-            "e.g. \"Sir, here is the X I found — <one brief note>.\" No lists, headings or long explanations "
-            "unless the user explicitly asks for details. Web results are already shown to the user in a window, "
-            "so just summarise the key finding."
-        )
+        style = "\nStyle: 1-2 short sentences, butler tone, e.g. 'Sir, here is X I found — brief note.' No lists unless asked."
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"
