@@ -84,12 +84,18 @@ class QuickAskBar(QWidget):
         on_open_hud: Callable[[], None],
         on_toggle_watch: Callable[[], None],
         on_toggle_live: Callable[[], None],
+        on_toggle_voice_chat: Optional[Callable[[], None]] = None,
+        on_toggle_listen: Optional[Callable[[], None]] = None,
+        on_toggle_sound: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(None)
         self._on_submit = on_submit
         self._on_open_hud = on_open_hud
         self._on_toggle_watch = on_toggle_watch
         self._on_toggle_live = on_toggle_live
+        self._on_toggle_voice_chat = on_toggle_voice_chat or on_toggle_live
+        self._on_toggle_listen = on_toggle_listen
+        self._on_toggle_sound = on_toggle_sound
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -97,7 +103,7 @@ class QuickAskBar(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(500)
+        self.setFixedWidth(560)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -111,21 +117,42 @@ class QuickAskBar(QWidget):
 
         # Header micro-bar
         hdr = QHBoxLayout()
-        hdr.setSpacing(6)
-        self.badge = QLabel("● J.A.R.V.I.S. // WATCHING SCREEN")
+        hdr.setSpacing(5)
+        self.badge = QLabel("● J.A.R.V.I.S.")
         self.badge.setStyleSheet(
             "color: #00e5ff; font-family: Consolas; font-size: 10px; font-weight: bold;"
         )
         hdr.addWidget(self.badge)
         hdr.addStretch()
 
-        self.watch_btn = QPushButton("WATCH: ON")
+        self.voice_btn = QPushButton("VOICE")
+        self.voice_btn.setFixedHeight(24)
+        self.voice_btn.setToolTip("Open / stop hands-free Voice Chat with JARVIS (no Gemini Live needed)")
+        self.voice_btn.clicked.connect(self._on_toggle_voice_chat)
+        hdr.addWidget(self.voice_btn)
+
+        self.listen_btn = QPushButton("MIC: ON")
+        self.listen_btn.setFixedHeight(24)
+        self.listen_btn.setToolTip("Enable / disable JARVIS listening to your microphone")
+        if self._on_toggle_listen:
+            self.listen_btn.clicked.connect(self._on_toggle_listen)
+        hdr.addWidget(self.listen_btn)
+
+        self.sound_btn = QPushButton("SND: OFF")
+        self.sound_btn.setFixedHeight(24)
+        self.sound_btn.setToolTip("Enable / disable JARVIS speaking every reply out loud")
+        if self._on_toggle_sound:
+            self.sound_btn.clicked.connect(self._on_toggle_sound)
+        hdr.addWidget(self.sound_btn)
+
+        self.watch_btn = QPushButton("WATCH")
         self.watch_btn.setFixedHeight(24)
         self.watch_btn.clicked.connect(self._on_toggle_watch)
         hdr.addWidget(self.watch_btn)
 
         self.live_btn = QPushButton("LIVE")
         self.live_btn.setFixedHeight(24)
+        self.live_btn.setToolTip("Optional Gemini Live real-time voice session")
         self.live_btn.clicked.connect(self._on_toggle_live)
         hdr.addWidget(self.live_btn)
 
@@ -173,10 +200,30 @@ class QuickAskBar(QWidget):
         self.show_reply("Thinking...")
         self._on_submit(text)
 
-    def set_status(self, state: str, watching: bool, live_on: bool) -> None:
-        watch_tag = "WATCHING SCREEN" if watching else "WATCH PAUSED"
-        self.badge.setText(f"● J.A.R.V.I.S. // {state} • {watch_tag}")
-        self.watch_btn.setText("WATCH: ON" if watching else "WATCH: OFF")
+    def set_status(
+        self,
+        state: str,
+        watching: bool,
+        live_on: bool,
+        voice_chat_on: bool = False,
+        listen_on: bool = True,
+        sound_on: bool = False,
+    ) -> None:
+        watch_tag = "WATCH" if watching else "IDLE"
+        self.badge.setText(f"● {state} • {watch_tag}")
+        self.voice_btn.setText("VOICE: ON" if voice_chat_on else "VOICE")
+        self.voice_btn.setStyleSheet(
+            "color: #00f5a0; border-color: #00f5a0; background-color: #08382c;" if voice_chat_on else ""
+        )
+        self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
+        self.listen_btn.setStyleSheet(
+            "color: #00e5ff; border-color: #00e5ff;" if listen_on else "color: #ff8599; border-color: #8a3344;"
+        )
+        self.sound_btn.setText("SND: ON" if sound_on else "SND: OFF")
+        self.sound_btn.setStyleSheet(
+            "color: #00f5a0; border-color: #00f5a0;" if sound_on else "color: #8a9fb0; border-color: #294557;"
+        )
+        self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
         self.watch_btn.setStyleSheet(
             "color: #ffb800; border-color: #ffb800;" if watching else ""
         )
@@ -222,6 +269,12 @@ class FloatingOrbWindow(QWidget):
         on_quit: Callable[[], None],
         is_watching_cb: Callable[[], bool],
         is_live_cb: Callable[[], bool],
+        on_toggle_voice_chat: Optional[Callable[[], None]] = None,
+        on_toggle_listen: Optional[Callable[[], None]] = None,
+        on_toggle_sound: Optional[Callable[[], None]] = None,
+        is_voice_chat_cb: Optional[Callable[[], bool]] = None,
+        is_listen_cb: Optional[Callable[[], bool]] = None,
+        is_sound_cb: Optional[Callable[[], bool]] = None,
     ) -> None:
         super().__init__(None)
         self._on_quick_ask = on_quick_ask
@@ -233,6 +286,12 @@ class FloatingOrbWindow(QWidget):
         self._on_quit = on_quit
         self._is_watching_cb = is_watching_cb
         self._is_live_cb = is_live_cb
+        self._on_toggle_voice_chat = on_toggle_voice_chat
+        self._on_toggle_listen = on_toggle_listen
+        self._on_toggle_sound = on_toggle_sound
+        self._is_voice_chat_cb = is_voice_chat_cb or (lambda: False)
+        self._is_listen_cb = is_listen_cb or (lambda: True)
+        self._is_sound_cb = is_sound_cb or (lambda: False)
 
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
@@ -311,6 +370,28 @@ class FloatingOrbWindow(QWidget):
         act_watch.setChecked(self._is_watching_cb())
         act_watch.triggered.connect(self._on_toggle_watch)
         menu.addAction(act_watch)
+
+        if self._on_toggle_voice_chat:
+            act_voice = QAction(
+                "Stop Voice Chat (JARVIS Voice)" if self._is_voice_chat_cb() else "Start Voice Chat (JARVIS Voice)",
+                menu,
+            )
+            act_voice.triggered.connect(self._on_toggle_voice_chat)
+            menu.addAction(act_voice)
+
+        if self._on_toggle_listen:
+            act_listen = QAction("Listen to Me (Microphone)", menu)
+            act_listen.setCheckable(True)
+            act_listen.setChecked(self._is_listen_cb())
+            act_listen.triggered.connect(self._on_toggle_listen)
+            menu.addAction(act_listen)
+
+        if self._on_toggle_sound:
+            act_sound = QAction("Speak Every Reply (Sound)", menu)
+            act_sound.setCheckable(True)
+            act_sound.setChecked(self._is_sound_cb())
+            act_sound.triggered.connect(self._on_toggle_sound)
+            menu.addAction(act_sound)
 
         act_live = QAction(
             "Stop Gemini Live Voice" if self._is_live_cb() else "Start Gemini Live Voice",

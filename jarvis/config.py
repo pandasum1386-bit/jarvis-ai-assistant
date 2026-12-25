@@ -138,7 +138,8 @@ class JarvisConfig:
 
     # Behavior & safety
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
-    voice_enabled: bool = False
+    voice_enabled: bool = False  # Speak out every reply JARVIS sends
+    listen_enabled: bool = True  # Allow microphone listening (disable to mute mic input)
     tts_engine: str = "edge"  # "edge" (free natural neural voice) or "pyttsx3" (offline SAPI5)
     jarvis_voice: str = "en-GB-RyanNeural"  # British calm male (closest to JARVIS)
     voice_auto_lang: bool = True  # Auto-switch to Cantonese/Mandarin voice for Chinese replies

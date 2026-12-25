@@ -222,6 +222,11 @@ class TestVoiceHelpers(unittest.TestCase):
         engine.stop()
         self.assertFalse(engine.is_speaking())
 
+        cfg = JarvisConfig(listen_enabled=False, voice_enabled=True)
+        loaded = JarvisConfig.from_dict(cfg.to_dict())
+        self.assertFalse(loaded.listen_enabled)
+        self.assertTrue(loaded.voice_enabled)
+
 
 class TestSecondBrainAndLive(unittest.TestCase):
     def test_memory_append_and_skills_discovery(self) -> None:

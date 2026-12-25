@@ -292,6 +292,9 @@ class JarvisMainWindow(QMainWindow):
             on_open_hud=self._restore_from_orb,
             on_toggle_watch=self._toggle_screen_watch,
             on_toggle_live=self._toggle_live_session,
+            on_toggle_voice_chat=self._toggle_voice_chat,
+            on_toggle_listen=self._toggle_listen,
+            on_toggle_sound=self._toggle_sound,
         )
         self.mini_orb = FloatingOrbWindow(
             on_quick_ask=self._toggle_quick_bar,
@@ -303,6 +306,12 @@ class JarvisMainWindow(QMainWindow):
             on_quit=self._quit_app,
             is_watching_cb=lambda: self.screen_watcher.is_watching(),
             is_live_cb=lambda: bool(self._live_session and self._live_session.is_running()),
+            on_toggle_voice_chat=self._toggle_voice_chat,
+            on_toggle_listen=self._toggle_listen,
+            on_toggle_sound=self._toggle_sound,
+            is_voice_chat_cb=lambda: self._voice_chat_active,
+            is_listen_cb=lambda: bool(self.config.listen_enabled),
+            is_sound_cb=lambda: bool(self.config.voice_enabled),
         )
 
         self._build_ui()
@@ -506,6 +515,17 @@ class JarvisMainWindow(QMainWindow):
         voice_row.addWidget(self.voice_chat_btn)
         voice_row.addWidget(self.interrupt_btn)
         ll.addLayout(voice_row)
+
+        audio_row = QHBoxLayout()
+        self.listen_btn = QPushButton("MIC LISTEN: ON")
+        self.listen_btn.setToolTip("Enable / disable JARVIS listening to your microphone")
+        self.listen_btn.clicked.connect(self._toggle_listen)
+        self.sound_btn = QPushButton("SOUND: OFF")
+        self.sound_btn.setToolTip("Speak every reply JARVIS sends out loud (JARVIS neural voice)")
+        self.sound_btn.clicked.connect(self._toggle_sound)
+        audio_row.addWidget(self.listen_btn)
+        audio_row.addWidget(self.sound_btn)
+        ll.addLayout(audio_row)
 
         live_row1 = QHBoxLayout()
         self.live_toggle_btn = QPushButton("GEMINI LIVE")
@@ -827,12 +847,45 @@ class JarvisMainWindow(QMainWindow):
         agent_on = bool(self.config.agent_mode)
         full_pc = bool(self.config.full_pc_access)
         live_on = bool(self._live_session and self._live_session.is_running())
+        voice_on = bool(self._voice_chat_active)
+        listen_on = bool(self.config.listen_enabled)
+        sound_on = bool(self.config.voice_enabled)
         self.reactor.set_watching(watching)
         self.reactor.set_agent_mode(agent_on)
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.update_tooltip()
-        self.quick_bar.set_status(self.reactor.state(), watching, live_on)
+        self.quick_bar.set_status(
+            self.reactor.state(),
+            watching,
+            live_on,
+            voice_chat_on=voice_on,
+            listen_on=listen_on,
+            sound_on=sound_on,
+        )
+        if getattr(self, "voice_chat_btn", None) is not None:
+            self.voice_chat_btn.setText("VOICE CHAT: ON" if voice_on else "VOICE CHAT: OFF")
+            self.voice_chat_btn.setStyleSheet(
+                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
+                if voice_on
+                else ""
+            )
+        if getattr(self, "listen_btn", None) is not None:
+            self.listen_btn.setText("MIC LISTEN: ON" if listen_on else "MIC LISTEN: OFF")
+            self.listen_btn.setStyleSheet(
+                "background-color: rgba(6, 36, 48, 225); color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.7);"
+                if listen_on
+                else "background-color: rgba(48, 16, 24, 225); color: #ff8599; border: 1px solid rgba(255, 77, 109, 0.55);"
+            )
+        if getattr(self, "sound_btn", None) is not None:
+            self.sound_btn.setText("SOUND: ON" if sound_on else "SOUND: OFF")
+            self.sound_btn.setStyleSheet(
+                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.78);"
+                if sound_on
+                else ""
+            )
+        if getattr(self, "mic_btn", None) is not None:
+            self.mic_btn.setEnabled(listen_on and not self._busy)
         mode_lbl = self.config.screen_watch_mode.upper()
         self.watch_btn.setText(f"{mode_lbl} WATCH: ON" if watching else "WATCH: OFF")
         self.watch_btn.setStyleSheet(
@@ -936,6 +989,9 @@ class JarvisMainWindow(QMainWindow):
             state,
             self.screen_watcher.is_watching(),
             bool(self._live_session and self._live_session.is_running()),
+            voice_chat_on=self._voice_chat_active,
+            listen_on=bool(self.config.listen_enabled),
+            sound_on=bool(self.config.voice_enabled),
         )
         self.status_footer.setText(f"SYSTEM STATE // {state}")
 
@@ -1139,26 +1195,54 @@ class JarvisMainWindow(QMainWindow):
         self._clear_attachment()
         self._append_system_banner("Conversation, task memory, and recent action journal cleared.")
 
+    def _toggle_listen(self) -> None:
+        self.config.listen_enabled = not self.config.listen_enabled
+        if not self.config.listen_enabled:
+            self._voice_chat_active = False
+            if self._live_session and self._live_session.is_running():
+                self._live_session.stop()
+            if not self._busy and not self.voice.is_speaking():
+                self._set_status("NOMINAL")
+            self._append_tool_log("mic_listen", "Microphone listening DISABLED (muted)")
+        else:
+            self._append_tool_log("mic_listen", "Microphone listening ENABLED")
+        save_config(self.config)
+        self._sync_watch_ui()
+
+    def _toggle_sound(self) -> None:
+        self.config.voice_enabled = not self.config.voice_enabled
+        if not self.config.voice_enabled:
+            self.voice.stop()
+            self._append_tool_log("sound", "Speak Every Reply DISABLED (silent mode)")
+        else:
+            self._append_tool_log(
+                "sound",
+                f"Speak Every Reply ENABLED (voice: {self.config.jarvis_voice})",
+            )
+        save_config(self.config)
+        self._sync_watch_ui()
+
     def _toggle_voice_chat(self) -> None:
         if self._voice_chat_active:
             self._voice_chat_active = False
             self.voice.stop()
-            self.voice_chat_btn.setText("VOICE CHAT: OFF")
-            self.voice_chat_btn.setStyleSheet("")
             self.interrupt_btn.setEnabled(bool(self._live_session and self._live_session.is_running()))
             self._set_status("NOMINAL")
             self._append_tool_log("voice_chat", "Hands-free Voice Chat stopped")
+            self._sync_watch_ui()
             return
+
+        # Re-enable mic listen & speak replies when user explicitly starts Voice Chat
+        self.config.listen_enabled = True
+        self.config.voice_enabled = True
+        save_config(self.config)
 
         # Stop Gemini Live if it's currently active so mic doesn't conflict
         if self._live_session and self._live_session.is_running():
             self._live_session.stop()
 
         self._voice_chat_active = True
-        self.voice_chat_btn.setText("VOICE CHAT: ON")
-        self.voice_chat_btn.setStyleSheet(
-            "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
-        )
+        self._sync_watch_ui()
         self._append_tool_log(
             "voice_chat",
             f"Hands-free Voice Chat ON ({self.config.provider}/{self.config.model}, voice: {self.config.jarvis_voice})",
@@ -1170,6 +1254,9 @@ class JarvisMainWindow(QMainWindow):
         self._voice_listen()
 
     def _voice_listen(self) -> None:
+        if not self.config.listen_enabled:
+            self._append_system_banner("Microphone listening is OFF. Click MIC LISTEN: OFF to enable it.")
+            return
         if self._busy or self.voice.is_speaking():
             return
         self._set_status("LISTENING")
@@ -1186,18 +1273,18 @@ class JarvisMainWindow(QMainWindow):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_voice_text(self, text: str) -> None:
-        self.mic_btn.setEnabled(True)
+        self.mic_btn.setEnabled(bool(self.config.listen_enabled) and not self._busy)
         self._set_status("NOMINAL")
         if text:
             self.input_box.setPlainText(text)
             self._send_message()
-        elif self._voice_chat_active and not self._busy:
+        elif self._voice_chat_active and self.config.listen_enabled and not self._busy:
             QTimer.singleShot(350, self._voice_listen)
 
     def _on_voice_error(self, message: str) -> None:
-        self.mic_btn.setEnabled(True)
+        self.mic_btn.setEnabled(bool(self.config.listen_enabled) and not self._busy)
         self._set_status("NOMINAL")
-        if self._voice_chat_active and "timeout" in message.lower():
+        if self._voice_chat_active and self.config.listen_enabled and "timeout" in message.lower():
             # Silence timeout during hands-free chat: simply keep listening
             QTimer.singleShot(400, self._voice_listen)
             return
@@ -1207,8 +1294,7 @@ class JarvisMainWindow(QMainWindow):
             or "pyaudio" in message.lower()
         ):
             self._voice_chat_active = False
-            self.voice_chat_btn.setText("VOICE CHAT: OFF")
-            self.voice_chat_btn.setStyleSheet("")
+            self._sync_watch_ui()
         self._append_system_banner(f"Voice input unavailable: {message}")
 
     def _on_tts_finished(self) -> None:
@@ -1216,7 +1302,7 @@ class JarvisMainWindow(QMainWindow):
         self.interrupt_btn.setEnabled(live_on or self.voice.is_speaking())
         if not self._busy:
             self._set_status("NOMINAL")
-        if self._voice_chat_active and not self._busy and not live_on:
+        if self._voice_chat_active and self.config.listen_enabled and not self._busy and not live_on:
             QTimer.singleShot(350, self._voice_listen)
 
     # ------------------------------------------------------------------
