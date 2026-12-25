@@ -51,8 +51,12 @@ STT_LANGUAGES: List[Tuple[str, str]] = [
 _CANTONESE_CHARS = set("係唔嘅啲咗佢喺咁冇嚟睇搵哋畀嗰嘢喇囉啫喎㗎咩")
 _CANTONESE_WORDS = ("點解", "而家", "呢個", "嗰個", "冇問題", "唔該", "得唔得", "好似", "佢哋", "我哋", "你哋", "係咪")
 
-# Common Simplified-only characters to distinguish Mandarin (Simplified) from Traditional/Cantonese
-_SIMPLIFIED_CHARS = set("这来个们为国说时要就会可对你生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日军者意无力它与长把机十民第公此已工使情明性知全三又关点正业外将两高间由问很最重并物手应战向头文体政美相见被利什二等产或新己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变四神总何电数安少报才结反受目太量再感建务做接必场件计管期市直德资命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交规万取拉格望觉术领共确传师观清今切院让识带场")
+# Strictly Simplified-only characters (different from Traditional forms) to detect Mandarin
+_SIMPLIFIED_CHARS = set(
+    "这来个们为国说时请没现对经还进动样点开间关发产车长书电东该给过红画机击记价见将讲觉节结军"
+    "课块乐两辆恋临马买卖门难农鸟盘气钱亲区热认让赛设师实识数双谁谈题铁听头图弯万问无习细响写"
+    "谢兴学选压养业医艺应拥优与语远运杂则证执职众总专转资组"
+)
 
 
 def strip_markdown_for_speech(text: str) -> str:
