@@ -12,18 +12,48 @@ from .config import JarvisConfig
 from .tools import TOOL_SCHEMAS, ToolExecutor
 
 
-def _openai_tools() -> List[Dict[str, Any]]:
-    return [
-        {
-            "type": "function",
-            "function": {
-                "name": t["name"],
-                "description": t["description"],
-                "parameters": t["parameters"],
-            },
-        }
-        for t in TOOL_SCHEMAS
-    ]
+def _compact_schema_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(params)
+    props = params.get("properties")
+    if isinstance(props, dict):
+        slim_props: Dict[str, Any] = {}
+        for k, v in props.items():
+            if isinstance(v, dict):
+                sv = {pk: pv for pk, pv in v.items() if pk != "description"}
+                slim_props[k] = sv
+            else:
+                slim_props[k] = v
+        out["properties"] = slim_props
+    return out
+
+
+def _openai_tools(compact: bool = False) -> List[Dict[str, Any]]:
+    if not compact:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["parameters"],
+                },
+            }
+            for t in TOOL_SCHEMAS
+        ]
+    slim = []
+    for t in TOOL_SCHEMAS:
+        desc = str(t["description"]).split(".")[0].strip()[:75]
+        slim.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": desc,
+                    "parameters": _compact_schema_params(t["parameters"]),
+                },
+            }
+        )
+    return slim
 
 
 def _anthropic_tools() -> List[Dict[str, Any]]:
@@ -93,22 +123,30 @@ class JarvisAIClient:
     def _build_system_prompt(self, extra_context: str = "") -> str:
         from .memory import build_context_block
 
+        is_local = self.config.is_local_provider()
         ctx_extra = extra_context or getattr(self, "_turn_extra_context", "")
-        context_block = build_context_block(self.config)
+        context_block = build_context_block(self.config, compact=is_local)
         watch_block = f"\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
-        scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace folder"
-        agent = (
-            " | AGENT MODE: 1) Call update_task_plan FIRST to create a step-by-step Task Bar. "
-            "2) Execute & verify each step (capture_screen after opening apps/websites). "
-            "3) Update update_task_plan as steps finish. 4) Loop until EVERY step is 'done'."
-            if getattr(self.config, "agent_mode", False)
-            else ""
-        )
+        scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace"
+        if is_local:
+            agent = " | AGENT: plan with update_task_plan, verify, loop until done." if getattr(self.config, "agent_mode", False) else ""
+            base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope}."
+        else:
+            agent = (
+                " | AGENT MODE: 1) Call update_task_plan FIRST to create a step-by-step Task Bar. "
+                "2) Execute & verify each step (capture_screen after opening apps/websites). "
+                "3) Update update_task_plan as steps finish. 4) Loop until EVERY step is 'done'."
+                if getattr(self.config, "agent_mode", False)
+                else ""
+            )
+            base = (
+                f"{self.config.system_prompt.strip()}{agent}\n"
+                f"Scope: {scope}. Rules: check screen after launch_app/open_website before typing; "
+                f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
+                f"use short `label` on mouse/type actions."
+            )
         return (
-            f"{self.config.system_prompt.strip()}{agent}\n"
-            f"Scope: {scope}. Rules: check screen after launch_app/open_website before typing; "
-            f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
-            f"use short `label` on mouse/type actions."
+            f"{base}"
             f"{('\n' + context_block) if context_block else ''}"
             f"{watch_block}"
         )
@@ -318,9 +356,11 @@ class JarvisAIClient:
         if self.config.api_key.strip():
             headers["Authorization"] = f"Bearer {self.config.api_key.strip()}"
 
+        is_local = self.config.is_local_provider()
         use_image_vision = self.config.expects_image_vision()
         messages: List[Dict[str, Any]] = [{"role": "system", "content": self._build_system_prompt()}]
-        for turn in history[-max(16, int(getattr(self.config, "max_history_turns", 48))):]:
+        hist_lim = 6 if is_local else max(16, int(getattr(self.config, "max_history_turns", 48)))
+        for turn in history[-hist_lim:]:
             messages.append({"role": turn["role"], "content": turn["content"]})
 
         if image_b64_jpeg:
@@ -343,11 +383,10 @@ class JarvisAIClient:
             user_content = user_text
         messages.append({"role": "user", "content": user_content})
 
-        tools = _openai_tools()
+        tools = _openai_tools(compact=is_local)
         is_reasoner = "reasoner" in self.config.model.lower()
-        is_local = self.config.is_local_provider()
         is_ollama = (self.config.provider == "ollama") or (":11434" in url)
-        char_budget = 7_500 if is_local else 20_000
+        char_budget = 4_500 if is_local else 20_000
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
         agent_on = bool(getattr(self.config, "agent_mode", False))
         agent_nudges = 0
@@ -361,7 +400,7 @@ class JarvisAIClient:
             payload: Dict[str, Any] = {
                 "model": self.config.model,
                 "messages": messages,
-                "max_tokens": min(int(self.config.max_tokens), 1536),
+                "max_tokens": min(int(self.config.max_tokens), 768 if is_local else 1536),
             }
             if is_ollama:
                 payload["keep_alive"] = "20m"

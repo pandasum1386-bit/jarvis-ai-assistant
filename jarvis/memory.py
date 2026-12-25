@@ -404,8 +404,8 @@ def load_skill_content(cfg: JarvisConfig, skill_name: str) -> str:
     raise FileNotFoundError(f"Skill '{skill_name}' not found. Available skills: {available}")
 
 
-def build_context_block(cfg: JarvisConfig) -> str:
-    """Build compact Profile + Task + Recent Actions + SQLite Memory + Skills block."""
+def build_context_block(cfg: JarvisConfig, compact: bool = False) -> str:
+    """Build Profile + Task + Recent Actions + SQLite Memory + Skills block (compact for local AI)."""
     parts: List[str] = []
 
     if cfg.user_name.strip() or cfg.user_profile.strip() or (
@@ -417,7 +417,7 @@ def build_context_block(cfg: JarvisConfig) -> str:
         if cfg.preferred_language and not cfg.preferred_language.startswith("Auto"):
             bits.append(f"Lang:{cfg.preferred_language}")
         if cfg.user_profile.strip():
-            bits.append(cfg.user_profile.strip()[:220])
+            bits.append(cfg.user_profile.strip()[: (100 if compact else 220)])
         parts.append("[Profile] " + " | ".join(bits))
 
     if cfg.memory_enabled:
@@ -426,16 +426,17 @@ def build_context_block(cfg: JarvisConfig) -> str:
             t_bits = [f"Goal:{task.get('goal')}"]
             done = task.get("completed_steps") or []
             if done:
-                t_bits.append("Done:" + "; ".join(str(x) for x in done[-5:]))
+                t_bits.append("Done:" + "; ".join(str(x) for x in done[-3 if compact else -5:]))
             if task.get("next_step"):
                 t_bits.append(f"Next:{task.get('next_step')}")
             if task.get("notes"):
-                t_bits.append(f"Note:{str(task.get('notes'))[:260]}")
+                t_bits.append(f"Note:{str(task.get('notes'))[: (120 if compact else 260)]}")
             parts.append("[Task] " + " | ".join(t_bits))
 
-        recent = read_recent_actions(cfg, limit=MAX_JOURNAL_ITEMS)
+        j_lim = 2 if compact else MAX_JOURNAL_ITEMS
+        recent = read_recent_actions(cfg, limit=j_lim)
         if recent:
-            compact_recent = [ln[:95] for ln in recent[-MAX_JOURNAL_ITEMS:]]
+            compact_recent = [ln[: (70 if compact else 95)] for ln in recent[-j_lim:]]
             parts.append("[Recent]\n" + "\n".join(compact_recent))
 
     bmap: Dict[str, str] = cfg.brain_map()
@@ -446,12 +447,13 @@ def build_context_block(cfg: JarvisConfig) -> str:
     if cfg.memory_enabled:
         mem = read_memory(cfg)
         if mem:
-            if len(mem) > MAX_MEMORY_PROMPT_CHARS:
-                mem = "..." + mem[-MAX_MEMORY_PROMPT_CHARS:]
+            mem_lim = 450 if compact else MAX_MEMORY_PROMPT_CHARS
+            if len(mem) > mem_lim:
+                mem = "..." + mem[-mem_lim:]
             parts.append("[Memory]\n" + mem)
 
     skills = discover_skills(cfg)
     if skills:
-        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[:16]))
+        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[: (8 if compact else 16)]))
 
     return "\n".join(parts)

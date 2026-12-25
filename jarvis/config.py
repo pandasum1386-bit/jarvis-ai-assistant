@@ -68,9 +68,8 @@ GEMINI_LIVE_VOICES: List[str] = [
 ]
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are J.A.R.V.I.S., a concise, sharp Iron Man desktop AI assistant. "
-    "Use tools to inspect screen, browse web, manage files, and control PC. "
-    "Never invent screen or file details."
+    "You are J.A.R.V.I.S., a fast, concise AI assistant. "
+    "Use tools for screen, web, files, and PC control. Never invent results."
 )
 
 

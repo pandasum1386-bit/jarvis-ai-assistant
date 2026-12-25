@@ -1162,7 +1162,7 @@ class ToolExecutor:
         # Step 1: Open File Explorer & animate blue AI cursor
         self._emit_cursor(int(sw * 0.28), int(sh * 0.22), f"正在打開檔案總管：{os.path.basename(target_dir) or target_dir}", "left")
         open_explorer_folder(target_dir)
-        _time.sleep(0.95)
+        _time.sleep(0.35)
 
         # Step 2: Glide blue AI cursor to Explorer's top-right search bar
         rect = get_explorer_window_rect()
@@ -1179,11 +1179,11 @@ class ToolExecutor:
             result_y = int(sh * 0.32)
 
         self._emit_cursor(search_x, search_y, "點擊右上角搜尋欄...", "left")
-        _time.sleep(0.65)
+        _time.sleep(0.22)
 
         # Step 3: Show typing query and perform fast accurate search on disk
         self._emit_cursor(search_x, search_y, f"正在搜尋：{query}", "")
-        matches = find_files_fast(target_dir, query, max_results=12, max_seconds=8.0)
+        matches = find_files_fast(target_dir, query, max_results=12, max_seconds=4.0)
 
         if not matches:
             self._emit_cursor(result_x, result_y, f"找不到符合「{query}」的檔案", "")
@@ -1195,7 +1195,7 @@ class ToolExecutor:
         # Step 4: Highlight the found file inside File Explorer
         self._emit_cursor(result_x, result_y, f"找到檔案：{fname}", "left")
         open_explorer_select(best)
-        _time.sleep(0.85)
+        _time.sleep(0.35)
 
         # Refresh position if Explorer repositioned
         rect2 = get_explorer_window_rect()
@@ -1207,7 +1207,7 @@ class ToolExecutor:
         # Step 5: Perform requested action (default: right-click -> Properties / 內容)
         if action == "properties":
             self._emit_cursor(result_x, result_y, f"右鍵開啟「{fname}」內容...", "right")
-            _time.sleep(0.45)
+            _time.sleep(0.2)
             opened = open_file_properties_windows(best)
             action_note = (
                 "Opened native Windows File Properties (內容) dialog"
@@ -1216,7 +1216,7 @@ class ToolExecutor:
             )
         elif action == "open":
             self._emit_cursor(result_x, result_y, f"正在開啟：{fname}", "left")
-            _time.sleep(0.35)
+            _time.sleep(0.18)
             open_path_with_os(Path(best))
             action_note = "Opened file with default application"
         else:
