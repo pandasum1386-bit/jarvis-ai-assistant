@@ -436,6 +436,7 @@ class VoiceWaveWidget(QWidget):
         super().__init__(parent)
         self._state = "NOMINAL"
         self._phase = 0.0
+        self._mic_level = 0.0
         self.setFixedHeight(44)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._timer = QTimer(self)
@@ -448,11 +449,18 @@ class VoiceWaveWidget(QWidget):
         if self.isVisible():
             self.update()
 
+    def set_mic_level(self, level: float) -> None:
+        self._mic_level = max(0.0, min(1.0, float(level)))
+        if self.isVisible():
+            self.update()
+
     def _tick(self) -> None:
         if not self.isVisible():
             return
         active = self._state in ("LISTENING", "SPEAKING", "THINKING", "SCANNING")
-        self._phase += 0.28 if active else 0.07
+        self._phase += (0.28 + self._mic_level * 0.25) if active else 0.07
+        if self._state != "LISTENING" and self._mic_level > 0.0:
+            self._mic_level = max(0.0, self._mic_level - 0.1)
         if active or int(self._phase * 10) % 2 == 0:
             self.update()
 
@@ -465,11 +473,12 @@ class VoiceWaveWidget(QWidget):
         cx = 22.0
         col = STATE_GLOW_COLORS.get(self._state, COL_CYAN)
         active = self._state in ("LISTENING", "SPEAKING", "THINKING", "SCANNING")
+        lvl = self._mic_level if self._state == "LISTENING" else (0.45 if self._state == "SPEAKING" else 0.0)
 
         # Glowing outer circle mic badge
-        r = 16.0 + (math.sin(self._phase) * 1.8 if active else 0.0)
+        r = 16.0 + (math.sin(self._phase) * 1.8 + lvl * 3.5 if active else 0.0)
         glow = QRadialGradient(QPointF(cx, cy), r + 6.0)
-        glow.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), 110))
+        glow.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), int(110 + lvl * 110)))
         glow.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setBrush(glow)
         p.setPen(Qt.PenStyle.NoPen)
@@ -822,6 +831,9 @@ class ReactorFrameWidget(QWidget):
 
     def set_agent_mode(self, enabled: bool) -> None:
         self.reactor.set_agent_mode(enabled)
+
+    def set_mic_level(self, level: float) -> None:
+        self.reactor.set_mic_level(level)
 
     def state(self) -> str:
         return self.reactor.state()

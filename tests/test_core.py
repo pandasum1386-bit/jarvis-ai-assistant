@@ -292,36 +292,6 @@ class TestSecondBrainAndLive(unittest.TestCase):
             self.assertIn("User builds Iron Man style AI apps", ctx)
             self.assertIn("youtube-helper", ctx)
 
-    def test_gemini_live_setup_and_audio_parser(self) -> None:
-        import base64
-        from jarvis.gemini_live import build_live_setup_payload, parse_server_audio_chunks
-
-        cfg = JarvisConfig(gemini_voice="Puck", gemini_live_model="gemini-2.5-flash-native-audio-preview-12-2025")
-        setup = build_live_setup_payload(cfg)
-        self.assertEqual(
-            setup["setup"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
-            "Puck",
-        )
-        self.assertIn("models/", setup["setup"]["model"])
-
-        pcm = b"\x00\x01\x02\x03"
-        msg = {
-            "serverContent": {
-                "modelTurn": {
-                    "parts": [
-                        {
-                            "inlineData": {
-                                "mimeType": "audio/pcm;rate=24000",
-                                "data": base64.b64encode(pcm).decode("ascii"),
-                            }
-                        }
-                    ]
-                }
-            }
-        }
-        chunks = parse_server_audio_chunks(msg)
-        self.assertEqual(chunks, [pcm])
-
 
 class TestDeepSeekAndLocalModels(unittest.TestCase):
     def test_vision_mode_heuristics(self) -> None:

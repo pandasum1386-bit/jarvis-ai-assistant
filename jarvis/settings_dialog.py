@@ -28,9 +28,7 @@ from PySide6.QtWidgets import (
 
 from .ai_client import JarvisAIClient
 from .config import (
-    DEFAULT_GEMINI_LIVE_MODEL,
     DEFAULT_SYSTEM_PROMPT,
-    GEMINI_LIVE_VOICES,
     PROVIDER_PRESETS,
     JarvisConfig,
 )
@@ -38,7 +36,10 @@ from .voice import (
     CANTONESE_NEURAL_VOICES,
     ENGLISH_NEURAL_VOICES,
     MANDARIN_NEURAL_VOICES,
+    PIPER_ENGLISH_VOICES,
+    PIPER_MANDARIN_VOICES,
     STT_LANGUAGES,
+    WHISPER_MODELS,
     VoiceEngine,
 )
 
@@ -229,18 +230,36 @@ class SettingsDialog(QDialog):
         self.auto_start_ollama_chk.setChecked(self._config.auto_start_ollama)
         form.addRow("", self.auto_start_ollama_chk)
 
-        # Non-Gemini JARVIS Neural Voice section
-        jarvis_v_lbl = QLabel("— JARVIS VOICE (NO GEMINI LIVE NEEDED) —")
+        # JARVIS Local Voice (Piper TTS + faster-whisper STT)
+        jarvis_v_lbl = QLabel("— JARVIS VOICE & MIC (PIPER TTS + FASTER-WHISPER) —")
         jarvis_v_lbl.setStyleSheet("color: #00f5a0; font-size: 11px; font-weight: bold; margin-top: 6px;")
         form.addRow(jarvis_v_lbl)
 
         self.tts_engine_combo = QComboBox()
-        self.tts_engine_combo.addItem("Edge Neural TTS (Free, Natural JARVIS Voice)", "edge")
+        self.tts_engine_combo.addItem("Piper Local Neural TTS (Fast Offline JARVIS Voice)", "piper")
+        self.tts_engine_combo.addItem("Edge Neural TTS (Online Natural Voice)", "edge")
         self.tts_engine_combo.addItem("Offline Windows Voice (pyttsx3 / SAPI5)", "pyttsx3")
         te_idx = self.tts_engine_combo.findData(self._config.tts_engine)
         if te_idx >= 0:
             self.tts_engine_combo.setCurrentIndex(te_idx)
         form.addRow("Voice Engine:", self.tts_engine_combo)
+
+        piper_row = QHBoxLayout()
+        self.piper_en_combo = QComboBox()
+        for vid, lbl in PIPER_ENGLISH_VOICES:
+            self.piper_en_combo.addItem(lbl, vid)
+        pe_idx = self.piper_en_combo.findData(getattr(self._config, "piper_voice_en", "en_GB-alan-medium"))
+        if pe_idx >= 0:
+            self.piper_en_combo.setCurrentIndex(pe_idx)
+        self.piper_zh_combo = QComboBox()
+        for vid, lbl in PIPER_MANDARIN_VOICES:
+            self.piper_zh_combo.addItem(lbl, vid)
+        pz_idx = self.piper_zh_combo.findData(getattr(self._config, "piper_voice_zh", "zh_CN-huayan-medium"))
+        if pz_idx >= 0:
+            self.piper_zh_combo.setCurrentIndex(pz_idx)
+        piper_row.addWidget(self.piper_en_combo, stretch=1)
+        piper_row.addWidget(self.piper_zh_combo, stretch=1)
+        form.addRow("Piper Voices:", piper_row)
 
         en_row = QHBoxLayout()
         self.jarvis_voice_combo = QComboBox()
@@ -255,7 +274,7 @@ class SettingsDialog(QDialog):
         test_en_btn.clicked.connect(lambda: self._test_jarvis_voice("en"))
         en_row.addWidget(self.jarvis_voice_combo, stretch=1)
         en_row.addWidget(test_en_btn)
-        form.addRow("English Voice:", en_row)
+        form.addRow("Edge English:", en_row)
 
         hk_row = QHBoxLayout()
         self.jarvis_voice_hk_combo = QComboBox()
@@ -288,38 +307,24 @@ class SettingsDialog(QDialog):
         form.addRow("Mandarin (普通話):", zh_row)
 
         stt_row = QHBoxLayout()
+        self.whisper_model_combo = QComboBox()
+        for mid, mlbl in WHISPER_MODELS:
+            self.whisper_model_combo.addItem(mlbl, mid)
+        wm_idx = self.whisper_model_combo.findData(getattr(self._config, "whisper_model", "base"))
+        if wm_idx >= 0:
+            self.whisper_model_combo.setCurrentIndex(wm_idx)
         self.voice_chat_lang_combo = QComboBox()
         for lang_code, lang_lbl in STT_LANGUAGES:
             self.voice_chat_lang_combo.addItem(lang_lbl, lang_code)
         sl_idx = self.voice_chat_lang_combo.findData(self._config.voice_chat_lang)
         if sl_idx >= 0:
             self.voice_chat_lang_combo.setCurrentIndex(sl_idx)
-        self.voice_auto_lang_chk = QCheckBox("Auto-switch EN/廣東話/普通話")
+        self.voice_auto_lang_chk = QCheckBox("Auto EN/粵/普")
         self.voice_auto_lang_chk.setChecked(self._config.voice_auto_lang)
+        stt_row.addWidget(self.whisper_model_combo)
         stt_row.addWidget(self.voice_chat_lang_combo, stretch=1)
         stt_row.addWidget(self.voice_auto_lang_chk)
-        form.addRow("Mic Language:", stt_row)
-
-        # Gemini Live section
-        live_lbl = QLabel("— GEMINI LIVE REAL-TIME VOICE (OPTIONAL) —")
-        live_lbl.setStyleSheet("color: #00e5ff; font-size: 11px; font-weight: bold; margin-top: 6px;")
-        form.addRow(live_lbl)
-
-        self.gemini_live_key_edit = QLineEdit(self._config.gemini_api_key)
-        self.gemini_live_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.gemini_live_key_edit.setPlaceholderText("Optional: separate Gemini key (defaults to API Key above if Gemini)")
-        form.addRow("Live Gemini Key:", self.gemini_live_key_edit)
-
-        self.live_model_edit = QLineEdit(self._config.gemini_live_model or DEFAULT_GEMINI_LIVE_MODEL)
-        form.addRow("Live Model:", self.live_model_edit)
-
-        self.voice_combo = QComboBox()
-        for v in GEMINI_LIVE_VOICES:
-            self.voice_combo.addItem(v, v)
-        v_idx = self.voice_combo.findData(self._config.gemini_voice)
-        if v_idx >= 0:
-            self.voice_combo.setCurrentIndex(v_idx)
-        form.addRow("Live Voice:", self.voice_combo)
+        form.addRow("Mic (Whisper):", stt_row)
 
         tune_row = QHBoxLayout()
         self.temp_spin = QDoubleSpinBox()
@@ -630,10 +635,8 @@ class SettingsDialog(QDialog):
         self.hide_capture_chk.setChecked(self._config.hide_on_capture)
         self.on_top_chk = QCheckBox("Keep window always on top")
         self.on_top_chk.setChecked(self._config.always_on_top)
-        self.voice_chk = QCheckBox("Speak J.A.R.V.I.S. replies aloud (Edge Neural voice or offline SAPI5)")
+        self.voice_chk = QCheckBox("Speak J.A.R.V.I.S. replies aloud (Piper TTS / Edge / SAPI5)")
         self.voice_chk.setChecked(self._config.voice_enabled)
-        self.live_screen_chk = QCheckBox("Stream screen frames continuously when Gemini Live starts")
-        self.live_screen_chk.setChecked(self._config.live_share_screen)
         self.confirm_write_chk = QCheckBox("Ask confirmation before creating/overwriting files")
         self.confirm_write_chk.setChecked(self._config.confirm_file_writes)
         self.confirm_del_chk = QCheckBox("Ask confirmation before deleting files (recommended)")
@@ -643,7 +646,6 @@ class SettingsDialog(QDialog):
             self.hide_capture_chk,
             self.on_top_chk,
             self.voice_chk,
-            self.live_screen_chk,
             self.confirm_write_chk,
             self.confirm_del_chk,
         ):
@@ -694,14 +696,14 @@ class SettingsDialog(QDialog):
         self._config.vision_mode = str(self.vision_mode_combo.currentData())
         self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
         self._config.tts_engine = str(self.tts_engine_combo.currentData())
+        self._config.piper_voice_en = str(self.piper_en_combo.currentData())
+        self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
+        self._config.whisper_model = str(self.whisper_model_combo.currentData())
         self._config.jarvis_voice = str(self.jarvis_voice_combo.currentData())
         self._config.jarvis_voice_zh_hk = str(self.jarvis_voice_hk_combo.currentData())
         self._config.jarvis_voice_zh_cn = str(self.jarvis_voice_zh_combo.currentData())
         self._config.voice_auto_lang = self.voice_auto_lang_chk.isChecked()
         self._config.voice_chat_lang = str(self.voice_chat_lang_combo.currentData())
-        self._config.gemini_api_key = self.gemini_live_key_edit.text().strip()
-        self._config.gemini_live_model = self.live_model_edit.text().strip() or DEFAULT_GEMINI_LIVE_MODEL
-        self._config.gemini_voice = str(self.voice_combo.currentData())
         self._config.temperature = float(self.temp_spin.value())
         self._config.max_tokens = int(self.max_tokens_spin.value())
         for attr, edit in self._dir_edits.items():
@@ -729,7 +731,6 @@ class SettingsDialog(QDialog):
         self._config.hide_on_capture = self.hide_capture_chk.isChecked()
         self._config.always_on_top = self.on_top_chk.isChecked()
         self._config.voice_enabled = self.voice_chk.isChecked()
-        self._config.live_share_screen = self.live_screen_chk.isChecked()
         self._config.confirm_file_writes = self.confirm_write_chk.isChecked()
         self._config.confirm_file_deletes = self.confirm_del_chk.isChecked()
         self._config.system_prompt = self.prompt_edit.toPlainText().strip() or DEFAULT_SYSTEM_PROMPT
@@ -794,6 +795,8 @@ class SettingsDialog(QDialog):
             voice_name=voice,
             engine=cfg.tts_engine,
             auto_lang=False,
+            piper_voice_en=cfg.piper_voice_en,
+            piper_voice_zh=cfg.piper_voice_zh,
         )
 
     def _test_uplink(self) -> None:

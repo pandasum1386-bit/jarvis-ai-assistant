@@ -1,4 +1,4 @@
-"""Custom Iron Man Mark-85 holographic HUD widgets with silky-smooth adaptive animation."""
+"""Custom holographic J.A.R.V.I.S. Core widget matched to J.A.R.V.I.S..webp with talking animation."""
 
 from __future__ import annotations
 
@@ -14,20 +14,21 @@ STATE_COLORS = {
     "THINKING": QColor(110, 232, 255),
     "SCANNING": QColor(255, 190, 26),
     "EXECUTING": QColor(0, 245, 160),
-    "LISTENING": QColor(102, 163, 255),
+    "LISTENING": QColor(90, 220, 255),
     "SPEAKING": QColor(0, 255, 204),
     "ERROR": QColor(255, 82, 82),
 }
 
 
 class ArcReactorWidget(QWidget):
-    """Animated Iron Man Mark-85 Arc Reactor with 60 FPS active motion and 0% CPU when hidden."""
+    """Animated J.A.R.V.I.S. holographic core (matched to J.A.R.V.I.S..webp) with live mic-level reaction."""
 
-    def __init__(self, parent: QWidget | None = None, size: int = 190, show_label: bool = True) -> None:
+    def __init__(self, parent: QWidget | None = None, size: int = 240, show_label: bool = True) -> None:
         super().__init__(parent)
         self._state = "NOMINAL"
         self._watching = False
         self._agent_on = False
+        self._mic_level = 0.0
         self._angle = 0.0
         self._pulse = 0.0
         self._show_label = show_label
@@ -35,13 +36,13 @@ class ArcReactorWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # Smooth 30 FPS idle
+        self._timer.setInterval(33)  # 30 FPS idle, 60 FPS active
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
-        target_ms = 33 if self._state == "NOMINAL" else 16  # Silky 60 FPS when active
+        target_ms = 33 if self._state == "NOMINAL" else 16
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():
@@ -57,6 +58,11 @@ class ArcReactorWidget(QWidget):
         if self.isVisible():
             self.update()
 
+    def set_mic_level(self, level: float) -> None:
+        self._mic_level = max(0.0, min(1.0, float(level)))
+        if self.isVisible():
+            self.update()
+
     def state(self) -> str:
         return self._state
 
@@ -64,152 +70,194 @@ class ArcReactorWidget(QWidget):
         if not self.isVisible():
             return
         dt_scale = self._timer.interval() / 33.0
-        speed = 0.95
+        speed = 0.75
         if self._state in ("THINKING", "EXECUTING", "SPEAKING"):
-            speed = 2.6
+            speed = 2.4
         elif self._state == "SCANNING":
-            speed = 3.8
+            speed = 3.4
         elif self._state == "LISTENING":
-            speed = 2.0
+            speed = 1.9 + self._mic_level * 2.4
         elif self._agent_on:
-            speed = 1.45
+            speed = 1.25
         self._angle = (self._angle + speed * dt_scale) % 360.0
-        self._pulse = (self._pulse + 0.085 * dt_scale * (1.35 if speed > 1.8 else 1.0)) % (math.pi * 2)
+        self._pulse = (self._pulse + 0.08 * dt_scale * (1.35 if speed > 1.6 else 1.0)) % (math.pi * 2)
+        if self._state != "LISTENING" and self._mic_level > 0.0:
+            self._mic_level = max(0.0, self._mic_level - 0.08)
         self.update()
 
     def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         w, h = self.width(), self.height()
         dim = min(w, h)
         cx, cy = w / 2.0, h / 2.0
-        r = dim * 0.42
+        lvl = self._mic_level if self._state == "LISTENING" else (0.35 if self._state == "SPEAKING" else 0.0)
+        r = dim * (0.42 + lvl * 0.018)
 
         base_color = STATE_COLORS.get(self._state, STATE_COLORS["NOMINAL"])
         if self._state == "NOMINAL" and self._agent_on:
             base_color = STATE_COLORS["AGENT"]
-        pulse_val = (math.sin(self._pulse) + 1.0) * 0.5  # 0..1
+        pulse_val = (math.sin(self._pulse) + 1.0) * 0.5
 
-        # Ambient holographic aura
-        glow = QRadialGradient(QPointF(cx, cy), r * 1.28)
+        # 1. Ambient holographic aura (expands when talking/speaking)
+        aura_r = r * (1.24 + lvl * 0.14)
+        glow = QRadialGradient(QPointF(cx, cy), aura_r)
         glow_col = QColor(base_color)
-        glow_col.setAlpha(int(68 + pulse_val * 54))
+        glow_col.setAlpha(int(64 + pulse_val * 46 + lvl * 75))
         glow.setColorAt(0.0, glow_col)
-        glow.setColorAt(0.5, QColor(base_color.red(), base_color.green(), base_color.blue(), 28))
+        glow.setColorAt(0.58, QColor(base_color.red(), base_color.green(), base_color.blue(), 34))
         glow.setColorAt(1.0, QColor(0, 0, 0, 0))
-        painter.setBrush(glow)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(cx, cy), r * 1.28, r * 1.28)
+        p.setBrush(glow)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(cx, cy), aura_r, aura_r)
 
-        # Deep obsidian armored glass housing
-        housing = QRadialGradient(QPointF(cx, cy - r * 0.25), r * 1.15)
-        housing.setColorAt(0.0, QColor(14, 34, 54, 228))
-        housing.setColorAt(1.0, QColor(3, 10, 18, 240))
-        painter.setBrush(housing)
-        painter.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 145), 1.4))
-        painter.drawEllipse(QPointF(cx, cy), r, r)
+        # 2. Deep teal-obsidian circular housing (matches J.A.R.V.I.S..webp dark core)
+        housing = QRadialGradient(QPointF(cx, cy), r)
+        housing.setColorAt(0.0, QColor(6, 28, 40, 238))
+        housing.setColorAt(0.75, QColor(4, 18, 28, 240))
+        housing.setColorAt(1.0, QColor(3, 12, 20, 245))
+        p.setBrush(housing)
+        p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 130), max(1.0, r * 0.018)))
+        p.drawEllipse(QPointF(cx, cy), r * 0.96, r * 0.96)
 
-        # Precision azimuth compass ticks (large HUD reactor)
-        if dim >= 110:
-            painter.save()
-            painter.translate(cx, cy)
-            painter.rotate(self._angle * 0.25)
-            for i in range(36):
-                ang = i * 10
-                painter.save()
-                painter.rotate(ang)
-                is_major = i % 3 == 0
-                alpha = 155 if is_major else 65
-                tick_pen = QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), alpha), 1.4 if is_major else 0.9)
-                painter.setPen(tick_pen)
-                inner = r * (0.90 if is_major else 0.94)
-                painter.drawLine(QPointF(0, -inner), QPointF(0, -r * 0.985))
-                painter.restore()
-            painter.restore()
+        # 3. Outer glowing cyan stabilizer arcs (2 thick asymmetric arcs like J.A.R.V.I.S..webp)
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle * 0.45)
+        outer_pen = QPen(QColor(115, 242, 255, int(215 + lvl * 40)), max(2.2, r * 0.048))
+        outer_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(outer_pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        outer_rect = QRectF(-r * 0.96, -r * 0.96, r * 1.92, r * 1.92)
+        p.drawArc(outer_rect, int(18 * 16), int(146 * 16))
+        p.drawArc(outer_rect, int(196 * 16), int(142 * 16))
+        # Tiny 4 vent dots on left outer rim
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(145, 248, 255, 210))
+        for k in range(4):
+            a = math.radians(171 + k * 4.5)
+            p.drawEllipse(QPointF(math.cos(a) * r * 0.96, math.sin(a) * r * 0.96), max(1.0, r * 0.016), max(1.0, r * 0.016))
+        p.restore()
 
-        # Outer segmented plasma arcs
-        painter.save()
-        painter.translate(cx, cy)
-        painter.rotate(self._angle)
-        pen_dash = QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 215), max(1.8, r * 0.036))
-        pen_dash.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen_dash)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        outer_rect = QRectF(-r * 0.85, -r * 0.85, r * 1.70, r * 1.70)
-        for i in range(6):
-            painter.drawArc(outer_rect, int((i * 60 + 8) * 16), int(38 * 16))
-        painter.restore()
+        # 4. Precision radial tick ring (48 crisp cyan ticks)
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-self._angle * 0.35)
+        tick_count = 48 if dim >= 110 else 24
+        for i in range(tick_count):
+            ang = i * (360.0 / tick_count)
+            p.save()
+            p.rotate(ang)
+            major = i % 4 == 0
+            p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 195 if major else 95), max(1.0, r * (0.018 if major else 0.011))))
+            p.drawLine(QPointF(0, -r * 0.80), QPointF(0, -r * (0.90 if major else 0.87)))
+            p.restore()
+        p.restore()
 
-        # Counter-rotating inner Mark-VII / Mark-85 turbine coils
-        painter.save()
-        painter.translate(cx, cy)
-        painter.rotate(-self._angle * 1.4)
-        pen_mid = QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 238), max(3.2, r * 0.09))
-        painter.setPen(pen_mid)
-        mid_rect = QRectF(-r * 0.63, -r * 0.63, r * 1.26, r * 1.26)
-        for i in range(10):
-            painter.drawArc(mid_rect, int((i * 36 + 5) * 16), int(22 * 16))
-        painter.restore()
+        # 5. Thick sky-blue segmented energy ring (counter-rotating, matches J.A.R.V.I.S..webp)
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-self._angle * 1.15)
+        seg_pen = QPen(QColor(38, 175, 255, int(165 + pulse_val * 55 + lvl * 35)), max(4.0, r * 0.12))
+        seg_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(seg_pen)
+        seg_rect = QRectF(-r * 0.71, -r * 0.71, r * 1.42, r * 1.42)
+        p.drawArc(seg_rect, int(15 * 16), int(155 * 16))
+        p.drawArc(seg_rect, int(195 * 16), int(130 * 16))
+        p.restore()
 
-        # Inner high-speed micro reticle ring
-        painter.save()
-        painter.translate(cx, cy)
-        painter.rotate(self._angle * 2.2)
-        pen_inner = QPen(QColor(210, 248, 255, 170), max(1.2, r * 0.022))
-        painter.setPen(pen_inner)
-        in_rect = QRectF(-r * 0.45, -r * 0.45, r * 0.90, r * 0.90)
-        for i in range(4):
-            painter.drawArc(in_rect, int((i * 90 + 10) * 16), int(48 * 16))
-        painter.restore()
+        # 6. Amber/gold accent arc on the left + 4 golden indicator dots along top rim
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle * 0.6)
+        amber_pen = QPen(QColor(248, 194, 58, 225), max(1.8, r * 0.032))
+        amber_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(amber_pen)
+        amb_rect = QRectF(-r * 0.60, -r * 0.60, r * 1.20, r * 1.20)
+        p.drawArc(amb_rect, int(145 * 16), int(72 * 16))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 206, 72, 235))
+        for k in range(4):
+            a = math.radians(-115 + k * 16)
+            p.drawEllipse(QPointF(math.cos(a) * r * 0.59, math.sin(a) * r * 0.59), max(1.4, r * 0.025), max(1.4, r * 0.025))
+        p.restore()
 
-        # Core bright plasma heart
-        core_r = r * (0.35 + pulse_val * 0.038)
-        core_grad = QRadialGradient(QPointF(cx, cy), core_r * 1.32)
-        core_grad.setColorAt(0.0, QColor(248, 255, 255, 255))
-        core_grad.setColorAt(0.42, QColor(base_color.red(), base_color.green(), base_color.blue(), 242))
-        core_grad.setColorAt(1.0, QColor(base_color.red(), base_color.green(), base_color.blue(), 0))
-        painter.setBrush(core_grad)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(cx, cy), core_r * 1.32, core_r * 1.32)
+        # 7. Bright white-cyan inner ring + live voice equalizer bars when talking
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle * 1.5)
+        inner_pen = QPen(QColor(215, 250, 255, 235), max(1.8, r * 0.036))
+        inner_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(inner_pen)
+        in_rect = QRectF(-r * 0.52, -r * 0.52, r * 1.04, r * 1.04)
+        p.drawArc(in_rect, int(12 * 16), int(156 * 16))
+        p.drawArc(in_rect, int(192 * 16), int(156 * 16))
+        p.restore()
 
-        painter.setBrush(QColor(240, 253, 255, 252))
-        painter.setPen(QPen(base_color, max(1.4, r * 0.028)))
-        painter.drawEllipse(QPointF(cx, cy), core_r * 0.52, core_r * 0.52)
+        # Live talking radial wave bars around inner ring when mic_level > 0 or SPEAKING
+        if lvl > 0.02:
+            p.save()
+            p.translate(cx, cy)
+            bar_n = 28
+            for i in range(bar_n):
+                ang = (i / bar_n) * math.pi * 2.0 + self._angle * 0.04
+                wave = 0.45 + 0.55 * abs(math.sin(self._pulse * 2.4 + i * 0.7))
+                bar_len = r * (0.04 + lvl * 0.14 * wave)
+                p.setPen(QPen(QColor(135, 248, 255, int(160 + lvl * 90)), max(1.3, r * 0.02)))
+                p.drawLine(
+                    QPointF(math.cos(ang) * r * 0.52, math.sin(ang) * r * 0.52),
+                    QPointF(math.cos(ang) * (r * 0.52 + bar_len), math.sin(ang) * (r * 0.52 + bar_len)),
+                )
+            p.restore()
 
-        # Smart Screen Watch optical scanner arc (amber)
+        # Faint geometric reticle ring in the center behind J.A.R.V.I.S. text
+        p.setPen(QPen(QColor(72, 188, 232, 55), 1.0))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(QPointF(cx, cy), r * 0.34, r * 0.34)
+        p.drawEllipse(QPointF(cx, cy), r * 0.22, r * 0.22)
+
+        # 8. Bold futuristic "J.A.R.V.I.S." text right in the center (matches J.A.R.V.I.S..webp)
+        font_sz = max(6, int(r * 0.145))
+        font = QFont("Segoe UI", font_sz, QFont.Weight.Bold)
+        font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0.8, r * 0.018))
+        p.setFont(font)
+        # Soft cyan text glow
+        p.setPen(QColor(0, 229, 255, 110))
+        p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16 + 1, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+        p.setPen(QColor(238, 252, 255, 250))
+        p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+
+        # Smart Screen Watch amber outer arc
         if self._watching:
-            painter.save()
-            painter.translate(cx, cy)
-            painter.rotate(self._angle * 1.85)
-            watch_pen = QPen(QColor(255, 198, 26, int(180 + pulse_val * 65)), max(2.0, r * 0.052))
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(self._angle * 1.85)
+            watch_pen = QPen(QColor(255, 198, 26, int(180 + pulse_val * 65)), max(1.8, r * 0.04))
             watch_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(watch_pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            watch_rect = QRectF(-r * 1.08, -r * 1.08, r * 2.16, r * 2.16)
-            painter.drawArc(watch_rect, 0, 68 * 16)
-            painter.drawArc(watch_rect, 180 * 16, 68 * 16)
-            painter.restore()
+            p.setPen(watch_pen)
+            watch_rect = QRectF(-r * 1.07, -r * 1.07, r * 2.14, r * 2.14)
+            p.drawArc(watch_rect, 0, 60 * 16)
+            p.drawArc(watch_rect, 180 * 16, 60 * 16)
+            p.restore()
 
-        # Autonomous Agent Mode halo (emerald outer pulse)
+        # Autonomous Agent Mode emerald halo
         if self._agent_on:
-            painter.save()
-            painter.translate(cx, cy)
-            painter.rotate(-self._angle * 1.15)
-            ag_pen = QPen(QColor(0, 245, 160, int(140 + pulse_val * 95)), max(1.8, r * 0.036))
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(-self._angle * 1.15)
+            ag_pen = QPen(QColor(0, 245, 160, int(145 + pulse_val * 95)), max(1.6, r * 0.032))
             ag_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(ag_pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            ag_rect = QRectF(-r * 1.17, -r * 1.17, r * 2.34, r * 2.34)
-            painter.drawArc(ag_rect, 90 * 16, 55 * 16)
-            painter.drawArc(ag_rect, 270 * 16, 55 * 16)
-            painter.restore()
+            p.setPen(ag_pen)
+            ag_rect = QRectF(-r * 1.14, -r * 1.14, r * 2.28, r * 2.28)
+            p.drawArc(ag_rect, 90 * 16, 52 * 16)
+            p.drawArc(ag_rect, 270 * 16, 52 * 16)
+            p.restore()
 
         if self._show_label and dim >= 110:
             label_text = "AGENT READY" if (self._state == "NOMINAL" and self._agent_on) else self._state
-            painter.setPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 245))
-            font = QFont("Segoe UI", max(7, int(dim * 0.05)), QFont.Weight.Bold)
-            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.2)
-            painter.setFont(font)
-            label_rect = QRectF(0, h - 22, w, 20)
-            painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, label_text)
+            p.setPen(QColor(base_color.red(), base_color.green(), base_color.blue(), 245))
+            lfont = QFont("Segoe UI", max(7, int(dim * 0.045)), QFont.Weight.Bold)
+            lfont.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 2.0)
+            p.setFont(lfont)
+            p.drawText(QRectF(0, h - 22, w, 20), Qt.AlignmentFlag.AlignCenter, label_text)

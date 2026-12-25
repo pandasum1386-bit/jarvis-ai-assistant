@@ -67,8 +67,6 @@ GEMINI_LIVE_VOICES: List[str] = [
     "Leda",
 ]
 
-DEFAULT_GEMINI_LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"
-
 DEFAULT_SYSTEM_PROMPT = (
     "You are J.A.R.V.I.S., a concise, sharp Iron Man desktop AI assistant. "
     "Use tools to inspect screen, browse web, manage files, and control PC. "
@@ -78,7 +76,6 @@ DEFAULT_SYSTEM_PROMPT = (
 
 @dataclass
 class JarvisConfig:
-    # Mode: "classic" (turn-based multi-provider) or "live" (Gemini Live real-time audio + barge-in)
     mode: str = "classic"
 
     # Classic API settings
@@ -90,13 +87,6 @@ class JarvisConfig:
     max_tokens: int = 1200
     vision_mode: str = "auto"  # "auto" (image if supported else OCR), "image", or "ocr"
     auto_start_ollama: bool = True
-
-    # Gemini Live settings
-    gemini_api_key: str = ""  # Optional separate key; falls back to api_key when provider == gemini
-    gemini_live_model: str = DEFAULT_GEMINI_LIVE_MODEL
-    gemini_voice: str = "Charon"
-    live_share_screen: bool = False
-    live_screen_interval_sec: float = 2.5
 
     # Primary mounted folder + Second Brain directories (inspired by EricWTech JARVIS)
     workspace_dir: str = ""
@@ -141,12 +131,15 @@ class JarvisConfig:
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     voice_enabled: bool = False  # Speak out every reply JARVIS sends
     listen_enabled: bool = True  # Allow microphone listening (disable to mute mic input)
-    tts_engine: str = "edge"  # "edge" (free natural neural voice) or "pyttsx3" (offline SAPI5)
-    jarvis_voice: str = "en-GB-RyanNeural"  # English voice (British calm male — closest to JARVIS)
+    tts_engine: str = "piper"  # "piper" (local neural Piper TTS), "edge" (Edge Neural), or "pyttsx3"
+    piper_voice_en: str = "en_GB-alan-medium"  # Piper English voice model
+    piper_voice_zh: str = "zh_CN-huayan-medium"  # Piper Mandarin voice model
+    whisper_model: str = "base"  # faster-whisper model size: tiny, base, small
+    jarvis_voice: str = "en-GB-RyanNeural"  # Edge English fallback/Cantonese companion voice
     jarvis_voice_zh_hk: str = "zh-HK-WanLungNeural"  # Cantonese (廣東話) voice
     jarvis_voice_zh_cn: str = "zh-CN-YunxiNeural"  # Mandarin (普通話/國語) voice
     voice_auto_lang: bool = True  # Auto-switch between English, Cantonese, and Mandarin
-    voice_chat_lang: str = "en-US"  # STT recognition language (e.g. en-US, yue-Hant-HK, zh-TW, zh-CN)
+    voice_chat_lang: str = "en-US"  # STT language hint (en-US, yue-Hant-HK, zh-TW, zh-CN, auto)
     hide_on_capture: bool = True
     always_on_top: bool = False
     confirm_file_writes: bool = True
@@ -212,14 +205,6 @@ class JarvisConfig:
             vision_hints = ("vl", "vision", "llava", "minicpm-v", "gemma3", "pixtral", "moondream", "bakllava")
             return any(h in m for h in vision_hints)
         return True
-
-    def effective_gemini_key(self) -> str:
-        """Return Gemini API key for Live mode (dedicated key or main key if Gemini)."""
-        if self.gemini_api_key.strip():
-            return self.gemini_api_key.strip()
-        if self.provider == "gemini" and self.api_key.strip():
-            return self.api_key.strip()
-        return ""
 
     def allowed_directories(self) -> List[str]:
         """All user-selected directories JARVIS is permitted to access."""

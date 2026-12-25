@@ -1,10 +1,4 @@
-"""Voice (Free Neural JARVIS TTS for English, Cantonese & Mandarin, Interrupt & STT).
-
-Works with ANY AI provider (Ollama, LM Studio, DeepSeek, OpenAI, Claude) — no Gemini Live required!
-Uses Microsoft Edge Neural TTS (`edge-tts`) with native Windows MCI playback for crisp,
-natural voices across English, Cantonese (廣東話), and Mandarin (普通話/國語), plus instant
-mid-sentence interruption.
-"""
+"""Voice Engine: faster-whisper (local STT + live mic level) & Piper TTS (local neural voice + Edge/SAPI5 fallback)."""
 
 from __future__ import annotations
 
@@ -15,7 +9,30 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Callable, List, Optional, Tuple
+import wave
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+from .config import APP_DIR
+
+PIPER_VOICES_DIR = APP_DIR / "piper_voices"
+
+PIPER_ENGLISH_VOICES: List[Tuple[str, str]] = [
+    ("en_GB-alan-medium", "Alan (British — Best JARVIS)"),
+    ("en_GB-northern_english_male-medium", "Northern Male (British)"),
+    ("en_US-lessac-medium", "Lessac (US Clear)"),
+    ("en_US-ryan-medium", "Ryan (US Male)"),
+]
+
+PIPER_MANDARIN_VOICES: List[Tuple[str, str]] = [
+    ("zh_CN-huayan-medium", "Huayan (普通話 — Piper)"),
+]
+
+WHISPER_MODELS: List[Tuple[str, str]] = [
+    ("tiny", "tiny (Fastest)"),
+    ("base", "base (Balanced — Recommended)"),
+    ("small", "small (Higher Accuracy)"),
+]
 
 ENGLISH_NEURAL_VOICES: List[Tuple[str, str]] = [
     ("en-GB-RyanNeural", "Ryan (British — Best JARVIS)"),
@@ -41,10 +58,11 @@ JARVIS_NEURAL_VOICES: List[Tuple[str, str]] = (
 )
 
 STT_LANGUAGES: List[Tuple[str, str]] = [
-    ("en-US", "English (en-US)"),
-    ("yue-Hant-HK", "Cantonese (廣東話 / HK)"),
-    ("zh-TW", "Mandarin Traditional (繁體中文 / TW)"),
-    ("zh-CN", "Mandarin Simplified (简体中文 / CN)"),
+    ("en-US", "English (en)"),
+    ("yue-Hant-HK", "Cantonese / Chinese (zh)"),
+    ("zh-TW", "Mandarin Traditional (zh)"),
+    ("zh-CN", "Mandarin Simplified (zh)"),
+    ("auto", "Auto-Detect Language"),
 ]
 
 # Strong Cantonese-only markers (rare or absent in standard Mandarin)
@@ -57,6 +75,9 @@ _SIMPLIFIED_CHARS = set(
     "课块乐两辆恋临马买卖门难农鸟盘气钱亲区热认让赛设师实识数双谁谈题铁听头图弯万问无习细响写"
     "谢兴学选压养业医艺应拥优与语远运杂则证执职众总专转资组"
 )
+
+_WHISPER_LOCK = threading.Lock()
+_WHISPER_CACHE: Dict[str, object] = {}
 
 
 def strip_markdown_for_speech(text: str) -> str:
@@ -78,15 +99,11 @@ def contains_cjk(text: str) -> bool:
 
 
 def detect_speech_language(text: str, preferred_chinese: str = "yue") -> str:
-    """Detect whether a text snippet is 'en', 'yue' (Cantonese), or 'zh' (Mandarin).
-
-    preferred_chinese: fallback when Chinese characters are neutral Traditional ("yue" or "zh").
-    """
+    """Detect whether a text snippet is 'en', 'yue' (Cantonese), or 'zh' (Mandarin)."""
     if not text or not contains_cjk(text):
         return "en"
     if any(w in text for w in _CANTONESE_WORDS) or any(ch in _CANTONESE_CHARS for ch in text):
         return "yue"
-    # If text contains Simplified-only chars, classify as Mandarin
     simp_hits = sum(1 for ch in text if ch in _SIMPLIFIED_CHARS)
     if simp_hits >= 1:
         return "zh"
@@ -108,7 +125,6 @@ def choose_neural_voice(
 
     has_cn = contains_cjk(text)
     if not has_cn:
-        # English text: if user's default voice is Chinese, switch to British JARVIS English
         return "en-GB-RyanNeural" if chosen.startswith("zh-") else chosen
 
     lang = detect_speech_language(text, preferred_chinese=preferred_chinese)
@@ -127,17 +143,13 @@ def split_speech_segments(
     auto_lang: bool = True,
     preferred_chinese: str = "yue",
 ) -> List[Tuple[str, str]]:
-    """Split mixed English/Chinese text into (voice_name, text_segment) tuples.
-
-    If auto_lang is False or the whole message is one language, returns a single segment.
-    """
+    """Split mixed English/Chinese text into (voice_name, text_segment) tuples."""
     clean = (text or "").strip()
     if not clean:
         return []
     if not auto_lang:
         return [(english_voice or "en-GB-RyanNeural", clean)]
 
-    # Split at sentence boundaries while keeping punctuation
     parts = [p.strip() for p in re.split(r"(?<=[。！？；\.\!\?\n])\s*", clean) if p.strip()]
     if not parts:
         return []
@@ -166,8 +178,58 @@ def _mci_send(cmd: str) -> int:
     return int(ctypes.windll.winmm.mciSendStringW(cmd, None, 0, None))  # type: ignore[attr-defined]
 
 
+def _piper_hf_urls(voice_name: str) -> Tuple[str, str]:
+    """Build HuggingFace rhasspy/piper-voices URLs for a voice like 'en_GB-alan-medium'."""
+    parts = voice_name.split("-")
+    locale = parts[0]  # e.g. en_GB
+    lang = locale.split("_")[0]  # e.g. en
+    speaker = "-".join(parts[1:-1]) if len(parts) >= 3 else parts[1]
+    quality = parts[-1] if len(parts) >= 3 else "medium"
+    base = f"https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/{lang}/{locale}/{speaker}/{quality}/{voice_name}"
+    return f"{base}.onnx", f"{base}.onnx.json"
+
+
+def _ensure_piper_voice_files(voice_name: str) -> Optional[Path]:
+    """Return local .onnx path for `voice_name`, downloading it once if needed."""
+    PIPER_VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    onnx_path = PIPER_VOICES_DIR / f"{voice_name}.onnx"
+    json_path = PIPER_VOICES_DIR / f"{voice_name}.onnx.json"
+    if onnx_path.exists() and onnx_path.stat().st_size > 100_000 and json_path.exists():
+        return onnx_path
+
+    # Try piper's built-in downloader first
+    try:
+        from piper.download_voices import download_voice  # type: ignore
+
+        download_voice(voice_name, PIPER_VOICES_DIR)
+        if onnx_path.exists() and json_path.exists():
+            return onnx_path
+    except Exception:
+        pass
+
+    # Direct HTTP download fallback
+    try:
+        import requests
+
+        onnx_url, json_url = _piper_hf_urls(voice_name)
+        for url, dst in ((json_url, json_path), (onnx_url, onnx_path)):
+            r = requests.get(url, timeout=60, stream=True)
+            r.raise_for_status()
+            tmp = dst.with_suffix(dst.suffix + ".part")
+            with tmp.open("wb") as fh:
+                for chunk in r.iter_content(chunk_size=65536):
+                    if chunk:
+                        fh.write(chunk)
+            tmp.replace(dst)
+        if onnx_path.exists() and json_path.exists():
+            return onnx_path
+    except Exception:
+        return None
+    return None
+
+
 class VoiceEngine:
-    """Interruptible Neural TTS (edge-tts) for English, Cantonese & Mandarin + offline pyttsx3 fallback."""
+    """Interruptible Piper TTS (local neural) + Edge Neural + offline pyttsx3 fallback."""
 
     _MCI_ALIAS = "jarvis_tts_audio"
 
@@ -175,8 +237,20 @@ class VoiceEngine:
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._speaking = False
+        self._piper_available: Optional[bool] = None
         self._edge_available: Optional[bool] = None
         self._pyttsx3_available: Optional[bool] = None
+        self._piper_cache: Dict[str, object] = {}
+
+    def is_piper_available(self) -> bool:
+        if self._piper_available is None:
+            try:
+                import piper  # noqa: F401
+
+                self._piper_available = True
+            except Exception:
+                self._piper_available = False
+        return bool(self._piper_available)
 
     def is_edge_available(self) -> bool:
         if self._edge_available is None:
@@ -189,7 +263,7 @@ class VoiceEngine:
         return bool(self._edge_available)
 
     def is_available(self) -> bool:
-        if self.is_edge_available():
+        if self.is_piper_available() or self.is_edge_available():
             return True
         if self._pyttsx3_available is None:
             try:
@@ -218,11 +292,13 @@ class VoiceEngine:
         self,
         text: str,
         voice_name: str = "en-GB-RyanNeural",
-        engine: str = "edge",
+        engine: str = "piper",
         auto_lang: bool = True,
         cantonese_voice: str = "zh-HK-WanLungNeural",
         mandarin_voice: str = "zh-CN-YunxiNeural",
         preferred_chinese: str = "yue",
+        piper_voice_en: str = "en_GB-alan-medium",
+        piper_voice_zh: str = "zh_CN-huayan-medium",
         on_done: Optional[Callable[[], None]] = None,
     ) -> None:
         clean = strip_markdown_for_speech(text)
@@ -231,7 +307,6 @@ class VoiceEngine:
                 on_done()
             return
 
-        # Stop any previous speech cleanly before starting the new utterance
         self.stop()
         self._stop_event.clear()
 
@@ -241,25 +316,34 @@ class VoiceEngine:
                     return
                 self._speaking = True
                 try:
-                    use_edge = (engine or "edge").lower() == "edge" and self.is_edge_available()
-                    if use_edge:
-                        segments = split_speech_segments(
-                            clean,
-                            english_voice=voice_name,
-                            cantonese_voice=cantonese_voice,
-                            mandarin_voice=mandarin_voice,
-                            auto_lang=auto_lang,
-                            preferred_chinese=preferred_chinese,
-                        )
-                        any_ok = False
-                        for seg_voice, seg_text in segments:
-                            if self._stop_event.is_set():
-                                break
+                    eng = (engine or "piper").lower()
+                    segments = split_speech_segments(
+                        clean,
+                        english_voice=voice_name,
+                        cantonese_voice=cantonese_voice,
+                        mandarin_voice=mandarin_voice,
+                        auto_lang=auto_lang,
+                        preferred_chinese=preferred_chinese,
+                    )
+                    any_ok = False
+                    for seg_voice, seg_text in segments:
+                        if self._stop_event.is_set():
+                            break
+                        if eng == "piper" and self.is_piper_available():
+                            # Use Piper for English & Mandarin; use Edge for Cantonese (zh-HK) if available
+                            if seg_voice.startswith("zh-HK") and self.is_edge_available():
+                                if self._speak_edge_neural(seg_text, seg_voice):
+                                    any_ok = True
+                                    continue
+                            pv = piper_voice_zh if seg_voice.startswith("zh-") else piper_voice_en
+                            if self._speak_piper(seg_text, pv):
+                                any_ok = True
+                                continue
+                        if eng in ("piper", "edge") and self.is_edge_available():
                             if self._speak_edge_neural(seg_text, seg_voice):
                                 any_ok = True
-                        if not any_ok and not self._stop_event.is_set():
-                            self._speak_pyttsx3(clean)
-                    else:
+                                continue
+                    if not any_ok and not self._stop_event.is_set():
                         self._speak_pyttsx3(clean)
                 except Exception:
                     pass
@@ -272,6 +356,72 @@ class VoiceEngine:
                             pass
 
         threading.Thread(target=_worker, name="JarvisVoiceTTS", daemon=True).start()
+
+    def _play_audio_file_mci(self, file_path: str, mci_type: str) -> bool:
+        if not sys.platform.startswith("win"):
+            return False
+        import ctypes
+
+        _mci_send(f"close {self._MCI_ALIAS}")
+        if _mci_send(f'open "{file_path}" type {mci_type} alias {self._MCI_ALIAS}') != 0:
+            return False
+        _mci_send(f"play {self._MCI_ALIAS}")
+        status_buf = ctypes.create_unicode_buffer(64)
+        deadline = time.time() + 120.0
+        while time.time() < deadline and not self._stop_event.is_set():
+            ctypes.windll.winmm.mciSendStringW(  # type: ignore[attr-defined]
+                f"status {self._MCI_ALIAS} mode", status_buf, 64, None
+            )
+            mode = status_buf.value.strip().lower()
+            if mode in ("stopped", ""):
+                break
+            time.sleep(0.07)
+        _mci_send(f"close {self._MCI_ALIAS}")
+        return True
+
+    def _speak_piper(self, text: str, piper_voice_name: str = "en_GB-alan-medium") -> bool:
+        tmp_path = ""
+        try:
+            from piper.voice import PiperVoice  # type: ignore
+
+            voice_obj = self._piper_cache.get(piper_voice_name)
+            if voice_obj is None:
+                onnx_path = _ensure_piper_voice_files(piper_voice_name)
+                if onnx_path is None:
+                    return False
+                voice_obj = PiperVoice.load(str(onnx_path))
+                self._piper_cache[piper_voice_name] = voice_obj
+
+            if self._stop_event.is_set():
+                return False
+
+            fd, tmp_path = tempfile.mkstemp(prefix="jarvis_piper_", suffix=".wav")
+            os.close(fd)
+            with wave.open(tmp_path, "wb") as wav_file:
+                if hasattr(voice_obj, "synthesize_wav"):
+                    voice_obj.synthesize_wav(text, wav_file)
+                else:
+                    # Compatibility with older/newer piper-tts synthesize API
+                    wav_file.setnchannels(1)
+                    wav_file.setsampwidth(2)
+                    wav_file.setframerate(int(getattr(voice_obj.config, "sample_rate", 22050)))
+                    for chunk in voice_obj.synthesize(text):
+                        if hasattr(chunk, "audio_int16_bytes"):
+                            wav_file.writeframes(chunk.audio_int16_bytes)
+                        elif isinstance(chunk, (bytes, bytearray)):
+                            wav_file.writeframes(chunk)
+
+            if self._stop_event.is_set() or not os.path.exists(tmp_path) or os.path.getsize(tmp_path) <= 44:
+                return False
+            return self._play_audio_file_mci(tmp_path, "waveaudio")
+        except Exception:
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
     def _speak_edge_neural(self, text: str, voice_name: str) -> bool:
         import edge_tts  # type: ignore
@@ -288,28 +438,7 @@ class VoiceEngine:
             asyncio.run(_synth())
             if self._stop_event.is_set() or not os.path.exists(tmp_path) or os.path.getsize(tmp_path) == 0:
                 return False
-
-            if sys.platform.startswith("win"):
-                _mci_send(f"close {self._MCI_ALIAS}")
-                if _mci_send(f'open "{tmp_path}" type mpegvideo alias {self._MCI_ALIAS}') != 0:
-                    return False
-                _mci_send(f"play {self._MCI_ALIAS}")
-                # Wait in short slices so stop() cuts audio instantaneously
-                import ctypes
-
-                status_buf = ctypes.create_unicode_buffer(64)
-                deadline = time.time() + 120.0
-                while time.time() < deadline and not self._stop_event.is_set():
-                    ctypes.windll.winmm.mciSendStringW(  # type: ignore[attr-defined]
-                        f"status {self._MCI_ALIAS} mode", status_buf, 64, None
-                    )
-                    mode = status_buf.value.strip().lower()
-                    if mode in ("stopped", ""):
-                        break
-                    time.sleep(0.08)
-                _mci_send(f"close {self._MCI_ALIAS}")
-                return True
-            return False
+            return self._play_audio_file_mci(tmp_path, "mpegvideo")
         except Exception:
             return False
         finally:
@@ -338,22 +467,98 @@ class VoiceEngine:
             pass
 
 
+def _get_whisper_model(model_size: str = "base"):
+    from faster_whisper import WhisperModel  # type: ignore
+
+    key = (model_size or "base").strip()
+    with _WHISPER_LOCK:
+        model = _WHISPER_CACHE.get(key)
+        if model is None:
+            model = WhisperModel(key, device="cpu", compute_type="int8")
+            _WHISPER_CACHE[key] = model
+        return model
+
+
+def _map_stt_lang(language: str) -> Optional[str]:
+    low = (language or "").strip().lower()
+    if not low or low == "auto":
+        return None
+    if low.startswith("en"):
+        return "en"
+    if low.startswith(("zh", "yue")):
+        return "zh"
+    return low.split("-")[0]
+
+
 def listen_once(
     timeout: int = 6,
     phrase_time_limit: int = 14,
     language: str = "en-US",
+    whisper_model: str = "base",
+    on_level: Optional[Callable[[float], None]] = None,
 ) -> str:
-    """Capture a single spoken command via SpeechRecognition (optional dependency)."""
+    """Capture microphone audio with live RMS talking level and transcribe locally via faster-whisper."""
     try:
-        import speech_recognition as sr  # type: ignore
+        import numpy as np  # type: ignore
+        import sounddevice as sd  # type: ignore
     except ImportError as exc:
         raise RuntimeError(
-            "Voice input requires SpeechRecognition and PyAudio. "
-            "Install them with: pip install SpeechRecognition PyAudio"
+            "Voice input requires sounddevice and numpy. Install with: pip install sounddevice numpy"
         ) from exc
 
-    recognizer = sr.Recognizer()
-    with sr.Microphone() as source:
-        recognizer.adjust_for_ambient_noise(source, duration=0.35)
-        audio = recognizer.listen(source, timeout=timeout, phrase_time_limit=phrase_time_limit)
-    return recognizer.recognize_google(audio, language=language or "en-US")
+    sample_rate = 16000
+    chunk_samples = int(sample_rate * 0.08)  # 80ms frames
+    chunks: List["np.ndarray"] = []
+    speech_started = False
+    silence_sec = 0.0
+    start_ts = time.monotonic()
+    voice_threshold = 0.015
+
+    with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
+        while True:
+            elapsed = time.monotonic() - start_ts
+            if not speech_started and elapsed > timeout:
+                break
+            if speech_started and elapsed > phrase_time_limit:
+                break
+
+            data, _ = stream.read(chunk_samples)
+            mono = data[:, 0].copy()
+            rms = float(np.sqrt(np.mean(mono * mono))) if len(mono) else 0.0
+            norm_level = min(1.0, rms / 0.12)
+            if on_level is not None:
+                try:
+                    on_level(norm_level)
+                except Exception:
+                    pass
+
+            if rms >= voice_threshold:
+                speech_started = True
+                silence_sec = 0.0
+                chunks.append(mono)
+            elif speech_started:
+                chunks.append(mono)
+                silence_sec += 0.08
+                if silence_sec >= 1.1:
+                    break
+
+    if on_level is not None:
+        try:
+            on_level(0.0)
+        except Exception:
+            pass
+
+    if not chunks:
+        return ""
+
+    audio = np.concatenate(chunks).astype("float32")
+    model = _get_whisper_model(whisper_model)
+    lang_code = _map_stt_lang(language)
+    segments, _info = model.transcribe(
+        audio,
+        language=lang_code,
+        vad_filter=True,
+        beam_size=1,
+    )
+    text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
+    return text

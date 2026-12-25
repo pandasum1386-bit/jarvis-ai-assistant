@@ -1,8 +1,9 @@
-"""Second Brain memory, persistent chat history, working task scratchpad, and skills loader."""
+"""SQLite Database Memory Engine, persistent chat history, working task scratchpad, and skills loader."""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -13,10 +14,12 @@ DEFAULT_MEMORY_FILE = APP_DIR / "MEMORY.md"
 CHAT_HISTORY_FILE = APP_DIR / "chat_history.json"
 TASK_MEMORY_FILE = APP_DIR / "current_task.json"
 ACTION_JOURNAL_FILE = APP_DIR / "action_journal.jsonl"
+MEMORY_DB_NAME = "jarvis_memory.db"
 
 MAX_MEMORY_CHARS = 16_000
 MAX_SAVED_CHAT_TURNS = 120
 MAX_JOURNAL_ITEMS = 12
+MAX_MEMORY_PROMPT_CHARS = 1_800
 
 
 def _base_memory_dir(cfg: JarvisConfig) -> Path:
@@ -25,60 +28,140 @@ def _base_memory_dir(cfg: JarvisConfig) -> Path:
     return APP_DIR
 
 
-def _memory_path(cfg: JarvisConfig) -> Path:
-    """Store MEMORY.md inside brain_wiki_dir if configured, else ~/.jarvis_ai/MEMORY.md."""
-    return _base_memory_dir(cfg) / "MEMORY.md"
+def _db_path_for_cfg(cfg: JarvisConfig) -> Path:
+    return _base_memory_dir(cfg) / MEMORY_DB_NAME
 
 
-def _task_path(cfg: JarvisConfig) -> Path:
-    return _base_memory_dir(cfg) / "current_task.json"
+def _connect_db(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=10.0)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS memories (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            category TEXT NOT NULL,
+            note TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS task_memory (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            goal TEXT NOT NULL,
+            completed_steps TEXT NOT NULL,
+            next_step TEXT NOT NULL,
+            notes TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS action_journal (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts TEXT NOT NULL,
+            tool TEXT NOT NULL,
+            summary TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS chat_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.commit()
+    return conn
 
 
-def _journal_path(cfg: JarvisConfig) -> Path:
-    return _base_memory_dir(cfg) / "action_journal.jsonl"
+def _maybe_migrate_legacy_memory(cfg: JarvisConfig, conn: sqlite3.Connection) -> None:
+    """One-time migration of legacy MEMORY.md into SQLite memories table if table is empty."""
+    count = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+    if count > 0:
+        return
+    legacy = _base_memory_dir(cfg) / "MEMORY.md"
+    if not legacy.exists():
+        return
+    try:
+        for line in legacy.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if s.startswith("- "):
+                s = s[2:].strip()
+            conn.execute(
+                "INSERT INTO memories (created_at, category, note) VALUES (?, ?, ?)",
+                (datetime.now().strftime("%Y-%m-%d %H:%M"), "migrated", s),
+            )
+        conn.commit()
+    except OSError:
+        pass
 
 
 def read_memory(cfg: JarvisConfig) -> str:
-    """Read saved persistent memory markdown."""
-    p = _memory_path(cfg)
-    if not p.exists():
-        return ""
+    """Read saved persistent memory from SQLite."""
+    db_path = _db_path_for_cfg(cfg)
     try:
-        text = p.read_text(encoding="utf-8", errors="replace").strip()
+        with _connect_db(db_path) as conn:
+            _maybe_migrate_legacy_memory(cfg, conn)
+            rows = conn.execute(
+                "SELECT created_at, category, note FROM memories ORDER BY id ASC"
+            ).fetchall()
+        if not rows:
+            return ""
+        text = "\n".join(f"- [{ts}] ({cat}) {note}" for ts, cat, note in rows)
         if len(text) > MAX_MEMORY_CHARS:
-            # Keep newest entries at the end when trimming
             return "...[older memory omitted]\n" + text[-MAX_MEMORY_CHARS:]
         return text
-    except OSError:
+    except Exception:
         return ""
 
 
 def append_memory(cfg: JarvisConfig, note: str, category: str = "note") -> Path:
-    """Append a dated fact/preference to MEMORY.md."""
+    """Save a dated fact/preference into the SQLite memory database."""
     cleaned = (note or "").strip()
     if not cleaned:
         raise ValueError("Memory note cannot be empty.")
-    p = _memory_path(cfg)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    if not p.exists():
-        p.write_text("# J.A.R.V.I.S. Memory\n\n", encoding="utf-8")
+    db_path = _db_path_for_cfg(cfg)
     ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-    line = f"- [{ts}] ({category}) {cleaned}\n"
-    with p.open("a", encoding="utf-8") as fh:
-        fh.write(line)
-    return p
+    with _connect_db(db_path) as conn:
+        _maybe_migrate_legacy_memory(cfg, conn)
+        conn.execute(
+            "INSERT INTO memories (created_at, category, note) VALUES (?, ?, ?)",
+            (ts, (category or "note").strip(), cleaned),
+        )
+        conn.commit()
+    return db_path
 
 
 # ------------------------------------------------------------------
 # Persistent Working Memory ("what he is currently doing")
 # ------------------------------------------------------------------
 def read_task_memory(cfg: JarvisConfig) -> Dict[str, object]:
-    p = _task_path(cfg)
-    if not p.exists():
+    db_path = _db_path_for_cfg(cfg)
+    if not db_path.exists():
         return {}
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
+        with _connect_db(db_path) as conn:
+            row = conn.execute(
+                "SELECT goal, completed_steps, next_step, notes, updated_at FROM task_memory WHERE id = 1"
+            ).fetchone()
+        if not row:
+            return {}
+        return {
+            "goal": row[0],
+            "completed_steps": json.loads(row[1]) if row[1] else [],
+            "next_step": row[2],
+            "notes": row[3],
+            "updated_at": row[4],
+        }
     except Exception:
         return {}
 
@@ -90,25 +173,45 @@ def save_task_memory(
     next_step: str = "",
     notes: str = "",
 ) -> Path:
-    p = _task_path(cfg)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "goal": (goal or "").strip(),
-        "completed_steps": [str(s).strip() for s in (completed_steps or []) if str(s).strip()][-20:],
-        "next_step": (next_step or "").strip(),
-        "notes": (notes or "").strip()[:2000],
-        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    p.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    return p
+    db_path = _db_path_for_cfg(cfg)
+    steps_json = json.dumps(
+        [str(s).strip() for s in (completed_steps or []) if str(s).strip()][-20:],
+        ensure_ascii=False,
+    )
+    updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _connect_db(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO task_memory (id, goal, completed_steps, next_step, notes, updated_at)
+            VALUES (1, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                goal = excluded.goal,
+                completed_steps = excluded.completed_steps,
+                next_step = excluded.next_step,
+                notes = excluded.notes,
+                updated_at = excluded.updated_at
+            """,
+            (
+                (goal or "").strip(),
+                steps_json,
+                (next_step or "").strip(),
+                (notes or "").strip()[:2000],
+                updated_at,
+            ),
+        )
+        conn.commit()
+    return db_path
 
 
 def clear_task_memory(cfg: JarvisConfig) -> None:
-    p = _task_path(cfg)
+    db_path = _db_path_for_cfg(cfg)
+    if not db_path.exists():
+        return
     try:
-        if p.exists():
-            p.unlink()
-    except OSError:
+        with _connect_db(db_path) as conn:
+            conn.execute("DELETE FROM task_memory WHERE id = 1")
+            conn.commit()
+    except Exception:
         pass
 
 
@@ -116,84 +219,116 @@ def clear_task_memory(cfg: JarvisConfig) -> None:
 # Rolling Recent Action Journal (remembers recent tool actions)
 # ------------------------------------------------------------------
 def record_action(cfg: JarvisConfig, tool_name: str, summary: str) -> None:
-    p = _journal_path(cfg)
+    db_path = _db_path_for_cfg(cfg)
+    ts = datetime.now().strftime("%H:%M:%S")
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        entry = {
-            "ts": datetime.now().strftime("%H:%M:%S"),
-            "tool": str(tool_name),
-            "summary": str(summary).replace("\n", " ")[:200],
-        }
-        existing: List[str] = []
-        if p.exists():
-            existing = [ln for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
-        existing.append(json.dumps(entry, ensure_ascii=False))
-        existing = existing[-40:]
-        p.write_text("\n".join(existing) + "\n", encoding="utf-8")
-    except OSError:
+        with _connect_db(db_path) as conn:
+            conn.execute(
+                "INSERT INTO action_journal (ts, tool, summary) VALUES (?, ?, ?)",
+                (ts, str(tool_name), str(summary).replace("\n", " ")[:200]),
+            )
+            conn.execute(
+                "DELETE FROM action_journal WHERE id NOT IN (SELECT id FROM action_journal ORDER BY id DESC LIMIT 40)"
+            )
+            conn.commit()
+    except Exception:
         pass
 
 
 def read_recent_actions(cfg: JarvisConfig, limit: int = MAX_JOURNAL_ITEMS) -> List[str]:
-    p = _journal_path(cfg)
-    if not p.exists():
+    db_path = _db_path_for_cfg(cfg)
+    if not db_path.exists():
         return []
     try:
-        lines = [ln for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
-        out: List[str] = []
-        for ln in lines[-limit:]:
-            try:
-                obj = json.loads(ln)
-                out.append(f"- [{obj.get('ts', '')}] {obj.get('tool', '')}: {obj.get('summary', '')}")
-            except Exception:
-                continue
-        return out
-    except OSError:
+        with _connect_db(db_path) as conn:
+            rows = conn.execute(
+                "SELECT ts, tool, summary FROM action_journal ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        rows.reverse()
+        return [f"- [{ts}] {tool}: {summary}" for ts, tool, summary in rows]
+    except Exception:
         return []
 
 
 def clear_action_journal(cfg: JarvisConfig) -> None:
-    p = _journal_path(cfg)
+    db_path = _db_path_for_cfg(cfg)
+    if not db_path.exists():
+        return
     try:
-        if p.exists():
-            p.unlink()
-    except OSError:
+        with _connect_db(db_path) as conn:
+            conn.execute("DELETE FROM action_journal")
+            conn.commit()
+    except Exception:
         pass
 
 
 # ------------------------------------------------------------------
-# Persistent Conversation History (survives restarting JARVIS.exe)
+# Persistent Conversation History (SQLite-backed)
 # ------------------------------------------------------------------
+def _chat_db_path(path: Path) -> Path:
+    return path.parent / MEMORY_DB_NAME
+
+
 def load_chat_history(path: Path = CHAT_HISTORY_FILE) -> List[Dict[str, str]]:
-    if not path.exists():
-        return []
+    db_path = _chat_db_path(path)
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, list):
-            return []
-        cleaned: List[Dict[str, str]] = []
-        for item in raw[-MAX_SAVED_CHAT_TURNS:]:
-            if isinstance(item, dict) and item.get("role") in ("user", "assistant") and "content" in item:
-                cleaned.append({"role": str(item["role"]), "content": str(item["content"])})
-        return cleaned
+        if db_path.exists():
+            with _connect_db(db_path) as conn:
+                rows = conn.execute(
+                    "SELECT role, content FROM chat_history ORDER BY id DESC LIMIT ?",
+                    (MAX_SAVED_CHAT_TURNS,),
+                ).fetchall()
+            if rows:
+                rows.reverse()
+                return [{"role": str(r), "content": str(c)} for r, c in rows]
+        # Legacy JSON fallback + one-time import if present
+        if path.exists():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                cleaned = [
+                    {"role": str(item["role"]), "content": str(item["content"])}
+                    for item in raw[-MAX_SAVED_CHAT_TURNS:]
+                    if isinstance(item, dict) and item.get("role") in ("user", "assistant") and "content" in item
+                ]
+                if cleaned:
+                    save_chat_history(cleaned, path)
+                return cleaned
+        return []
     except Exception:
         return []
 
 
 def save_chat_history(history: List[Dict[str, str]], path: Path = CHAT_HISTORY_FILE) -> None:
+    db_path = _chat_db_path(path)
+    trimmed = history[-MAX_SAVED_CHAT_TURNS:]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        trimmed = history[-MAX_SAVED_CHAT_TURNS:]
-        path.write_text(json.dumps(trimmed, indent=2, ensure_ascii=False), encoding="utf-8")
-    except OSError:
+        with _connect_db(db_path) as conn:
+            conn.execute("DELETE FROM chat_history")
+            conn.executemany(
+                "INSERT INTO chat_history (role, content, created_at) VALUES (?, ?, ?)",
+                [
+                    (str(t.get("role", "user")), str(t.get("content", "")), now)
+                    for t in trimmed
+                    if t.get("role") in ("user", "assistant")
+                ],
+            )
+            conn.commit()
+    except Exception:
         pass
 
 
 def clear_chat_history_file(path: Path = CHAT_HISTORY_FILE) -> None:
+    db_path = _chat_db_path(path)
     try:
+        if db_path.exists():
+            with _connect_db(db_path) as conn:
+                conn.execute("DELETE FROM chat_history")
+                conn.commit()
         if path.exists():
             path.unlink()
-    except OSError:
+    except Exception:
         pass
 
 
@@ -264,12 +399,8 @@ def load_skill_content(cfg: JarvisConfig, skill_name: str) -> str:
     raise FileNotFoundError(f"Skill '{skill_name}' not found. Available skills: {available}")
 
 
-MAX_MEMORY_PROMPT_CHARS = 1_800
-MAX_JOURNAL_ITEMS = 6
-
-
 def build_context_block(cfg: JarvisConfig) -> str:
-    """Build compact Profile + Task + Recent Actions + Second Brain + Skills block."""
+    """Build compact Profile + Task + Recent Actions + SQLite Memory + Skills block."""
     parts: List[str] = []
 
     if cfg.user_name.strip() or cfg.user_profile.strip() or (

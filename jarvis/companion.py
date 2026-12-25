@@ -98,7 +98,6 @@ class QuickAskBar(QWidget):
         on_submit: Callable[[str], None],
         on_open_hud: Callable[[], None],
         on_toggle_watch: Callable[[], None],
-        on_toggle_live: Callable[[], None],
         on_toggle_voice_chat: Optional[Callable[[], None]] = None,
         on_toggle_listen: Optional[Callable[[], None]] = None,
         on_toggle_sound: Optional[Callable[[], None]] = None,
@@ -107,8 +106,7 @@ class QuickAskBar(QWidget):
         self._on_submit = on_submit
         self._on_open_hud = on_open_hud
         self._on_toggle_watch = on_toggle_watch
-        self._on_toggle_live = on_toggle_live
-        self._on_toggle_voice_chat = on_toggle_voice_chat or on_toggle_live
+        self._on_toggle_voice_chat = on_toggle_voice_chat or (lambda: None)
         self._on_toggle_listen = on_toggle_listen
         self._on_toggle_sound = on_toggle_sound
 
@@ -165,12 +163,6 @@ class QuickAskBar(QWidget):
         self.watch_btn.clicked.connect(self._on_toggle_watch)
         hdr.addWidget(self.watch_btn)
 
-        self.live_btn = QPushButton("LIVE")
-        self.live_btn.setFixedHeight(24)
-        self.live_btn.setToolTip("Optional Gemini Live real-time voice session")
-        self.live_btn.clicked.connect(self._on_toggle_live)
-        hdr.addWidget(self.live_btn)
-
         hud_btn = QPushButton("HUD")
         hud_btn.setFixedHeight(24)
         hud_btn.clicked.connect(self._on_open_hud)
@@ -219,7 +211,6 @@ class QuickAskBar(QWidget):
         self,
         state: str,
         watching: bool,
-        live_on: bool,
         voice_chat_on: bool = False,
         listen_on: bool = True,
         sound_on: bool = False,
@@ -241,10 +232,6 @@ class QuickAskBar(QWidget):
         self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
         self.watch_btn.setStyleSheet(
             "color: #ffb800; border-color: #ffb800;" if watching else ""
-        )
-        self.live_btn.setText("STOP LIVE" if live_on else "LIVE")
-        self.live_btn.setStyleSheet(
-            "color: #ff8599; border-color: #ff4d6d;" if live_on else ""
         )
 
     def show_reply(self, text: str) -> None:
@@ -310,12 +297,10 @@ class FloatingOrbWindow(QWidget):
         on_quick_ask: Callable[[], None],
         on_open_hud: Callable[[], None],
         on_toggle_watch: Callable[[], None],
-        on_toggle_live: Callable[[], None],
         on_mount_folder: Callable[[], None],
         on_open_settings: Callable[[], None],
         on_quit: Callable[[], None],
         is_watching_cb: Callable[[], bool],
-        is_live_cb: Callable[[], bool],
         on_toggle_voice_chat: Optional[Callable[[], None]] = None,
         on_toggle_listen: Optional[Callable[[], None]] = None,
         on_toggle_sound: Optional[Callable[[], None]] = None,
@@ -330,12 +315,10 @@ class FloatingOrbWindow(QWidget):
         self._on_quick_ask = on_quick_ask
         self._on_open_hud = on_open_hud
         self._on_toggle_watch = on_toggle_watch
-        self._on_toggle_live = on_toggle_live
         self._on_mount_folder = on_mount_folder
         self._on_open_settings = on_open_settings
         self._on_quit = on_quit
         self._is_watching_cb = is_watching_cb
-        self._is_live_cb = is_live_cb
         self._on_toggle_voice_chat = on_toggle_voice_chat
         self._on_toggle_listen = on_toggle_listen
         self._on_toggle_sound = on_toggle_sound
@@ -362,10 +345,10 @@ class FloatingOrbWindow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(112, 124)
 
-        # Classic Iron Man Arc Reactor centered inside the new holographic orb bezel
-        self.reactor = ArcReactorWidget(self, size=74, show_label=False)
-        self.reactor.setFixedSize(74, 74)
-        self.reactor.move(19, 13)
+        # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
+        self.reactor = ArcReactorWidget(self, size=84, show_label=False)
+        self.reactor.setFixedSize(84, 84)
+        self.reactor.move(14, 8)
         self.update_tooltip()
 
         self._orb_timer = QTimer(self)
@@ -409,64 +392,32 @@ class FloatingOrbWindow(QWidget):
         if st == "NOMINAL" and getattr(self.reactor, "_agent_on", False):
             base = QColor(STATE_COLORS["AGENT"])
         pulse = (math.sin(self._pulse) + 1.0) * 0.5
+        mic_lvl = getattr(self.reactor, "_mic_level", 0.0) if st == "LISTENING" else (0.35 if st == "SPEAKING" else 0.0)
 
         cx, cy = 56.0, 50.0
-        outer_r = 45.0
+        outer_r = 45.0 + mic_lvl * 3.0
 
-        # Subtle outer holographic aura
-        aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.18)
-        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(46 + pulse * 30)))
-        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), 20 if not self._hovered else 42))
+        # Subtle outer holographic aura (pulses when talking)
+        aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.22)
+        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(52 + pulse * 30 + mic_lvl * 70)))
+        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), 24 if not self._hovered else 48))
         aura.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(aura)
-        p.drawEllipse(QPointF(cx, cy), outer_r * 1.18, outer_r * 1.18)
+        p.drawEllipse(QPointF(cx, cy), outer_r * 1.22, outer_r * 1.22)
 
-        # Octagonal dark-glass bezel behind the Arc Reactor
-        oct_path = QPainterPath()
-        for i in range(8):
-            ang = math.radians(i * 45.0 + 22.5)
-            px = cx + math.cos(ang) * outer_r
-            py = cy + math.sin(ang) * outer_r
-            if i == 0:
-                oct_path.moveTo(px, py)
-            else:
-                oct_path.lineTo(px, py)
-        oct_path.closeSubpath()
-
-        glass = QLinearGradient(cx, cy - outer_r, cx, cy + outer_r)
-        glass.setColorAt(0.0, QColor(12, 30, 50, 224))
-        glass.setColorAt(0.5, QColor(6, 16, 30, 218))
-        glass.setColorAt(1.0, QColor(4, 10, 20, 232))
-        p.fillPath(oct_path, glass)
-
+        # Circular dark-teal glass housing behind the J.A.R.V.I.S. core
+        glass = QRadialGradient(QPointF(cx, cy), outer_r)
+        glass.setColorAt(0.0, QColor(7, 26, 40, 232))
+        glass.setColorAt(1.0, QColor(4, 12, 22, 240))
+        p.setBrush(glass)
         rim_alpha = 235 if self._hovered else 175
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), rim_alpha), 1.5 if self._hovered else 1.2))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(oct_path)
-
-        # Rotating orbital telemetry ticks + 3 glowing arc segments
-        p.save()
-        p.translate(cx, cy)
-        p.rotate(self._angle)
-        for i in range(24):
-            major = i % 3 == 0
-            a = math.radians(i * 15.0)
-            r1 = 36.5 if major else 38.0
-            r2 = 40.5
-            p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 165 if major else 65), 1.2 if major else 0.8))
-            p.drawLine(QPointF(math.cos(a) * r1, math.sin(a) * r1), QPointF(math.cos(a) * r2, math.sin(a) * r2))
-        arc_pen = QPen(QColor(base.red(), base.green(), base.blue(), 215), 2.0)
-        arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(arc_pen)
-        arc_rect = QRectF(-41.5, -41.5, 83.0, 83.0)
-        for k in range(3):
-            p.drawArc(arc_rect, int((k * 120 + 12) * 16), int(42 * 16))
-        p.restore()
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), rim_alpha), 1.4 if self._hovered else 1.1))
+        p.drawEllipse(QPointF(cx, cy), outer_r, outer_r)
 
         # Crisp micro corner brackets framing the orb
-        b_col = QColor(150, 230, 255, 225 if self._hovered else 145)
-        p.setPen(QPen(b_col, 1.3))
+        b_col = QColor(150, 230, 255, 225 if self._hovered else 135)
+        p.setPen(QPen(b_col, 1.2))
         bx, by, bl = 48.0, 44.0, 8.0
         for sx in (-1, 1):
             for sy in (-1, 1):
@@ -662,13 +613,6 @@ class FloatingOrbWindow(QWidget):
             act_sound.setChecked(self._is_sound_cb())
             act_sound.triggered.connect(self._on_toggle_sound)
             menu.addAction(act_sound)
-
-        act_live = QAction(
-            "Stop Gemini Live Voice" if self._is_live_cb() else "Start Gemini Live Voice",
-            menu,
-        )
-        act_live.triggered.connect(self._on_toggle_live)
-        menu.addAction(act_live)
 
         menu.addSeparator()
 

@@ -12,16 +12,21 @@ hiddenimports = [
     "pyttsx3.drivers",
     "pyttsx3.drivers.sapi5",
     "edge_tts",
-    "websockets",
     "sounddevice",
+    "numpy",
+    "faster_whisper",
+    "ctranslate2",
+    "piper",
+    "onnxruntime",
+    "sqlite3",
     "mss",
     "PIL.Image",
     "PIL.ImageGrab",
     "pypdf",
 ]
 
-# Bundle RapidOCR ONNX models and sounddevice PortAudio binaries if installed
-for pkg in ("rapidocr_onnxruntime", "_sounddevice_data"):
+# Bundle RapidOCR, sounddevice, faster-whisper, ctranslate2, and piper binaries/data if installed
+for pkg in ("rapidocr_onnxruntime", "_sounddevice_data", "faster_whisper", "ctranslate2", "piper"):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas += pkg_datas

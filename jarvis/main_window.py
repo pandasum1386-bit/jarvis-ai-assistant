@@ -40,7 +40,6 @@ from .ai_client import JarvisAIClient
 from .ai_cursor import AICursorOverlay
 from .companion import FloatingOrbWindow, GlobalHotkeyListener, QuickAskBar
 from .config import JarvisConfig, load_config, save_config
-from .gemini_live import GeminiLiveSession
 from .holo_hud import (
     AccountsGridWidget,
     AgentTaskBarWidget,
@@ -309,14 +308,13 @@ class JarvisMainWindow(QMainWindow):
     voice_failed = Signal(str)
     confirm_requested = Signal(str, str)
     capture_requested = Signal(int)
-    live_transcript = Signal(str, str)
-    live_closed = Signal()
     hotkey_triggered = Signal()
     watch_snapshot_logged = Signal(str)
     cursor_action = Signal(int, int, str, str)
     password_requested = Signal(str, str)
     tts_finished = Signal()
     task_plan_updated = Signal(str, object)
+    mic_level_changed = Signal(float)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -330,8 +328,6 @@ class JarvisMainWindow(QMainWindow):
         self.history: List[Dict[str, str]] = (
             load_chat_history() if self.config.memory_enabled else []
         )
-        self._live_session: Optional[GeminiLiveSession] = None
-        self._live_screen_on = bool(self.config.live_share_screen)
         self._attached_image_b64: Optional[str] = None
         self._attached_image_desc: str = ""
         self._drag_offset: Optional[QPoint] = None
@@ -369,12 +365,11 @@ class JarvisMainWindow(QMainWindow):
             ),
         )
 
-        # Floating Arc Reactor Companion Orb + Spotlight Quick Ask Bar
+        # Floating J.A.R.V.I.S. Companion Orb + Spotlight Quick Ask Bar
         self.quick_bar = QuickAskBar(
             on_submit=self._send_quick_command,
             on_open_hud=self._restore_from_orb,
             on_toggle_watch=self._toggle_screen_watch,
-            on_toggle_live=self._toggle_live_session,
             on_toggle_voice_chat=self._toggle_voice_chat,
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
@@ -387,12 +382,10 @@ class JarvisMainWindow(QMainWindow):
             on_quick_ask=self._toggle_quick_bar,
             on_open_hud=self._restore_from_orb,
             on_toggle_watch=self._toggle_screen_watch,
-            on_toggle_live=self._toggle_live_session,
             on_mount_folder=self._choose_workspace,
             on_open_settings=self._open_settings,
             on_quit=self._quit_app,
             is_watching_cb=lambda: self.screen_watcher.is_watching(),
-            is_live_cb=lambda: bool(self._live_session and self._live_session.is_running()),
             on_toggle_voice_chat=self._toggle_voice_chat,
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
@@ -647,19 +640,6 @@ class JarvisMainWindow(QMainWindow):
         audio_row.addWidget(self.listen_btn)
         audio_row.addWidget(self.sound_btn)
         voice_panel.body_layout.addLayout(audio_row)
-
-        live_row1 = QHBoxLayout()
-        live_row1.setSpacing(5)
-        self.live_toggle_btn = QPushButton("GEMINI LIVE")
-        self.live_toggle_btn.setToolTip("Optional real-time Gemini Live WebSocket voice session")
-        self.live_toggle_btn.clicked.connect(self._toggle_live_session)
-        self.live_screen_btn = QPushButton("LIVE SCR: OFF")
-        self.live_screen_btn.setCheckable(True)
-        self.live_screen_btn.setChecked(self._live_screen_on)
-        self.live_screen_btn.clicked.connect(self._toggle_live_screen)
-        live_row1.addWidget(self.live_toggle_btn)
-        live_row1.addWidget(self.live_screen_btn)
-        voice_panel.body_layout.addLayout(live_row1)
 
         left_col.addWidget(voice_panel)
         left_col.addStretch()
@@ -962,13 +942,19 @@ class JarvisMainWindow(QMainWindow):
         self.voice_failed.connect(self._on_voice_error)
         self.confirm_requested.connect(self._show_confirm_dialog)
         self.capture_requested.connect(self._perform_gui_capture)
-        self.live_transcript.connect(self._on_live_transcript)
-        self.live_closed.connect(self._on_live_closed)
         self.hotkey_triggered.connect(self._on_hotkey_pressed)
         self.watch_snapshot_logged.connect(self._on_watch_snapshot)
         self.cursor_action.connect(lambda x, y, lbl, clk: self.ai_cursor.show_action(x, y, lbl, clk))
         self.tts_finished.connect(self._on_tts_finished)
         self.task_plan_updated.connect(self._on_task_plan_updated)
+        self.mic_level_changed.connect(self._on_mic_level)
+
+    def _on_mic_level(self, level: float) -> None:
+        self.reactor.set_mic_level(level)
+        if getattr(self, "voice_wave", None) is not None:
+            self.voice_wave.set_mic_level(level)
+        if getattr(self, "mini_orb", None) is not None:
+            self.mini_orb.reactor.set_mic_level(level)
 
     def _on_task_plan_updated(self, goal: str, steps: object) -> None:
         if getattr(self, "agent_task_bar", None) is None:
@@ -1138,7 +1124,6 @@ class JarvisMainWindow(QMainWindow):
         watching = self.screen_watcher.is_watching()
         agent_on = bool(self.config.agent_mode)
         full_pc = bool(self.config.full_pc_access)
-        live_on = bool(self._live_session and self._live_session.is_running())
         voice_on = bool(self._voice_chat_active)
         listen_on = bool(self.config.listen_enabled)
         sound_on = bool(self.config.voice_enabled)
@@ -1150,7 +1135,6 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.set_status(
             self.reactor.state(),
             watching,
-            live_on,
             voice_chat_on=voice_on,
             listen_on=listen_on,
             sound_on=sound_on,
@@ -1446,7 +1430,6 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.set_status(
             state,
             self.screen_watcher.is_watching(),
-            bool(self._live_session and self._live_session.is_running()),
             voice_chat_on=self._voice_chat_active,
             listen_on=bool(self.config.listen_enabled),
             sound_on=bool(self.config.voice_enabled),
@@ -1454,15 +1437,11 @@ class JarvisMainWindow(QMainWindow):
         self.status_footer.setText(f"SYSTEM STATE // {state}  •  F11 Fullscreen  •  Ctrl+Shift+J Quick Ask")
 
     def _refresh_model_badge(self) -> None:
-        if self._live_session and self._live_session.is_running():
-            self.model_badge.setText(f"LIVE • {self.config.gemini_voice.upper()} • CONNECTED")
-            return
         if self.config.is_local_provider():
             key_state = "LOCAL"
         else:
             key_state = "KEY OK" if self.config.api_key else "NO KEY"
-        mode_tag = "LIVE READY" if self.config.mode == "live" else self.config.provider.upper()
-        self.model_badge.setText(f"{mode_tag} • {self.config.model} • {key_state}")
+        self.model_badge.setText(f"{self.config.provider.upper()} • {self.config.model} • {key_state}")
 
     def _refresh_workspace_card(self) -> None:
         ws = self.config.workspace_dir
@@ -1657,8 +1636,6 @@ class JarvisMainWindow(QMainWindow):
         self.config.listen_enabled = not self.config.listen_enabled
         if not self.config.listen_enabled:
             self._voice_chat_active = False
-            if self._live_session and self._live_session.is_running():
-                self._live_session.stop()
             if not self._busy and not self.voice.is_speaking():
                 self._set_status("NOMINAL")
             self._append_tool_log("mic_listen", "Microphone listening DISABLED (muted)")
@@ -1675,7 +1652,7 @@ class JarvisMainWindow(QMainWindow):
         else:
             self._append_tool_log(
                 "sound",
-                f"Speak Every Reply ENABLED (voice: {self.config.jarvis_voice})",
+                f"Speak Every Reply ENABLED ({self.config.tts_engine}: {self.config.piper_voice_en})",
             )
         save_config(self.config)
         self._sync_watch_ui()
@@ -1684,30 +1661,25 @@ class JarvisMainWindow(QMainWindow):
         if self._voice_chat_active:
             self._voice_chat_active = False
             self.voice.stop()
-            self.interrupt_btn.setEnabled(bool(self._live_session and self._live_session.is_running()))
+            self.interrupt_btn.setEnabled(False)
             self._set_status("NOMINAL")
             self._append_tool_log("voice_chat", "Hands-free Voice Chat stopped")
             self._sync_watch_ui()
             return
 
-        # Re-enable mic listen & speak replies when user explicitly starts Voice Chat
         self.config.listen_enabled = True
         self.config.voice_enabled = True
         save_config(self.config)
-
-        # Stop Gemini Live if it's currently active so mic doesn't conflict
-        if self._live_session and self._live_session.is_running():
-            self._live_session.stop()
 
         self._voice_chat_active = True
         self._sync_watch_ui()
         self._append_tool_log(
             "voice_chat",
-            f"Hands-free Voice Chat ON ({self.config.provider}/{self.config.model}, voice: {self.config.jarvis_voice})",
+            f"Hands-free Voice Chat ON (Whisper: {self.config.whisper_model}, TTS: {self.config.tts_engine})",
         )
         self._append_system_banner(
-            f"Voice Chat ON — speaking with {self.config.provider} / {self.config.model} "
-            f"using JARVIS voice ({self.config.jarvis_voice}). No Gemini Live needed!"
+            f"Voice Chat ON — faster-whisper ({self.config.whisper_model}) + {self.config.tts_engine.upper()} TTS "
+            f"with {self.config.provider} / {self.config.model}."
         )
         self._voice_listen()
 
@@ -1720,10 +1692,15 @@ class JarvisMainWindow(QMainWindow):
         self._set_status("LISTENING")
         self.mic_btn.setEnabled(False)
         lang = self.config.voice_chat_lang
+        w_model = getattr(self.config, "whisper_model", "base")
 
         def _worker() -> None:
             try:
-                text = listen_once(language=lang)
+                text = listen_once(
+                    language=lang,
+                    whisper_model=w_model,
+                    on_level=lambda lv: self.mic_level_changed.emit(lv),
+                )
                 self.voice_transcribed.emit(text)
             except Exception as exc:
                 self.voice_failed.emit(str(exc))
@@ -1732,6 +1709,7 @@ class JarvisMainWindow(QMainWindow):
 
     def _on_voice_text(self, text: str) -> None:
         self.mic_btn.setEnabled(bool(self.config.listen_enabled) and not self._busy)
+        self._on_mic_level(0.0)
         self._set_status("NOMINAL")
         if text:
             self.input_box.setPlainText(text)
@@ -1741,26 +1719,21 @@ class JarvisMainWindow(QMainWindow):
 
     def _on_voice_error(self, message: str) -> None:
         self.mic_btn.setEnabled(bool(self.config.listen_enabled) and not self._busy)
+        self._on_mic_level(0.0)
         self._set_status("NOMINAL")
         if self._voice_chat_active and self.config.listen_enabled and "timeout" in message.lower():
-            # Silence timeout during hands-free chat: simply keep listening
             QTimer.singleShot(400, self._voice_listen)
             return
-        if self._voice_chat_active and (
-            "no module named" in message.lower()
-            or "requires speechrecognition" in message.lower()
-            or "pyaudio" in message.lower()
-        ):
+        if self._voice_chat_active and ("no module named" in message.lower() or "requires sounddevice" in message.lower()):
             self._voice_chat_active = False
             self._sync_watch_ui()
         self._append_system_banner(f"Voice input unavailable: {message}")
 
     def _on_tts_finished(self) -> None:
-        live_on = bool(self._live_session and self._live_session.is_running())
-        self.interrupt_btn.setEnabled(live_on or self.voice.is_speaking())
+        self.interrupt_btn.setEnabled(self.voice.is_speaking())
         if not self._busy:
             self._set_status("NOMINAL")
-        if self._voice_chat_active and self.config.listen_enabled and not self._busy and not live_on:
+        if self._voice_chat_active and self.config.listen_enabled and not self._busy:
             QTimer.singleShot(350, self._voice_listen)
 
     # ------------------------------------------------------------------
@@ -1841,18 +1814,6 @@ class JarvisMainWindow(QMainWindow):
         display_user = text + (f"\n[Attached: {img_desc}]" if img_b64 else "")
         self._append_chat("YOU", display_user, "#ffb800", "rgba(255,184,0,0.08)", align="right")
 
-        # If Gemini Live session is running, send straight into the live stream!
-        if self._live_session and self._live_session.is_running():
-            if not img_b64 and want_smart_capture:
-                snap = self.screen_watcher.capture_for_query(need_ocr=False)
-                if snap and snap.jpeg_b64:
-                    img_b64 = snap.jpeg_b64
-            if img_b64:
-                self._live_session.send_screen_frame(img_b64)
-            self._live_session.send_text(text)
-            self.history.append({"role": "user", "content": text})
-            return
-
         self._busy = True
         self.send_btn.setEnabled(False)
         self.scan_btn.setEnabled(False)
@@ -1920,6 +1881,8 @@ class JarvisMainWindow(QMainWindow):
                 cantonese_voice=self.config.jarvis_voice_zh_hk,
                 mandarin_voice=self.config.jarvis_voice_zh_cn,
                 preferred_chinese=pref_cn,
+                piper_voice_en=getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
+                piper_voice_zh=getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium"),
                 on_done=lambda: self.tts_finished.emit(),
             )
 
@@ -1933,92 +1896,15 @@ class JarvisMainWindow(QMainWindow):
             self.quick_bar.show_reply(f"Alert: {error_msg}")
         QTimer.singleShot(2500, lambda: self._set_status("NOMINAL") if not self._busy else None)
 
-    # ------------------------------------------------------------------
-    # Gemini Live real-time voice handlers
-    # ------------------------------------------------------------------
-    def _toggle_live_session(self) -> None:
-        if self._live_session and self._live_session.is_running():
-            self._live_session.stop()
-            self.live_toggle_btn.setText("STOPPING...")
-            self.live_toggle_btn.setEnabled(False)
-            return
-
-        if not self.config.effective_gemini_key():
-            QMessageBox.warning(
-                self,
-                "Gemini API Key Needed",
-                "Gemini Live requires a Gemini API key.\n"
-                "Open SETTINGS → API & LOCAL MODELS and paste your Google AI Studio Gemini key.",
-            )
-            return
-
-        cfg_copy = JarvisConfig.from_dict(self.config.to_dict())
-        cfg_copy.live_share_screen = self._live_screen_on or self.screen_watcher.is_watching()
-        self._live_session = GeminiLiveSession(
-            config=cfg_copy,
-            executor=self.executor,
-            on_status=lambda s: self.status_changed.emit(s),
-            on_transcript=lambda who, txt: self.live_transcript.emit(who, txt),
-            on_tool_log=lambda n, r: self.tool_logged.emit(n, r),
-            on_error=lambda err: self.assistant_failed.emit(err),
-            on_closed=lambda: self.live_closed.emit(),
-            capture_screen_cb=self._capture_from_worker,
-        )
-        self._live_session.start()
-        self.live_toggle_btn.setText("STOP LIVE")
-        self.live_toggle_btn.setStyleSheet(
-            "background-color: #4a1520; color: #ff8599; border: 1px solid #ff4d6d;"
-        )
-        self.interrupt_btn.setEnabled(True)
-        self._sync_watch_ui()
-        self._refresh_model_badge()
-        self._append_system_banner(
-            f"Gemini Live session started (voice: {cfg_copy.gemini_voice}). "
-            "Speak naturally or click STOP TALK anytime to interrupt."
-        )
-
     def _interrupt_live(self) -> None:
         if self.voice.is_speaking():
             self.voice.stop()
-            self.interrupt_btn.setEnabled(bool(self._live_session and self._live_session.is_running()))
+            self.interrupt_btn.setEnabled(False)
             if not self._busy:
                 self._set_status("NOMINAL")
-        if self._live_session and self._live_session.is_running():
-            self._live_session.interrupt()
-
-    def _toggle_live_screen(self) -> None:
-        self._live_screen_on = self.live_screen_btn.isChecked()
-        self.live_screen_btn.setText(
-            "LIVE SCR: ON" if self._live_screen_on else "LIVE SCR: OFF"
-        )
-        if self._live_session and self._live_session.is_running():
-            self._live_session.set_screen_share(self._live_screen_on)
-
-    def _on_live_transcript(self, speaker: str, text: str) -> None:
-        if speaker == "YOU":
-            self._append_chat("YOU (LIVE)", text, "#ffb800", "rgba(255,184,0,0.08)", align="right")
-            self.history.append({"role": "user", "content": text})
-        else:
-            self._append_chat("J.A.R.V.I.S. (LIVE)", text, "#00ffca", "rgba(0,255,202,0.09)")
-            self.history.append({"role": "assistant", "content": text})
-            if self.quick_bar.isVisible():
-                self.quick_bar.show_reply(text)
-
-    def _on_live_closed(self) -> None:
-        self._live_session = None
-        self.live_toggle_btn.setEnabled(True)
-        self.live_toggle_btn.setText("GEMINI LIVE")
-        self.live_toggle_btn.setStyleSheet(
-            "background-color: #0e3346; color: #00f5a0; border: 1px solid #00c896;"
-        )
-        self.interrupt_btn.setEnabled(self.voice.is_speaking())
-        self._set_status("NOMINAL")
-        self._sync_watch_ui()
-        self._apply_typing_pet_state()
-        self._refresh_model_badge()
 
     def closeEvent(self, event) -> None:
-        # Stay alive as small floating Arc Reactor companion orb unless explicitly quitting!
+        # Stay alive as small floating J.A.R.V.I.S. companion orb unless explicitly quitting!
         if not self._quitting and self.config.keep_in_tray_on_close:
             event.ignore()
             self._collapse_to_orb()
@@ -2028,8 +1914,6 @@ class JarvisMainWindow(QMainWindow):
         self._hotkey.stop()
         self._key_pet_listener.stop()
         self.screen_watcher.stop()
-        if self._live_session and self._live_session.is_running():
-            self._live_session.stop()
         self.ai_cursor.close()
         self.quick_bar.close()
         self.typing_pet.close()
