@@ -689,6 +689,96 @@ class ToolExecutor:
             except Exception:
                 pass
 
+    def _fetch_search_results(self, query: str, encoded: str) -> List[Dict[str, str]]:
+        """Fetch live search results across multiple backends so search never comes back blank."""
+        results: List[Dict[str, str]] = []
+        hdrs = {
+            "User-Agent": self._UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9,zh-TW;q=0.8,zh-HK;q=0.8",
+        }
+
+        # 1) DuckDuckGo HTML
+        try:
+            ddg_url = f"https://html.duckduckgo.com/html/?q={encoded}"
+            if self._check_web_allowed(ddg_url) is None:
+                resp = requests.get(ddg_url, timeout=6, headers=hdrs)
+                if resp.ok:
+                    links = re.findall(r'(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', resp.text)
+                    descs = re.findall(r'(?is)<(?:a|div)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>', resp.text)
+                    for idx, (href, raw_title) in enumerate(links[:6]):
+                        title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", raw_title))).strip()
+                        desc = ""
+                        if idx < len(descs):
+                            desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", descs[idx]))).strip()
+                        real = html.unescape(href)
+                        m = re.search(r"[?&]uddg=([^&]+)", real)
+                        if m:
+                            real = urllib.parse.unquote(m.group(1))
+                        elif real.startswith("//"):
+                            real = "https:" + real
+                        if title and real.startswith("http"):
+                            results.append({"title": title, "url": real, "snippet": desc})
+        except Exception:
+            pass
+
+        # 2) Bing Web Search HTML fallback
+        if not results:
+            try:
+                bing_url = f"https://www.bing.com/search?q={encoded}&setlang=en"
+                if self._check_web_allowed(bing_url) is None:
+                    resp = requests.get(bing_url, timeout=6, headers=hdrs)
+                    if resp.ok:
+                        blocks = re.findall(r'(?is)<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>(.*?)</li>', resp.text)
+                        for blk in blocks[:6]:
+                            lm = re.search(r'(?is)<h2[^>]*>.*?<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', blk)
+                            if not lm:
+                                continue
+                            href = html.unescape(lm.group(1))
+                            title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lm.group(2)))).strip()
+                            pm = re.search(r'(?is)<p[^>]*>(.*?)</p>', blk)
+                            desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", pm.group(1)))).strip() if pm else ""
+                            if title and href.startswith("http"):
+                                results.append({"title": title, "url": href, "snippet": desc})
+            except Exception:
+                pass
+
+        # 3) DuckDuckGo Instant Answer JSON API fallback
+        if not results:
+            try:
+                ia_url = f"https://api.duckduckgo.com/?q={encoded}&format=json&no_html=1&skip_disambig=1"
+                if self._check_web_allowed(ia_url) is None:
+                    r = requests.get(ia_url, timeout=5, headers={"User-Agent": self._UA})
+                    if r.ok:
+                        data = r.json()
+                        abst = str(data.get("AbstractText") or "").strip()
+                        aurl = str(data.get("AbstractURL") or "").strip()
+                        head = str(data.get("Heading") or query).strip()
+                        if abst:
+                            results.append({"title": head, "url": aurl or f"https://duckduckgo.com/?q={encoded}", "snippet": abst})
+                        for rel in (data.get("RelatedTopics") or [])[:5]:
+                            if isinstance(rel, dict) and rel.get("Text") and rel.get("FirstURL"):
+                                results.append({"title": str(rel["Text"])[:80], "url": str(rel["FirstURL"]), "snippet": str(rel["Text"])})
+            except Exception:
+                pass
+
+        # 4) Wikipedia OpenSearch fallback
+        if not results:
+            try:
+                wiki_url = f"https://en.wikipedia.org/w/api.php?action=opensearch&search={encoded}&limit=5&format=json"
+                if self._check_web_allowed(wiki_url) is None:
+                    r = requests.get(wiki_url, timeout=5, headers={"User-Agent": self._UA})
+                    if r.ok:
+                        arr = r.json()
+                        if isinstance(arr, list) and len(arr) >= 4:
+                            titles, descs, links = arr[1], arr[2], arr[3]
+                            for t, d, u in zip(titles, descs, links):
+                                results.append({"title": str(t), "url": str(u), "snippet": str(d)})
+            except Exception:
+                pass
+
+        return results
+
     def _tool_search_web(self, args: Dict[str, Any]) -> str:
         query = str(args.get("query", "")).strip()
         if not query:
@@ -713,35 +803,23 @@ class ToolExecutor:
         if not show_window:
             webbrowser.open(url, new=2)
 
-        # Fetch live web snippets so JARVIS can answer directly from the web
-        snippets: List[str] = []
-        results: List[Dict[str, str]] = []
-        try:
-            ddg_url = f"https://html.duckduckgo.com/html/?q={encoded}"
-            if self._check_web_allowed(ddg_url) is None:
-                resp = requests.get(ddg_url, timeout=6, headers={"User-Agent": self._UA})
-                if resp.ok:
-                    links = re.findall(r'(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', resp.text)
-                    descs = re.findall(r'(?is)<a[^>]*class="result__snippet"[^>]*>(.*?)</a>', resp.text)
-                    for idx, (href, raw_title) in enumerate(links[:6]):
-                        title = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", raw_title))).strip()
-                        desc = ""
-                        if idx < len(descs):
-                            desc = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", descs[idx]))).strip()
-                        real = html.unescape(href)
-                        m = re.search(r"[?&]uddg=([^&]+)", real)
-                        if m:
-                            real = urllib.parse.unquote(m.group(1))
-                        elif real.startswith("//"):
-                            real = "https:" + real
-                        results.append({"title": title, "url": real, "snippet": desc})
-                        snippets.append(f"- {title} ({real}): {desc}" if desc else f"- {title} ({real})")
-        except Exception:
-            pass
+        results = self._fetch_search_results(query, encoded)
+        snippets = [
+            f"- {r['title']} ({r['url']}): {r['snippet']}" if r.get("snippet") else f"- {r['title']} ({r['url']})"
+            for r in results
+        ]
 
         if show_window:
             images = self._fetch_image_bytes(self._search_image_urls(query), limit=6)
-            self._emit_web({"kind": "search", "query": query, "url": url, "results": results, "images": images})
+            fallback_text = "" if results else f"Search query: {query}\nDirect link: {url}"
+            self._emit_web({
+                "kind": "search",
+                "query": query,
+                "url": url,
+                "results": results,
+                "images": images,
+                "text": fallback_text,
+            })
 
         where = "J.A.R.V.I.S. Web Results window" if show_window else "browser"
         base = f"Showed {engine} search for '{query}' in the {where}: {url}"
@@ -757,7 +835,7 @@ class ToolExecutor:
         resp = requests.get(
             url,
             timeout=15,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; JARVIS-Desktop/1.0)"},
+            headers={"User-Agent": self._UA, "Accept-Language": "en-US,en;q=0.9,zh-TW;q=0.8"},
         )
         resp.raise_for_status()
         content_type = resp.headers.get("content-type", "")
@@ -769,6 +847,9 @@ class ToolExecutor:
             tm = re.search(r"(?is)<title[^>]*>(.*?)</title>", raw)
             if tm:
                 page_title = re.sub(r"\s+", " ", html.unescape(tm.group(1))).strip() or url
+            if not text.strip():
+                dm = re.search(r'(?is)<meta[^>]+(?:name|property)=["\'](?:description|og:description)["\'][^>]+content=["\']([^"\']+)', raw)
+                text = html.unescape(dm.group(1)).strip() if dm else page_title
             for pat in (
                 r'(?is)<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)',
                 r'(?is)<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image',

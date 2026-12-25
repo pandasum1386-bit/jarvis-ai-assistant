@@ -192,7 +192,12 @@ class WebResultsWindow(QWidget):
         if text:
             safe = html.escape(text[:6000]).replace("\n", "<br>")
             parts.append(f"<p style='color:#d8f6ff'>{safe}</p>")
-        self.text_view.setHtml("".join(parts) or "<p>No readable content found.</p>")
+        if not parts:
+            safe_q = html.escape(query or "Web Result")
+            safe_u = html.escape(self._primary_url or "", quote=True)
+            link_html = f"<br><a href='{safe_u}' style='color:#7fe9ff'>{safe_u}</a>" if safe_u else ""
+            parts.append(f"<p style='color:#d8f6ff'><b>{safe_q}</b>{link_html}</p>")
+        self.text_view.setHtml("".join(parts))
 
         self._place_and_show()
 
