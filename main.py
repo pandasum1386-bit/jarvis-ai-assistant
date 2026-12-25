@@ -37,7 +37,7 @@ def main() -> int:
     if "--orb" in sys.argv or window.config.start_as_floating_orb:
         window._collapse_to_orb()
     else:
-        window.show()
+        window.showFullScreen()
     return app.exec()
 
 

@@ -44,70 +44,76 @@ from .voice import (
 
 DIALOG_QSS = """
 QDialog {
-    background-color: #07121c;
-    color: #d8f6ff;
+    background-color: #050d18;
+    color: #dff4ff;
     font-family: "Segoe UI", "Consolas", sans-serif;
 }
 QTabWidget::pane {
-    border: 1px solid #134d63;
-    background-color: #081622;
+    border: 1px solid #3580b5;
+    background-color: #071321;
     border-radius: 6px;
 }
 QTabBar::tab {
-    background-color: #0b2030;
-    color: #7ccde0;
+    background-color: #091a2c;
+    color: #84c0e0;
     padding: 8px 16px;
     margin-right: 4px;
+    border: 1px solid #1e4b6d;
+    border-bottom: none;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
     font-weight: bold;
     font-size: 11px;
+    letter-spacing: 0.6px;
 }
 QTabBar::tab:selected {
-    background-color: #10374f;
-    color: #00e5ff;
-    border: 1px solid #00c8e6;
+    background-color: #0f2f4d;
+    color: #e6f8ff;
+    border: 1px solid #48a8e8;
     border-bottom: none;
 }
 QLabel {
-    color: #8ad8ea;
+    color: #9ad0ec;
     font-size: 12px;
 }
 QLineEdit, QComboBox, QPlainTextEdit, QDoubleSpinBox, QSpinBox {
-    background-color: #0c1d2c;
-    color: #e6fbff;
-    border: 1px solid #164e63;
-    border-radius: 6px;
+    background-color: #081829;
+    color: #eefaff;
+    border: 1px solid #2a6591;
+    border-radius: 5px;
     padding: 6px 8px;
     font-size: 12px;
 }
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
-    border: 1px solid #00e5ff;
+    border: 1px solid #63d2ff;
+    background-color: #0c2238;
 }
 QCheckBox {
-    color: #bfeef8;
+    color: #c8ebfc;
     spacing: 8px;
     font-size: 12px;
 }
 QPushButton {
-    background-color: #0c2738;
-    color: #00e5ff;
-    border: 1px solid #00b8d4;
-    border-radius: 6px;
+    background-color: #0b2238;
+    color: #bfeaff;
+    border: 1px solid #3b8cc4;
+    border-radius: 5px;
     padding: 7px 14px;
     font-weight: bold;
-    font-size: 12px;
+    font-size: 11px;
 }
 QPushButton:hover {
-    background-color: #12405a;
+    background-color: #13395c;
+    border-color: #7ae2ff;
+    color: #ffffff;
 }
 QPushButton#primaryBtn {
-    background-color: #00b8d4;
-    color: #041018;
-    border: none;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1676c4);
+    color: #ffffff;
+    border: 1px solid #75dcff;
 }
 QPushButton#primaryBtn:hover {
-    background-color: #2ce8ff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4dc4ff, stop:1 #228be0);
 }
 """
 

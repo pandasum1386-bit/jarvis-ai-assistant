@@ -1,0 +1,724 @@
+"""Custom Chamfered Holographic HUD Widgets (inspired by Stark / Itachi glassmorphic desktop HUD).
+
+All widgets pause painting when hidden to keep CPU usage near zero while idle.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import shutil
+import sys
+from collections import deque
+from typing import Deque, List, Tuple
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
+    QRadialGradient,
+)
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QVBoxLayout,
+    QWidget,
+)
+
+# Color palette matched to the deep-navy holographic glass HUD
+COL_CYAN = QColor(0, 212, 255)
+COL_CYAN_BRIGHT = QColor(120, 238, 255)
+COL_STEEL = QColor(58, 138, 198)
+COL_AMBER = QColor(246, 200, 95)
+COL_EMERALD = QColor(0, 245, 160)
+COL_RED = QColor(255, 88, 102)
+COL_BG_DARK = QColor(5, 14, 26, 216)
+COL_BG_DEEP = QColor(4, 11, 20, 234)
+
+STATE_GLOW_COLORS = {
+    "NOMINAL": QColor(24, 168, 255),
+    "AGENT": QColor(0, 245, 160),
+    "THINKING": QColor(78, 224, 255),
+    "SCANNING": QColor(246, 200, 95),
+    "EXECUTING": QColor(0, 245, 160),
+    "LISTENING": QColor(80, 185, 255),
+    "SPEAKING": QColor(0, 255, 210),
+    "ERROR": QColor(255, 88, 102),
+}
+
+
+def make_chamfer_path(rect: QRectF, cut: float = 12.0) -> QPainterPath:
+    """Create a sleek octagonal/chamfered rectangle path."""
+    x, y, w, h = rect.x(), rect.y(), rect.width(), rect.height()
+    c = min(cut, w * 0.25, h * 0.25)
+    p = QPainterPath()
+    p.moveTo(x + c, y)
+    p.lineTo(x + w - c, y)
+    p.lineTo(x + w, y + c)
+    p.lineTo(x + w, y + h - c)
+    p.lineTo(x + w - c, y + h)
+    p.lineTo(x + c, y + h)
+    p.lineTo(x, y + h - c)
+    p.lineTo(x, y + c)
+    p.closeSubpath()
+    return p
+
+
+class ChamferPanel(QFrame):
+    """Dark-glass chamfered panel with neon steel-blue rim and crisp uppercase title header."""
+
+    def __init__(
+        self,
+        title: str,
+        right_text: str = "",
+        parent: QWidget | None = None,
+        cut: float = 12.0,
+        accent: QColor | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._cut = cut
+        self._accent = accent or QColor(72, 168, 232)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        self._root = QVBoxLayout(self)
+        self._root.setContentsMargins(14, 10, 14, 10)
+        self._root.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(6)
+        self.title_label = QLabel(title.upper())
+        self.title_label.setStyleSheet(
+            "color: #d8f2ff; font-family: 'Segoe UI'; font-size: 11px; font-weight: 700; letter-spacing: 1.4px;"
+        )
+        hdr.addWidget(self.title_label)
+        hdr.addStretch()
+        self.right_label = QLabel(right_text)
+        self.right_label.setStyleSheet(
+            "color: #7eb8d6; font-family: 'Consolas', 'Segoe UI'; font-size: 10px;"
+        )
+        hdr.addWidget(self.right_label)
+        self._root.addLayout(hdr)
+
+        self.body_layout = QVBoxLayout()
+        self.body_layout.setContentsMargins(0, 2, 0, 0)
+        self.body_layout.setSpacing(5)
+        self._root.addLayout(self.body_layout, stretch=1)
+
+    def set_right_text(self, text: str) -> None:
+        self.right_label.setText(text)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(1.5, 1.5, self.width() - 3.0, self.height() - 3.0)
+        path = make_chamfer_path(rect, self._cut)
+
+        # Dark translucent glass fill with subtle top sheen
+        grad = QLinearGradient(0, 0, 0, self.height())
+        grad.setColorAt(0.0, QColor(12, 29, 48, 224))
+        grad.setColorAt(0.28, QColor(7, 18, 32, 218))
+        grad.setColorAt(1.0, QColor(5, 12, 22, 232))
+        p.fillPath(path, grad)
+
+        # Outer steel-blue chamfer border
+        p.setPen(QPen(QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 195), 1.4))
+        p.drawPath(path)
+
+        # Inner subtle corner hairline accent
+        inner_path = make_chamfer_path(rect.adjusted(3.5, 3.5, -3.5, -3.5), max(4.0, self._cut - 2.5))
+        p.setPen(QPen(QColor(115, 215, 255, 58), 0.9))
+        p.drawPath(inner_path)
+
+        # Top glowing underline bar
+        top_w = min(self.width() * 0.42, 110.0)
+        p.setPen(QPen(QColor(145, 235, 255, 210), 2.0))
+        p.drawLine(QPointF(rect.x() + self._cut + 2, rect.y() + 1.0), QPointF(rect.x() + self._cut + top_w, rect.y() + 1.0))
+
+        # Divider under header
+        div_y = 31.0
+        div_grad = QLinearGradient(12, div_y, self.width() - 12, div_y)
+        div_grad.setColorAt(0.0, QColor(88, 192, 245, 160))
+        div_grad.setColorAt(0.7, QColor(88, 192, 245, 65))
+        div_grad.setColorAt(1.0, QColor(88, 192, 245, 0))
+        p.setPen(QPen(div_grad, 1.0))
+        p.drawLine(QPointF(12, div_y), QPointF(self.width() - 12, div_y))
+
+
+class SegmentedBarWidget(QWidget):
+    """Crisp segmented LED telemetry bar (Processor, Memory, Graphics, Drive)."""
+
+    def __init__(
+        self,
+        label: str,
+        value_text: str = "0%",
+        segments: int = 24,
+        warn_amber: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._label = label
+        self._value_text = value_text
+        self._pct = 0.0
+        self._segments = segments
+        self._warn_amber = warn_amber
+        self.setFixedHeight(32)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def set_value(self, pct: float, value_text: str, warn_amber: bool | None = None) -> None:
+        self._pct = max(0.0, min(100.0, float(pct)))
+        self._value_text = value_text
+        if warn_amber is not None:
+            self._warn_amber = warn_amber
+        if self.isVisible():
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w = self.width()
+
+        # Top text row
+        p.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
+        p.setPen(QColor(214, 240, 255))
+        p.drawText(QRectF(0, 0, w * 0.55, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._label)
+
+        p.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
+        p.setPen(COL_AMBER if self._warn_amber else QColor(148, 224, 255))
+        p.drawText(QRectF(w * 0.45, 0, w * 0.55, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self._value_text)
+
+        # Segmented bar
+        y = 19.0
+        bh = 8.0
+        gap = 2.0
+        seg_w = max(2.0, (w - gap * (self._segments - 1)) / self._segments)
+        active = int(round((self._pct / 100.0) * self._segments))
+        base_col = COL_AMBER if self._warn_amber else QColor(62, 198, 255)
+        for i in range(self._segments):
+            x = i * (seg_w + gap)
+            r = QRectF(x, y, seg_w, bh)
+            if i < active:
+                c = QColor(base_col)
+                if not self._warn_amber and i > self._segments * 0.8:
+                    c = COL_CYAN_BRIGHT
+                p.fillRect(r, c)
+            else:
+                p.fillRect(r, QColor(42, 74, 102, 85))
+
+
+class CpuCores3DWidget(QWidget):
+    """Isometric 3D-perspective bar graph showing live CPU core loads."""
+
+    def __init__(self, num_cores: int = 8, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._cores = max(4, min(12, num_cores))
+        self._loads: List[float] = [18.0 + (i * 7 % 28) for i in range(self._cores)]
+        self.setMinimumHeight(112)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def set_loads(self, loads: List[float]) -> None:
+        if loads:
+            vals = [max(4.0, min(100.0, float(v))) for v in loads[:12]]
+            self._cores = max(4, len(vals))
+            self._loads = vals
+        if self.isVisible():
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        if w < 60 or h < 50:
+            return
+
+        # Isometric floor grid
+        base_left = QPointF(w * 0.08, h * 0.72)
+        base_right = QPointF(w * 0.90, h * 0.62)
+        depth_vec = QPointF(-w * 0.05, h * 0.14)
+        p.setPen(QPen(QColor(82, 162, 224, 58), 0.8))
+        for t in range(5):
+            frac = t / 4.0
+            a = QPointF(base_left.x() + depth_vec.x() * frac, base_left.y() + depth_vec.y() * frac)
+            b = QPointF(base_right.x() + depth_vec.x() * frac, base_right.y() + depth_vec.y() * frac)
+            p.drawLine(a, b)
+        for i in range(self._cores + 1):
+            frac = i / max(1, self._cores)
+            sx = base_left.x() + (base_right.x() - base_left.x()) * frac
+            sy = base_left.y() + (base_right.y() - base_left.y()) * frac
+            p.drawLine(QPointF(sx, sy), QPointF(sx + depth_vec.x(), sy + depth_vec.y()))
+
+        # Draw each core bar with subtle 3D side + glowing front
+        n = len(self._loads)
+        max_bar_h = h * 0.56
+        slot_dx = (base_right.x() - base_left.x()) / max(1, n)
+        slot_dy = (base_right.y() - base_left.y()) / max(1, n)
+        bar_w = max(6.0, slot_dx * 0.56)
+
+        for i, val in enumerate(self._loads):
+            bx = base_left.x() + slot_dx * (i + 0.22)
+            by = base_left.y() + slot_dy * (i + 0.22) + depth_vec.y() * 0.45
+            bh = max(8.0, (val / 100.0) * max_bar_h)
+
+            # Glass outer cage
+            cage = QRectF(bx, by - max_bar_h, bar_w, max_bar_h)
+            p.setPen(QPen(QColor(115, 196, 245, 78), 0.8))
+            p.setBrush(QColor(14, 34, 54, 70))
+            p.drawRect(cage)
+
+            # Glowing core fill
+            fill_rect = QRectF(bx + 1, by - bh, bar_w - 2, bh)
+            grad = QLinearGradient(bx, by - bh, bx, by)
+            is_hot = val >= 80.0
+            c_top = QColor(255, 224, 130, 235) if is_hot else QColor(125, 232, 255, 238)
+            c_bot = QColor(210, 150, 42, 200) if is_hot else QColor(18, 118, 224, 210)
+            grad.setColorAt(0.0, c_top)
+            grad.setColorAt(1.0, c_bot)
+            p.fillRect(fill_rect, grad)
+
+            # Top cap highlight
+            p.fillRect(QRectF(bx, by - bh - 1.5, bar_w, 2.2), QColor(235, 252, 255, 240))
+
+
+class Storage3DBarsWidget(QWidget):
+    """Isometric 3D glowing storage pillars matching the right-side STORAGE panel."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._drives: List[Tuple[str, float, float]] = [("C", 45.0, 50.0)]  # (letter, used_pct, free_gb)
+        self.setMinimumHeight(112)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def set_drives(self, drives: List[Tuple[str, float, float]]) -> None:
+        if drives:
+            self._drives = drives[:6]
+        if self.isVisible():
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        n = max(1, len(self._drives))
+        spacing = w / n
+        pillar_w = min(28.0, max(16.0, spacing * 0.44))
+        pillar_h = h - 38.0
+        top_y = 8.0
+        skew_x = 5.0
+        skew_y = -4.0
+
+        for i, (letter, used_pct, free_gb) in enumerate(self._drives):
+            cx = spacing * (i + 0.5)
+            x = cx - pillar_w / 2.0
+            y = top_y
+
+            low_space = free_gb < 20.0 or used_pct >= 85.0
+            col_main = COL_AMBER if low_space else QColor(42, 184, 255)
+            col_hi = QColor(255, 236, 175) if low_space else QColor(150, 238, 255)
+
+            # Empty glass prism cage
+            p.setPen(QPen(QColor(140, 212, 248, 125), 1.0))
+            p.setBrush(QColor(16, 36, 56, 75))
+            p.drawRect(QRectF(x, y, pillar_w, pillar_h))
+
+            # Top perspective face
+            top_poly = QPolygonF(
+                [
+                    QPointF(x, y),
+                    QPointF(x + skew_x, y + skew_y),
+                    QPointF(x + pillar_w + skew_x, y + skew_y),
+                    QPointF(x + pillar_w, y),
+                ]
+            )
+            p.drawPolygon(top_poly)
+
+            # Right perspective side
+            side_poly = QPolygonF(
+                [
+                    QPointF(x + pillar_w, y),
+                    QPointF(x + pillar_w + skew_x, y + skew_y),
+                    QPointF(x + pillar_w + skew_x, y + pillar_h + skew_y),
+                    QPointF(x + pillar_w, y + pillar_h),
+                ]
+            )
+            p.drawPolygon(side_poly)
+
+            # Filled luminous liquid level
+            fh = max(6.0, pillar_h * (max(5.0, min(100.0, used_pct)) / 100.0))
+            fy = y + pillar_h - fh
+            grad = QLinearGradient(x, fy, x, y + pillar_h)
+            grad.setColorAt(0.0, col_hi)
+            grad.setColorAt(0.35, col_main)
+            grad.setColorAt(1.0, QColor(col_main.red(), col_main.green(), col_main.blue(), 175))
+            p.fillRect(QRectF(x + 1.5, fy, pillar_w - 3.0, fh - 1.0), grad)
+
+            # Drive letter & free GB
+            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            p.setPen(QColor(224, 246, 255))
+            p.drawText(QRectF(cx - spacing / 2, h - 26, spacing, 14), Qt.AlignmentFlag.AlignCenter, letter)
+            p.setFont(QFont("Consolas", 8))
+            p.setPen(COL_AMBER if low_space else QColor(145, 206, 232))
+            gb_txt = f"{int(free_gb)}G" if free_gb < 1000 else f"{free_gb / 1024:.1f}T"
+            p.drawText(QRectF(cx - spacing / 2, h - 13, spacing, 12), Qt.AlignmentFlag.AlignCenter, gb_txt)
+
+
+class VoiceWaveWidget(QWidget):
+    """Circular pulsing voice orb + animated dot waveform line for Voice Assistant panel."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._state = "NOMINAL"
+        self._phase = 0.0
+        self.setFixedHeight(44)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._timer = QTimer(self)
+        self._timer.setInterval(45)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def set_state(self, state: str) -> None:
+        self._state = (state or "NOMINAL").upper()
+        if self.isVisible():
+            self.update()
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        active = self._state in ("LISTENING", "SPEAKING", "THINKING", "SCANNING")
+        self._phase += 0.28 if active else 0.07
+        if active or int(self._phase * 10) % 2 == 0:
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        h = float(self.height())
+        w = float(self.width())
+        cy = h / 2.0
+        cx = 22.0
+        col = STATE_GLOW_COLORS.get(self._state, COL_CYAN)
+        active = self._state in ("LISTENING", "SPEAKING", "THINKING", "SCANNING")
+
+        # Glowing outer circle mic badge
+        r = 16.0 + (math.sin(self._phase) * 1.8 if active else 0.0)
+        glow = QRadialGradient(QPointF(cx, cy), r + 6.0)
+        glow.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), 110))
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setBrush(glow)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(cx, cy), r + 6.0, r + 6.0)
+
+        p.setBrush(QColor(10, 30, 52, 235))
+        p.setPen(QPen(col, 1.8))
+        p.drawEllipse(QPointF(cx, cy), 15.0, 15.0)
+        p.setPen(QPen(QColor(220, 250, 255), 1.4))
+        p.drawEllipse(QPointF(cx, cy), 11.5, 11.5)
+
+        # Tiny mic glyph
+        p.setBrush(QColor(225, 252, 255))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(QRectF(cx - 2.6, cy - 6.0, 5.2, 8.2), 2.5, 2.5)
+        p.setPen(QPen(QColor(225, 252, 255), 1.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(QRectF(cx - 5.2, cy - 3.0, 10.4, 8.0), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(cx, cy + 5.0), QPointF(cx, cy + 7.5))
+
+        # Horizontal waveform bars
+        start_x = 48.0
+        end_x = w - 6.0
+        bars = max(12, int((end_x - start_x) / 6.0))
+        for i in range(bars):
+            x = start_x + i * 6.0
+            env = math.sin((i / max(1, bars - 1)) * math.pi)
+            amp = (1.5 + abs(math.sin(self._phase + i * 0.48)) * 12.0 * env) if active else 1.4
+            p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 220 if active else 115), 2.2))
+            p.drawLine(QPointF(x, cy - amp), QPointF(x, cy + amp))
+
+
+class HolographicCoreWidget(QWidget):
+    """Stunning concentric Blue Iris / Stark Core centerpiece with corner targeting brackets."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._state = "NOMINAL"
+        self._watching = False
+        self._agent_on = False
+        self._angle = 0.0
+        self._pulse = 0.0
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setMinimumSize(260, 260)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    def set_state(self, state: str) -> None:
+        self._state = (state or "NOMINAL").upper()
+        target_ms = 33 if self._state == "NOMINAL" else 16
+        if self._timer.interval() != target_ms:
+            self._timer.setInterval(target_ms)
+        if self.isVisible():
+            self.update()
+
+    def set_watching(self, watching: bool) -> None:
+        self._watching = bool(watching)
+        if self.isVisible():
+            self.update()
+
+    def set_agent_mode(self, enabled: bool) -> None:
+        self._agent_on = bool(enabled)
+        if self.isVisible():
+            self.update()
+
+    def state(self) -> str:
+        return self._state
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        dt_scale = self._timer.interval() / 33.0
+        speed = 0.65
+        if self._state in ("THINKING", "EXECUTING", "SPEAKING"):
+            speed = 2.1
+        elif self._state == "SCANNING":
+            speed = 3.2
+        elif self._state == "LISTENING":
+            speed = 1.65
+        elif self._agent_on:
+            speed = 1.15
+        self._angle = (self._angle + speed * dt_scale) % 360.0
+        self._pulse = (self._pulse + 0.065 * dt_scale * (1.4 if speed > 1.5 else 1.0)) % (math.pi * 2)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        cx, cy = w / 2.0, h / 2.0
+        r = min(w, h) * 0.36
+        if r < 40:
+            return
+
+        base = STATE_GLOW_COLORS.get(self._state, STATE_GLOW_COLORS["NOMINAL"])
+        if self._state == "NOMINAL" and self._agent_on:
+            base = STATE_GLOW_COLORS["AGENT"]
+        pulse = (math.sin(self._pulse) + 1.0) * 0.5
+
+        # Outer radial holographic haze
+        halo = QRadialGradient(QPointF(cx, cy), r * 1.48)
+        halo.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(72 + pulse * 38)))
+        halo.setColorAt(0.55, QColor(base.red(), base.green(), base.blue(), 22))
+        halo.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(cx, cy), r * 1.48, r * 1.48)
+
+        # Horizontal tactical hairline connectors out to side panels
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 75), 1.0))
+        p.drawLine(QPointF(0, cy), QPointF(cx - r * 1.08, cy))
+        p.drawLine(QPointF(cx + r * 1.08, cy), QPointF(w, cy))
+
+        # Square corner targeting brackets (┌ ┐ └ ┘)
+        b_rad = r * 1.16
+        b_len = r * 0.16
+        p.setPen(QPen(QColor(195, 238, 255, 195), 1.8))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                bx = cx + sx * b_rad
+                by = cy + sy * b_rad
+                p.drawLine(QPointF(bx, by), QPointF(bx - sx * b_len, by))
+                p.drawLine(QPointF(bx, by), QPointF(bx, by - sy * b_len))
+
+        # Outermost thin technical measurement rings
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        for scale, alpha in ((1.06, 95), (0.98, 120), (0.89, 75)):
+            p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), alpha), 1.0))
+            p.drawEllipse(QPointF(cx, cy), r * scale, r * scale)
+
+        # Outer segmented rotating telemetry arcs
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle * 0.55)
+        arc_pen = QPen(QColor(125, 224, 255, 175), max(1.6, r * 0.018))
+        arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(arc_pen)
+        outer_rect = QRectF(-r * 1.02, -r * 1.02, r * 2.04, r * 2.04)
+        for i in range(4):
+            p.drawArc(outer_rect, int((i * 90 + 18) * 16), int(52 * 16))
+        p.restore()
+
+        # Deep armored iris housing
+        iris_bg = QRadialGradient(QPointF(cx, cy), r * 0.72)
+        iris_bg.setColorAt(0.0, QColor(4, 8, 18, 248))
+        iris_bg.setColorAt(0.58, QColor(12, 46, 98, 242))
+        iris_bg.setColorAt(0.82, QColor(24, 148, 255, 210))
+        iris_bg.setColorAt(1.0, QColor(6, 18, 36, 238))
+        p.setBrush(iris_bg)
+        p.setPen(QPen(QColor(135, 228, 255, 210), 2.2))
+        p.drawEllipse(QPointF(cx, cy), r * 0.68, r * 0.68)
+
+        # Precision radial compass ticks around the iris rim
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-self._angle * 0.4)
+        for i in range(60):
+            p.save()
+            p.rotate(i * 6)
+            major = i % 5 == 0
+            p.setPen(QPen(QColor(168, 236, 255, 195 if major else 85), 1.5 if major else 0.9))
+            p.drawLine(QPointF(0, -r * (0.61 if major else 0.64)), QPointF(0, -r * 0.68))
+            p.restore()
+        p.restore()
+
+        # Counter-rotating inner holographic iris turbine arcs
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-self._angle * 1.1)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 230), max(2.8, r * 0.042)))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        tur_rect = QRectF(-r * 0.56, -r * 0.56, r * 1.12, r * 1.12)
+        for i in range(8):
+            p.drawArc(tur_rect, int((i * 45 + 6) * 16), int(26 * 16))
+        p.restore()
+
+        # Radiant iris fiber filaments
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle * 0.2)
+        for i in range(42):
+            ang = math.radians(i * (360.0 / 42.0))
+            inner_r = r * (0.20 + (0.04 if i % 2 == 0 else 0.0))
+            outer_r = r * (0.43 + pulse * 0.028 + (0.05 if i % 3 == 0 else 0.0))
+            alpha = 185 if i % 3 == 0 else 95
+            p.setPen(QPen(QColor(115, 226, 255, alpha), 1.2 if i % 3 == 0 else 0.7))
+            p.drawLine(
+                QPointF(math.cos(ang) * inner_r, math.sin(ang) * inner_r),
+                QPointF(math.cos(ang) * outer_r, math.sin(ang) * outer_r),
+            )
+        p.restore()
+
+        # Bright inner aperture ring + deep black pupil
+        pupil_r = r * (0.22 + pulse * 0.018)
+        p.setBrush(QColor(3, 7, 14, 255))
+        p.setPen(QPen(QColor(195, 245, 255, 235), max(1.8, r * 0.022)))
+        p.drawEllipse(QPointF(cx, cy), pupil_r, pupil_r)
+
+        # Tiny specular core glint
+        p.setBrush(QColor(210, 248, 255, 225))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(cx - pupil_r * 0.34, cy - pupil_r * 0.34), max(2.0, pupil_r * 0.14), max(2.0, pupil_r * 0.14))
+
+        # Smart Screen Watch amber arc
+        if self._watching:
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(self._angle * 1.55)
+            wp = QPen(QColor(246, 200, 95, int(170 + pulse * 70)), max(2.0, r * 0.025))
+            wp.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(wp)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            wr = QRectF(-r * 0.80, -r * 0.80, r * 1.60, r * 1.60)
+            p.drawArc(wr, 20 * 16, 55 * 16)
+            p.drawArc(wr, 200 * 16, 55 * 16)
+            p.restore()
+
+        # Agent mode emerald pulse arcs
+        if self._agent_on:
+            p.save()
+            p.translate(cx, cy)
+            p.rotate(-self._angle * 1.25)
+            ap = QPen(QColor(0, 245, 160, int(155 + pulse * 85)), max(2.0, r * 0.024))
+            ap.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(ap)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            ar = QRectF(-r * 0.85, -r * 0.85, r * 1.70, r * 1.70)
+            p.drawArc(ar, 110 * 16, 50 * 16)
+            p.drawArc(ar, 290 * 16, 50 * 16)
+            p.restore()
+
+        # Subtle state tag right under brackets
+        label_text = "AGENT READY" if (self._state == "NOMINAL" and self._agent_on) else self._state
+        p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        p.setPen(QColor(base.red(), base.green(), base.blue(), 220))
+        p.drawText(QRectF(0, cy + b_rad + 6, w, 18), Qt.AlignmentFlag.AlignCenter, label_text)
+
+
+class SystemTelemetrySampler:
+    """Lightweight live system metrics reader (works with or without psutil)."""
+
+    def __init__(self) -> None:
+        self._last_net: Tuple[float, float] | None = None
+        self._last_net_ts: float = 0.0
+        self._tick = 0
+        self.core_history: Deque[float] = deque([12.0] * 8, maxlen=8)
+
+    def sample(self) -> dict:
+        import time
+
+        self._tick += 1
+        cpu_pct = 0.0
+        mem_pct = 0.0
+        cores: List[float] = []
+        down_kbs = 0.0
+        up_kbs = 0.0
+        drives: List[Tuple[str, float, float]] = []
+
+        try:
+            import psutil  # type: ignore
+
+            cpu_pct = float(psutil.cpu_percent(interval=None))
+            mem_pct = float(psutil.virtual_memory().percent)
+            per_cpu = psutil.cpu_percent(interval=None, percpu=True)
+            cores = [float(x) for x in per_cpu[:10]] if per_cpu else [cpu_pct] * 6
+
+            now = time.time()
+            nio = psutil.net_io_counters()
+            if self._last_net is not None and now > self._last_net_ts:
+                dt = max(0.1, now - self._last_net_ts)
+                down_kbs = max(0.0, (nio.bytes_recv - self._last_net[0]) / dt / 1024.0)
+                up_kbs = max(0.0, (nio.bytes_sent - self._last_net[1]) / dt / 1024.0)
+            self._last_net = (float(nio.bytes_recv), float(nio.bytes_sent))
+            self._last_net_ts = now
+
+            if sys.platform.startswith("win"):
+                for part in psutil.disk_partitions(all=False):
+                    try:
+                        usage = psutil.disk_usage(part.mountpoint)
+                        letter = part.device.replace(":\\", "").replace(":", "")[:2] or part.mountpoint[:2]
+                        drives.append((letter, float(usage.percent), float(usage.free) / (1024**3)))
+                    except Exception:
+                        continue
+            else:
+                usage = shutil.disk_usage("/")
+                used_pct = (usage.used / usage.total * 100.0) if usage.total else 0.0
+                drives.append(("/", used_pct, float(usage.free) / (1024**3)))
+        except Exception:
+            cpu_pct = 8.0 + (math.sin(self._tick * 0.4) + 1.0) * 6.0
+            mem_pct = 42.0
+            cores = [max(5.0, cpu_pct + (i * 3 - 6)) for i in range(max(4, min(8, os.cpu_count() or 6)))]
+            try:
+                usage = shutil.disk_usage(os.path.abspath(os.sep))
+                used_pct = (usage.used / usage.total * 100.0) if usage.total else 0.0
+                drives.append(("C" if sys.platform.startswith("win") else "/", used_pct, float(usage.free) / (1024**3)))
+            except Exception:
+                drives = [("C", 50.0, 50.0)]
+
+        if not drives:
+            drives = [("C", 50.0, 50.0)]
+        primary_drive = drives[0]
+        return {
+            "cpu_pct": cpu_pct,
+            "mem_pct": mem_pct,
+            "cores": cores,
+            "down_kbs": down_kbs,
+            "up_kbs": up_kbs,
+            "drives": drives,
+            "primary_drive_pct": primary_drive[1],
+            "primary_drive_free_gb": primary_drive[2],
+            "primary_drive_name": primary_drive[0],
+        }

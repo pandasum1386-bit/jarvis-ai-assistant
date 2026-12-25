@@ -25,49 +25,49 @@ from .hud_widgets import ArcReactorWidget
 
 COMPANION_QSS = """
 QFrame#pillFrame {
-    background-color: rgba(6, 16, 26, 242);
-    border: 1.5px solid #00d4f0;
-    border-radius: 14px;
+    background-color: rgba(5, 14, 26, 236);
+    border: 1.5px solid #48a8e8;
+    border-radius: 10px;
 }
 QLineEdit#quickInput {
-    background-color: #0b1f2f;
-    color: #ecfcff;
-    border: 1px solid #165e75;
-    border-radius: 8px;
+    background-color: rgba(8, 22, 38, 235);
+    color: #eefaff;
+    border: 1px solid #2f7db5;
+    border-radius: 6px;
     padding: 7px 10px;
     font-family: "Segoe UI", sans-serif;
     font-size: 13px;
 }
 QLineEdit#quickInput:focus {
-    border-color: #00e5ff;
+    border-color: #7ae2ff;
 }
 QPushButton {
-    background-color: #0c2638;
-    color: #b7f2ff;
-    border: 1px solid #18647d;
-    border-radius: 7px;
-    padding: 6px 10px;
-    font-size: 11px;
+    background-color: rgba(11, 30, 50, 228);
+    color: #c8ebfc;
+    border: 1px solid #3580b5;
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 10px;
     font-weight: bold;
 }
 QPushButton:hover {
-    background-color: #13415c;
-    border-color: #00e5ff;
+    background-color: rgba(18, 54, 86, 240);
+    border-color: #7ae2ff;
     color: #ffffff;
 }
 QPushButton#askBtn {
-    background-color: #00cce6;
-    color: #031018;
-    border: none;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1676c4);
+    color: #ffffff;
+    border: 1px solid #75dcff;
 }
 QPushButton#askBtn:hover {
-    background-color: #4deeff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4dc4ff, stop:1 #228be0);
 }
 QTextBrowser#replyPopup {
-    background-color: rgba(4, 12, 20, 225);
-    border: 1px solid #12485c;
-    border-radius: 8px;
-    color: #dffaff;
+    background-color: rgba(4, 11, 20, 228);
+    border: 1px solid #26608c;
+    border-radius: 7px;
+    color: #e4f7ff;
     font-family: "Segoe UI", sans-serif;
     font-size: 12px;
     padding: 6px 8px;

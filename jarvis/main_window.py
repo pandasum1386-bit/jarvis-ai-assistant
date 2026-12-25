@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QKeyEvent, QMouseEvent, QPixmap
+from PySide6.QtGui import QAction, QColor, QIcon, QKeyEvent, QKeySequence, QMouseEvent, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -40,6 +41,15 @@ from .ai_cursor import AICursorOverlay
 from .companion import FloatingOrbWindow, GlobalHotkeyListener, QuickAskBar
 from .config import JarvisConfig, load_config, save_config
 from .gemini_live import GeminiLiveSession
+from .holo_hud import (
+    ChamferPanel,
+    CpuCores3DWidget,
+    HolographicCoreWidget,
+    SegmentedBarWidget,
+    Storage3DBarsWidget,
+    SystemTelemetrySampler,
+    VoiceWaveWidget,
+)
 from .hud_widgets import ArcReactorWidget
 from .screen_capture import capture_screen, load_image_file
 from .screen_watcher import ScreenWatcher
@@ -49,149 +59,210 @@ from .voice import VoiceEngine, listen_once
 
 MAIN_QSS = """
 QWidget#rootFrame {
-    background-color: rgba(5, 12, 20, 246);
-    border: 1.5px solid rgba(0, 229, 255, 0.72);
-    border-radius: 16px;
+    background-color: rgba(4, 10, 19, 206);
+    border: 1.5px solid rgba(72, 168, 232, 0.72);
+    border-radius: 6px;
 }
-QWidget#titleBar {
-    background-color: rgba(8, 22, 36, 238);
-    border-top-left-radius: 15px;
-    border-top-right-radius: 15px;
-    border-bottom: 1px solid rgba(0, 229, 255, 0.24);
+QWidget#topBezel {
+    background-color: rgba(6, 15, 28, 212);
+    border-bottom: 1px solid rgba(72, 168, 232, 0.35);
 }
-QFrame#sidePanel {
-    background-color: rgba(7, 18, 30, 228);
-    border: 1px solid rgba(0, 212, 240, 0.26);
-    border-radius: 12px;
+QFrame#clockCard {
+    background-color: rgba(6, 18, 34, 224);
+    border: 1.5px solid rgba(88, 192, 248, 0.78);
+    border-top: none;
+    border-bottom-left-radius: 14px;
+    border-bottom-right-radius: 14px;
 }
-QFrame#card {
-    background-color: rgba(11, 27, 43, 198);
-    border: 1px solid rgba(0, 200, 230, 0.22);
+QFrame#statusPill {
+    background-color: rgba(6, 17, 30, 214);
+    border: 1px solid rgba(72, 168, 232, 0.62);
+    border-radius: 5px;
+}
+QFrame#dockBar {
+    background-color: rgba(6, 16, 28, 226);
+    border: 1.5px solid rgba(82, 182, 242, 0.74);
     border-radius: 10px;
 }
+QFrame#promptBar {
+    background-color: rgba(6, 16, 30, 232);
+    border: 1.5px solid rgba(86, 196, 250, 0.78);
+    border-radius: 10px;
+}
+QFrame#chatOverlay {
+    background-color: rgba(5, 13, 24, 224);
+    border: 1.2px solid rgba(76, 176, 238, 0.72);
+    border-radius: 10px;
+}
+QFrame#card {
+    background-color: rgba(8, 20, 36, 180);
+    border: 1px solid rgba(64, 156, 220, 0.36);
+    border-radius: 7px;
+}
 QLabel {
-    color: #dff7ff;
+    color: #e2f5ff;
     font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 QLabel#titleText {
-    color: #00e5ff;
-    font-size: 15px;
+    color: #d8f2ff;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 3.5px;
 }
+QLabel#clockTime {
+    color: #f2fbff;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+QLabel#clockDate {
+    color: #9ad0ec;
+    font-size: 10px;
+    letter-spacing: 0.6px;
+}
 QLabel#subtle {
-    color: #78bfd1;
-    font-size: 11px;
+    color: #84bddb;
+    font-size: 10px;
 }
 QLabel#sectionTitle {
-    color: #00d8f5;
-    font-size: 10px;
+    color: #7dd3fc;
+    font-size: 9px;
     font-weight: 700;
-    letter-spacing: 1.8px;
+    letter-spacing: 1.4px;
 }
 QPushButton {
-    background-color: rgba(14, 38, 56, 220);
-    color: #c8f5ff;
-    border: 1px solid rgba(0, 200, 230, 0.36);
-    border-radius: 7px;
-    padding: 7px 10px;
-    font-size: 11px;
+    background-color: rgba(11, 28, 48, 214);
+    color: #cceeff;
+    border: 1px solid rgba(64, 158, 222, 0.48);
+    border-radius: 5px;
+    padding: 5px 8px;
+    font-size: 10px;
     font-weight: 600;
 }
 QPushButton:hover {
-    background-color: rgba(20, 64, 92, 240);
-    border-color: #00e5ff;
+    background-color: rgba(18, 52, 84, 238);
+    border-color: #7ae2ff;
     color: #ffffff;
 }
 QPushButton:disabled {
-    color: #4f7887;
-    border-color: rgba(40, 82, 98, 0.45);
-    background-color: rgba(8, 22, 32, 160);
+    color: #4f7285;
+    border-color: rgba(40, 72, 96, 0.45);
+    background-color: rgba(7, 17, 28, 150);
+}
+QPushButton#pillBtn {
+    background-color: rgba(7, 19, 34, 218);
+    color: #cdeeff;
+    border: 1px solid rgba(72, 168, 232, 0.58);
+    border-radius: 5px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton#pillBtn:hover {
+    background-color: rgba(16, 48, 78, 240);
+    border-color: #7ae2ff;
+}
+QPushButton#dockBtn {
+    background-color: rgba(10, 26, 44, 225);
+    color: #d6f1ff;
+    border: 1.2px solid rgba(82, 182, 242, 0.62);
+    border-radius: 17px;
+    min-width: 34px;
+    min-height: 34px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 0px;
+}
+QPushButton#dockBtn:hover {
+    background-color: rgba(24, 72, 118, 245);
+    border-color: #8ee8ff;
+    color: #ffffff;
 }
 QPushButton#winBtn {
     background-color: transparent;
     border: none;
-    color: #96e3f5;
-    font-size: 13px;
-    padding: 5px 10px;
-    border-radius: 6px;
+    color: #a4d9f5;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 4px;
 }
 QPushButton#winBtn:hover {
-    background-color: rgba(0, 229, 255, 40);
+    background-color: rgba(72, 168, 232, 55);
     color: #ffffff;
 }
 QPushButton#closeBtn {
     background-color: transparent;
     border: none;
-    color: #96e3f5;
-    font-size: 13px;
-    padding: 5px 11px;
-    border-radius: 6px;
+    color: #a4d9f5;
+    font-size: 12px;
+    padding: 4px 9px;
+    border-radius: 4px;
 }
 QPushButton#closeBtn:hover {
     background-color: #d62839;
     color: #ffffff;
 }
 QPushButton#sendBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #00d4f5, stop:1 #00a9d6);
-    color: #04111b;
-    border: none;
-    border-radius: 9px;
-    padding: 10px 18px;
-    font-size: 12px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1474c4);
+    color: #ffffff;
+    border: 1px solid #7fe0ff;
+    border-radius: 7px;
+    padding: 7px 16px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 1.2px;
 }
 QPushButton#sendBtn:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #55f0ff, stop:1 #00d4f5);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #54c8ff, stop:1 #228be0);
 }
 QPushButton#sendBtn:disabled {
-    background-color: #163d4d;
-    color: #5b8796;
+    background-color: #13324a;
+    color: #567d96;
+    border-color: #244a66;
 }
 QTextBrowser#chatView {
-    background-color: rgba(4, 11, 19, 220);
-    border: 1px solid rgba(0, 212, 240, 0.24);
-    border-radius: 12px;
-    padding: 12px;
-    color: #eafbff;
+    background-color: rgba(3, 9, 17, 175);
+    border: 1px solid rgba(64, 156, 220, 0.25);
+    border-radius: 8px;
+    padding: 10px;
+    color: #eaf7ff;
     font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
     font-size: 13px;
 }
 QTextBrowser#toolLog {
-    background-color: rgba(3, 10, 17, 210);
-    border: 1px solid rgba(0, 180, 210, 0.2);
-    border-radius: 8px;
-    color: #82e3f5;
+    background-color: rgba(3, 9, 17, 165);
+    border: 1px solid rgba(64, 156, 220, 0.2);
+    border-radius: 6px;
+    color: #96d8f5;
     font-family: "Consolas", "Courier New", monospace;
     font-size: 10px;
-    padding: 6px;
+    padding: 4px;
 }
 QPlainTextEdit#inputBox {
-    background-color: rgba(9, 24, 38, 235);
-    color: #f0fdff;
-    border: 1.5px solid rgba(0, 200, 230, 0.42);
-    border-radius: 10px;
-    padding: 9px 11px;
+    background-color: rgba(7, 19, 34, 225);
+    color: #f4fcff;
+    border: 1px solid rgba(72, 168, 232, 0.45);
+    border-radius: 7px;
+    padding: 7px 10px;
     font-size: 13px;
     font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 QPlainTextEdit#inputBox:focus {
-    border-color: #00e5ff;
-    background-color: rgba(11, 30, 46, 245);
+    border-color: #7ae2ff;
+    background-color: rgba(10, 26, 46, 240);
 }
 QScrollBar:vertical {
     background: transparent;
-    width: 7px;
+    width: 6px;
     margin: 2px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(0, 212, 240, 0.35);
+    background: rgba(72, 168, 232, 0.4);
     border-radius: 3px;
-    min-height: 24px;
+    min-height: 22px;
 }
 QScrollBar::handle:vertical:hover {
-    background: rgba(0, 229, 255, 0.72);
+    background: rgba(122, 226, 255, 0.8);
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
@@ -384,155 +455,178 @@ class JarvisMainWindow(QMainWindow):
     # UI Layout
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
+        self._is_fullscreen = True
+        self._telemetry_sampler = SystemTelemetrySampler()
+
         outer = QWidget()
         outer.setObjectName("rootFrame")
         outer.setStyleSheet(MAIN_QSS)
         self.setCentralWidget(outer)
 
         root_layout = QVBoxLayout(outer)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
+        root_layout.setContentsMargins(10, 0, 10, 8)
+        root_layout.setSpacing(8)
 
-        # --- Title bar ---
-        title_bar = QWidget()
-        title_bar.setObjectName("titleBar")
-        title_bar.setFixedHeight(44)
-        title_bar.installEventFilter(self)
-        tb = QHBoxLayout(title_bar)
-        tb.setContentsMargins(16, 0, 10, 0)
+        # --- Top Bezel Header (Mic pill | J.A.R.V.I.S. Clock | Core connected pill) ---
+        top_bezel = QWidget()
+        top_bezel.setObjectName("topBezel")
+        top_bezel.installEventFilter(self)
+        top_bezel.setFixedHeight(74)
+        tb = QHBoxLayout(top_bezel)
+        tb.setContentsMargins(12, 6, 12, 0)
+        tb.setSpacing(10)
 
-        dot = QLabel("●")
-        dot.setStyleSheet("color: #00e5ff; font-size: 12px;")
-        tb.addWidget(dot)
-
-        title = QLabel("J.A.R.V.I.S.")
-        title.setObjectName("titleText")
-        tb.addWidget(title)
-
-        sub = QLabel(f"STARK HUD // v{__version__}")
-        sub.setObjectName("subtle")
-        sub.setStyleSheet("color: #4db8cc; font-size: 10px; letter-spacing: 1px; margin-left: 8px;")
-        tb.addWidget(sub)
+        # Left status pill (clickable Mic Listen toggle)
+        self._top_mic_pill = QPushButton("🎤 Microphone open")
+        self._top_mic_pill.setObjectName("pillBtn")
+        self._top_mic_pill.setToolTip("Click to enable / disable JARVIS listening to your microphone")
+        self._top_mic_pill.clicked.connect(self._toggle_listen)
+        tb.addWidget(self._top_mic_pill, alignment=Qt.AlignmentFlag.AlignTop)
 
         tb.addStretch()
 
-        self.model_badge = QLabel("")
-        self.model_badge.setStyleSheet(
-            "background-color: #0c2638; color: #5ce1ff; border: 1px solid #165e75; "
-            "border-radius: 10px; padding: 3px 10px; font-size: 10px; font-weight: bold;"
-        )
-        tb.addWidget(self.model_badge)
+        # Center chamfered clock card
+        clock_card = QFrame()
+        clock_card.setObjectName("clockCard")
+        clock_card.setMinimumWidth(250)
+        cl = QVBoxLayout(clock_card)
+        cl.setContentsMargins(20, 2, 20, 6)
+        cl.setSpacing(0)
+        brand_lbl = QLabel("J.A.R.V.I.S.")
+        brand_lbl.setObjectName("titleText")
+        brand_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cl.addWidget(brand_lbl)
+        self.clock_time_label = QLabel(datetime.now().strftime("%I:%M %p").lstrip("0"))
+        self.clock_time_label.setObjectName("clockTime")
+        self.clock_time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cl.addWidget(self.clock_time_label)
+        self.clock_date_label = QLabel(datetime.now().strftime("%A, %d %B"))
+        self.clock_date_label.setObjectName("clockDate")
+        self.clock_date_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cl.addWidget(self.clock_date_label)
+        tb.addWidget(clock_card, alignment=Qt.AlignmentFlag.AlignTop)
 
-        settings_btn = QPushButton("⚙ SETTINGS")
+        tb.addStretch()
+
+        # Right status pill (Core connected / model badge) + window controls
+        right_top = QHBoxLayout()
+        right_top.setSpacing(4)
+        self.model_badge = QLabel("● Core connected")
+        self.model_badge.setStyleSheet(
+            "background-color: rgba(7, 19, 34, 220); color: #cdeeff; "
+            "border: 1px solid rgba(72, 168, 232, 0.58); border-radius: 5px; "
+            "padding: 5px 12px; font-size: 10px; font-weight: bold;"
+        )
+        right_top.addWidget(self.model_badge)
+
+        full_btn = QPushButton("⛶")
+        full_btn.setObjectName("winBtn")
+        full_btn.setToolTip("Toggle Fullscreen / Windowed (F11)")
+        full_btn.clicked.connect(self._toggle_fullscreen)
+        right_top.addWidget(full_btn)
+
+        settings_btn = QPushButton("⚙")
         settings_btn.setObjectName("winBtn")
+        settings_btn.setToolTip("Open Settings")
         settings_btn.clicked.connect(self._open_settings)
-        tb.addWidget(settings_btn)
+        right_top.addWidget(settings_btn)
 
         orb_btn = QPushButton("◉")
         orb_btn.setObjectName("winBtn")
         orb_btn.setToolTip("Collapse to floating Arc Reactor Orb")
         orb_btn.clicked.connect(self._collapse_to_orb)
-        tb.addWidget(orb_btn)
+        right_top.addWidget(orb_btn)
 
         min_btn = QPushButton("─")
         min_btn.setObjectName("winBtn")
+        min_btn.setToolTip("Minimize")
         min_btn.clicked.connect(self.showMinimized)
-        tb.addWidget(min_btn)
+        right_top.addWidget(min_btn)
 
         close_btn = QPushButton("✕")
         close_btn.setObjectName("closeBtn")
+        close_btn.setToolTip("Collapse to Orb / Close")
         close_btn.clicked.connect(self.close)
-        tb.addWidget(close_btn)
+        right_top.addWidget(close_btn)
 
-        root_layout.addWidget(title_bar)
+        tb.addLayout(right_top)
+        tb.setAlignment(right_top, Qt.AlignmentFlag.AlignTop)
+        root_layout.addWidget(top_bezel)
 
-        # --- Main Body ---
+        # --- Main 3-Column Holographic Body ---
         body = QHBoxLayout()
-        body.setContentsMargins(14, 14, 14, 10)
+        body.setContentsMargins(6, 2, 6, 2)
         body.setSpacing(14)
 
-        # Left HUD Sidebar
-        side = QFrame()
-        side.setObjectName("sidePanel")
-        side.setFixedWidth(268)
-        sl = QVBoxLayout(side)
-        sl.setContentsMargins(12, 12, 12, 12)
-        sl.setSpacing(10)
+        # ==================== LEFT COLUMN ====================
+        left_col = QVBoxLayout()
+        left_col.setSpacing(12)
 
-        self.reactor = ArcReactorWidget(size=185, show_label=True)
-        sl.addWidget(self.reactor, alignment=Qt.AlignmentFlag.AlignCenter)
+        # 1) SYSTEM STATUS
+        sys_panel = ChamferPanel("SYSTEM STATUS", "LIVE")
+        sys_panel.setFixedWidth(292)
+        self.cpu_bar = SegmentedBarWidget("Processor", "0%", segments=26)
+        self.mem_bar = SegmentedBarWidget("Memory", "0%", segments=26)
+        self.gpu_bar = SegmentedBarWidget("Core Load", "NOMINAL", segments=26)
+        self.drive_bar = SegmentedBarWidget("Drive C", "-- GB free", segments=26, warn_amber=True)
+        for bar in (self.cpu_bar, self.mem_bar, self.gpu_bar, self.drive_bar):
+            sys_panel.body_layout.addWidget(bar)
+        self.telemetry_label = QLabel("Down 0 KB/s   |   Up 0 KB/s")
+        self.telemetry_label.setStyleSheet("color: #9ad0ec; font-family: Consolas; font-size: 10px; margin-top: 2px;")
+        sys_panel.body_layout.addWidget(self.telemetry_label)
+        left_col.addWidget(sys_panel)
 
-        self.telemetry_label = QLabel("TIME --:--:--  |  UP 00:00")
-        self.telemetry_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.telemetry_label.setStyleSheet("color: #6bc8db; font-family: Consolas; font-size: 10px;")
-        sl.addWidget(self.telemetry_label)
+        # 2) PROCESSOR CORES (3D perspective graph)
+        cores_panel = ChamferPanel("PROCESSOR CORES", f"{os.cpu_count() or 8} threads")
+        cores_panel.setFixedWidth(292)
+        self.cores_3d = CpuCores3DWidget(num_cores=min(8, max(4, os.cpu_count() or 8)))
+        cores_panel.body_layout.addWidget(self.cores_3d)
+        cores_hint = QLabel("Live core load across threads")
+        cores_hint.setStyleSheet("color: #7eb8d6; font-size: 9px;")
+        cores_panel.body_layout.addWidget(cores_hint)
+        left_col.addWidget(cores_panel)
 
-        # Workspace folder card
-        ws_card = QFrame()
-        ws_card.setObjectName("card")
-        wl = QVBoxLayout(ws_card)
-        wl.setContentsMargins(10, 8, 10, 8)
-        wl.setSpacing(5)
-        ws_hdr = QLabel("MOUNTED WORKSPACE")
-        ws_hdr.setObjectName("sectionTitle")
-        wl.addWidget(ws_hdr)
-        self.workspace_label = QLabel("No folder selected")
-        self.workspace_label.setWordWrap(True)
-        self.workspace_label.setStyleSheet("color: #d9f7ff; font-size: 11px;")
-        wl.addWidget(self.workspace_label)
-        ws_btn_row = QHBoxLayout()
-        mount_btn = QPushButton("MOUNT FOLDER")
-        mount_btn.clicked.connect(self._choose_workspace)
-        open_ws_btn = QPushButton("OPEN")
-        open_ws_btn.setFixedWidth(56)
-        open_ws_btn.clicked.connect(self._open_workspace_folder)
-        ws_btn_row.addWidget(mount_btn)
-        ws_btn_row.addWidget(open_ws_btn)
-        wl.addLayout(ws_btn_row)
-        sl.addWidget(ws_card)
-
-        # Voice Chat (ANY AI — no Gemini Live needed) & optional Gemini Live card
-        live_card = QFrame()
-        live_card.setObjectName("card")
-        ll = QVBoxLayout(live_card)
-        ll.setContentsMargins(10, 8, 10, 8)
-        ll.setSpacing(6)
-        live_hdr = QLabel("VOICE & LIVE CHAT")
-        live_hdr.setObjectName("sectionTitle")
-        ll.addWidget(live_hdr)
+        # 3) VOICE ASSISTANT (trilingual non-Gemini Voice Chat + optional Gemini Live)
+        voice_panel = ChamferPanel("VOICE ASSISTANT", "EN • 廣東話 • 普通話")
+        voice_panel.setFixedWidth(292)
+        self.voice_wave = VoiceWaveWidget()
+        voice_panel.body_layout.addWidget(self.voice_wave)
+        self.voice_state_label = QLabel("Ready — Ctrl+Shift+J from any app")
+        self.voice_state_label.setStyleSheet("color: #cceeff; font-size: 10px;")
+        voice_panel.body_layout.addWidget(self.voice_state_label)
 
         voice_row = QHBoxLayout()
+        voice_row.setSpacing(5)
         self.voice_chat_btn = QPushButton("VOICE CHAT: OFF")
         self.voice_chat_btn.setToolTip(
             "Hands-free talk with ANY AI (Ollama, DeepSeek, LM Studio, OpenAI, Claude) using JARVIS voice — no Gemini Live needed!"
         )
         self.voice_chat_btn.clicked.connect(self._toggle_voice_chat)
         self.interrupt_btn = QPushButton("STOP TALK")
-        self.interrupt_btn.setToolTip("Interrupt JARVIS mid-sentence (works for Neural Voice & Gemini Live)")
+        self.interrupt_btn.setToolTip("Interrupt JARVIS mid-sentence")
         self.interrupt_btn.setEnabled(False)
         self.interrupt_btn.setFixedWidth(82)
         self.interrupt_btn.clicked.connect(self._interrupt_live)
         voice_row.addWidget(self.voice_chat_btn)
         voice_row.addWidget(self.interrupt_btn)
-        ll.addLayout(voice_row)
+        voice_panel.body_layout.addLayout(voice_row)
 
         audio_row = QHBoxLayout()
+        audio_row.setSpacing(5)
         self.listen_btn = QPushButton("MIC LISTEN: ON")
         self.listen_btn.setToolTip("Enable / disable JARVIS listening to your microphone")
         self.listen_btn.clicked.connect(self._toggle_listen)
         self.sound_btn = QPushButton("SOUND: OFF")
-        self.sound_btn.setToolTip("Speak every reply JARVIS sends out loud (JARVIS neural voice)")
+        self.sound_btn.setToolTip("Speak every reply JARVIS sends out loud (EN/廣東話/普通話)")
         self.sound_btn.clicked.connect(self._toggle_sound)
         audio_row.addWidget(self.listen_btn)
         audio_row.addWidget(self.sound_btn)
-        ll.addLayout(audio_row)
+        voice_panel.body_layout.addLayout(audio_row)
 
         live_row1 = QHBoxLayout()
+        live_row1.setSpacing(5)
         self.live_toggle_btn = QPushButton("GEMINI LIVE")
         self.live_toggle_btn.setToolTip("Optional real-time Gemini Live WebSocket voice session")
-        self.live_toggle_btn.setStyleSheet(
-            "background-color: #0e3346; color: #00f5a0; border: 1px solid #00c896;"
-        )
         self.live_toggle_btn.clicked.connect(self._toggle_live_session)
         self.live_screen_btn = QPushButton("LIVE SCR: OFF")
         self.live_screen_btn.setCheckable(True)
@@ -540,147 +634,256 @@ class JarvisMainWindow(QMainWindow):
         self.live_screen_btn.clicked.connect(self._toggle_live_screen)
         live_row1.addWidget(self.live_toggle_btn)
         live_row1.addWidget(self.live_screen_btn)
-        ll.addLayout(live_row1)
-        sl.addWidget(live_card)
+        voice_panel.body_layout.addLayout(live_row1)
 
-        # Quick actions card
-        qa_card = QFrame()
-        qa_card.setObjectName("card")
-        ql = QVBoxLayout(qa_card)
-        ql.setContentsMargins(10, 8, 10, 8)
-        ql.setSpacing(6)
-        qa_hdr = QLabel("QUICK SYSTEMS")
-        qa_hdr.setObjectName("sectionTitle")
-        ql.addWidget(qa_hdr)
+        left_col.addWidget(voice_panel)
+        left_col.addStretch()
+        body.addLayout(left_col)
 
-        row_agent = QHBoxLayout()
-        self.agent_mode_btn = QPushButton("AGENT: OFF")
-        self.agent_mode_btn.setToolTip("Autonomous Agent Mode: observes screen, plans steps, and operates PC like a human")
-        self.agent_mode_btn.clicked.connect(self._toggle_agent_mode)
-        self.scope_btn = QPushButton("SCOPE: FOLDER")
-        self.scope_btn.setToolTip("Toggle between Mounted Folder only vs FULL PC Access (Delete always asks!)")
-        self.scope_btn.clicked.connect(self._toggle_full_pc_scope)
-        row_agent.addWidget(self.agent_mode_btn)
-        row_agent.addWidget(self.scope_btn)
-        ql.addLayout(row_agent)
+        # ==================== CENTER CORE + TRANSLUCENT CHAT OVERLAY ====================
+        center_col = QVBoxLayout()
+        center_col.setSpacing(8)
 
-        self.watch_btn = QPushButton("SMART WATCH: ON")
-        self.watch_btn.setToolTip("Low-CPU Smart Watch tracks active window and captures on demand when you ask")
-        self.watch_btn.clicked.connect(self._toggle_screen_watch)
-        ql.addWidget(self.watch_btn)
+        # Massive Blue Iris / Stark Holographic Core
+        self.holo_core = HolographicCoreWidget()
+        self.reactor = self.holo_core  # Preserve compatibility with existing state sync calls
+        center_col.addWidget(self.holo_core, stretch=3)
 
-        row_pc = QHBoxLayout()
-        self.pc_control_btn = QPushButton("PC CURSOR: OFF")
-        self.pc_control_btn.setToolTip("Allow J.A.R.V.I.S. to move cursor, click, type, and use hotkeys")
-        self.pc_control_btn.clicked.connect(self._toggle_pc_control)
-        test_cur_btn = QPushButton("TEST FX")
-        test_cur_btn.setFixedWidth(68)
-        test_cur_btn.setToolTip("Preview the blue AI cursor glide, click ripple, and live typing animation")
-        test_cur_btn.clicked.connect(self._demo_blue_cursor)
-        row_pc.addWidget(self.pc_control_btn)
-        row_pc.addWidget(test_cur_btn)
-        ql.addLayout(row_pc)
+        # Translucent Chat Transcript Panel (toggleable so you can admire pure Core anytime)
+        self.chat_overlay = QFrame()
+        self.chat_overlay.setObjectName("chatOverlay")
+        co_layout = QVBoxLayout(self.chat_overlay)
+        co_layout.setContentsMargins(10, 6, 10, 8)
+        co_layout.setSpacing(4)
 
-        row1 = QHBoxLayout()
-        self.scan_btn = QPushButton("SCAN SCREEN")
-        self.scan_btn.clicked.connect(self._scan_screen_now)
-        attach_btn = QPushButton("IMAGE")
-        attach_btn.setFixedWidth(68)
-        attach_btn.clicked.connect(self._attach_image_file)
-        row1.addWidget(self.scan_btn)
-        row1.addWidget(attach_btn)
-        ql.addLayout(row1)
-
-        row2 = QHBoxLayout()
-        web_btn = QPushButton("OPEN WEB")
-        web_btn.clicked.connect(self._quick_open_web)
-        clear_btn = QPushButton("CLEAR")
-        clear_btn.setFixedWidth(68)
-        clear_btn.clicked.connect(self._clear_chat)
-        row2.addWidget(web_btn)
-        row2.addWidget(clear_btn)
-        ql.addLayout(row2)
-
-        sl.addWidget(qa_card)
-
-        # Tool log
-        log_hdr = QLabel("ACTIVITY LOG")
-        log_hdr.setObjectName("sectionTitle")
-        sl.addWidget(log_hdr)
-        self.tool_log = QTextBrowser()
-        self.tool_log.setObjectName("toolLog")
-        self.tool_log.setMinimumHeight(110)
-        sl.addWidget(self.tool_log, stretch=1)
-
-        body.addWidget(side)
-
-        # Right Chat Panel
-        right = QVBoxLayout()
-        right.setSpacing(8)
+        co_hdr = QHBoxLayout()
+        co_title = QLabel("NEURAL COMMS // TRANSCRIPT")
+        co_title.setObjectName("sectionTitle")
+        co_hdr.addWidget(co_title)
+        co_hdr.addStretch()
+        self.chat_toggle_btn = QPushButton("HIDE")
+        self.chat_toggle_btn.setFixedHeight(22)
+        self.chat_toggle_btn.setFixedWidth(56)
+        self.chat_toggle_btn.clicked.connect(self._toggle_chat_overlay)
+        co_hdr.addWidget(self.chat_toggle_btn)
+        co_layout.addLayout(co_hdr)
 
         self.chat_view = QTextBrowser()
         self.chat_view.setObjectName("chatView")
         self.chat_view.setOpenExternalLinks(True)
-        right.addWidget(self.chat_view, stretch=1)
+        self.chat_view.setMinimumHeight(140)
+        co_layout.addWidget(self.chat_view, stretch=1)
 
         # Attachment preview bar (hidden when no image attached)
         self.attach_bar = QFrame()
         self.attach_bar.setObjectName("card")
         self.attach_bar.setVisible(False)
         al = QHBoxLayout(self.attach_bar)
-        al.setContentsMargins(8, 6, 8, 6)
+        al.setContentsMargins(8, 5, 8, 5)
         self.attach_thumb = QLabel()
-        self.attach_thumb.setFixedSize(96, 54)
-        self.attach_thumb.setStyleSheet("border: 1px solid #00c8e6; border-radius: 4px;")
+        self.attach_thumb.setFixedSize(80, 46)
+        self.attach_thumb.setStyleSheet("border: 1px solid #48a8e8; border-radius: 4px;")
         al.addWidget(self.attach_thumb)
         self.attach_info = QLabel("Screen capture attached")
-        self.attach_info.setStyleSheet("color: #ffb800; font-size: 11px;")
+        self.attach_info.setStyleSheet("color: #f6c85f; font-size: 11px;")
         al.addWidget(self.attach_info, stretch=1)
         rm_btn = QPushButton("REMOVE")
         rm_btn.clicked.connect(self._clear_attachment)
         al.addWidget(rm_btn)
-        right.addWidget(self.attach_bar)
+        co_layout.addWidget(self.attach_bar)
 
-        # Input row
-        input_row = QHBoxLayout()
-        input_row.setSpacing(8)
+        center_col.addWidget(self.chat_overlay, stretch=2)
+        body.addLayout(center_col, stretch=1)
+
+        # ==================== RIGHT COLUMN ====================
+        right_col = QVBoxLayout()
+        right_col.setSpacing(12)
+
+        # 1) TODAY & LIVE ACTIVITY LOG
+        today_panel = ChamferPanel("TODAY", datetime.now().strftime("%a %d %b"))
+        today_panel.setFixedWidth(292)
+        self.workspace_label = QLabel("No folder selected")
+        self.workspace_label.setWordWrap(True)
+        self.workspace_label.setStyleSheet("color: #e4f6ff; font-size: 10px;")
+        today_panel.body_layout.addWidget(self.workspace_label)
+        self.tool_log = QTextBrowser()
+        self.tool_log.setObjectName("toolLog")
+        self.tool_log.setMinimumHeight(92)
+        today_panel.body_layout.addWidget(self.tool_log, stretch=1)
+        right_col.addWidget(today_panel)
+
+        # 2) STORAGE (3D glowing vertical pillars)
+        storage_panel = ChamferPanel("STORAGE", "DRIVES")
+        storage_panel.setFixedWidth(292)
+        self.storage_3d = Storage3DBarsWidget()
+        self._storage_panel = storage_panel
+        storage_panel.body_layout.addWidget(self.storage_3d)
+        right_col.addWidget(storage_panel)
+
+        # 3) SYSTEMS & CONTROLS (ALL original functions kept one click away!)
+        ctrl_panel = ChamferPanel("SYSTEMS & CONTROLS", "ACTIVE")
+        ctrl_panel.setFixedWidth(292)
+        grid = QGridLayout()
+        grid.setSpacing(5)
+
+        self.agent_mode_btn = QPushButton("AGENT: OFF")
+        self.agent_mode_btn.setToolTip("Autonomous Agent Mode: observes screen, plans steps, and operates PC like a human")
+        self.agent_mode_btn.clicked.connect(self._toggle_agent_mode)
+        self.scope_btn = QPushButton("SCOPE: FOLDER")
+        self.scope_btn.setToolTip("Toggle between Mounted Folder only vs FULL PC Access (Delete always asks!)")
+        self.scope_btn.clicked.connect(self._toggle_full_pc_scope)
+        grid.addWidget(self.agent_mode_btn, 0, 0)
+        grid.addWidget(self.scope_btn, 0, 1)
+
+        self.watch_btn = QPushButton("SMART WATCH: ON")
+        self.watch_btn.setToolTip("Low-CPU Smart Watch tracks active window and captures on demand when you ask")
+        self.watch_btn.clicked.connect(self._toggle_screen_watch)
+        grid.addWidget(self.watch_btn, 1, 0, 1, 2)
+
+        self.pc_control_btn = QPushButton("PC CURSOR: OFF")
+        self.pc_control_btn.setToolTip("Allow J.A.R.V.I.S. to move cursor, click, type, and use hotkeys")
+        self.pc_control_btn.clicked.connect(self._toggle_pc_control)
+        test_cur_btn = QPushButton("TEST FX")
+        test_cur_btn.setToolTip("Preview the blue AI cursor glide, click ripple, and live typing animation")
+        test_cur_btn.clicked.connect(self._demo_blue_cursor)
+        grid.addWidget(self.pc_control_btn, 2, 0)
+        grid.addWidget(test_cur_btn, 2, 1)
+
+        mount_btn = QPushButton("MOUNT FOLDER")
+        mount_btn.clicked.connect(self._choose_workspace)
+        open_ws_btn = QPushButton("OPEN FOLDER")
+        open_ws_btn.clicked.connect(self._open_workspace_folder)
+        grid.addWidget(mount_btn, 3, 0)
+        grid.addWidget(open_ws_btn, 3, 1)
+
+        self.scan_btn = QPushButton("SCAN SCREEN")
+        self.scan_btn.clicked.connect(self._scan_screen_now)
+        attach_btn = QPushButton("IMAGE")
+        attach_btn.clicked.connect(self._attach_image_file)
+        grid.addWidget(self.scan_btn, 4, 0)
+        grid.addWidget(attach_btn, 4, 1)
+
+        web_btn = QPushButton("OPEN WEB")
+        web_btn.clicked.connect(self._quick_open_web)
+        clear_btn = QPushButton("CLEAR CHAT")
+        clear_btn.clicked.connect(self._clear_chat)
+        grid.addWidget(web_btn, 5, 0)
+        grid.addWidget(clear_btn, 5, 1)
+
+        ctrl_panel.body_layout.addLayout(grid)
+        right_col.addWidget(ctrl_panel)
+        right_col.addStretch()
+        body.addLayout(right_col)
+
+        root_layout.addLayout(body, stretch=1)
+
+        # ==================== BOTTOM PROMPT BAR (Type prompt words right here!) ====================
+        prompt_wrap = QHBoxLayout()
+        prompt_wrap.addStretch(1)
+        prompt_bar = QFrame()
+        prompt_bar.setObjectName("promptBar")
+        prompt_bar.setMinimumWidth(680)
+        prompt_bar.setMaximumWidth(980)
+        pl = QHBoxLayout(prompt_bar)
+        pl.setContentsMargins(10, 6, 10, 6)
+        pl.setSpacing(8)
 
         self.input_box = ChatInputEdit()
         self.input_box.setObjectName("inputBox")
-        self.input_box.setFixedHeight(68)
+        self.input_box.setFixedHeight(42)
         self.input_box.setPlaceholderText(
             "Ask J.A.R.V.I.S. anything... (Enter to send, Shift+Enter for new line)"
         )
         self.input_box.submit_requested.connect(self._send_message)
-        input_row.addWidget(self.input_box, stretch=1)
+        pl.addWidget(self.input_box, stretch=1)
 
-        btn_col = QVBoxLayout()
-        btn_col.setSpacing(6)
         self.mic_btn = QPushButton("MIC")
-        self.mic_btn.setToolTip("Speak a command (requires SpeechRecognition + PyAudio)")
-        self.mic_btn.setFixedWidth(88)
+        self.mic_btn.setToolTip("Speak a single command")
+        self.mic_btn.setFixedSize(62, 38)
         self.mic_btn.clicked.connect(self._voice_listen)
+        pl.addWidget(self.mic_btn)
+
         self.send_btn = QPushButton("SEND")
         self.send_btn.setObjectName("sendBtn")
-        self.send_btn.setFixedWidth(88)
+        self.send_btn.setFixedSize(78, 38)
         self.send_btn.clicked.connect(self._send_message)
-        btn_col.addWidget(self.mic_btn)
-        btn_col.addWidget(self.send_btn)
-        input_row.addLayout(btn_col)
+        pl.addWidget(self.send_btn)
 
-        right.addLayout(input_row)
-        body.addLayout(right, stretch=1)
-        root_layout.addLayout(body, stretch=1)
+        prompt_wrap.addWidget(prompt_bar, stretch=4)
+        prompt_wrap.addStretch(1)
+        root_layout.addLayout(prompt_wrap)
 
-        # Subtle bottom resize grip
+        # ==================== BOTTOM CIRCULAR ICON DOCK ====================
+        dock_wrap = QHBoxLayout()
+        dock_wrap.addStretch()
+        dock_bar = QFrame()
+        dock_bar.setObjectName("dockBar")
+        dl = QHBoxLayout(dock_bar)
+        dl.setContentsMargins(16, 5, 16, 5)
+        dl.setSpacing(14)
+
+        dock_items = [
+            ("🎤", "Talk", "Toggle hands-free Voice Chat", self._toggle_voice_chat),
+            ("⌨", "Type", "Focus prompt box & toggle chat overlay", self._focus_prompt_and_chat),
+            ("🔇", "Listen", "Enable / mute mic listening", self._toggle_listen),
+            ("🔊", "Sound", "Enable / disable speak every reply", self._toggle_sound),
+            ("👁", "Scan", "Scan screen now", self._scan_screen_now),
+            ("🤖", "Agent", "Toggle Autonomous Agent Mode", self._toggle_agent_mode),
+            ("◉", "Orb", "Collapse to floating Orb", self._collapse_to_orb),
+            ("⛶", "Full", "Toggle Fullscreen (F11)", self._toggle_fullscreen),
+            ("⚙", "Controls", "Open Settings", self._open_settings),
+            ("✕", "Close", "Collapse to Orb / Close", self.close),
+        ]
+        for icon_txt, label_txt, tip, cb in dock_items:
+            item_col = QVBoxLayout()
+            item_col.setSpacing(1)
+            b = QPushButton(icon_txt)
+            b.setObjectName("dockBtn")
+            b.setToolTip(tip)
+            b.clicked.connect(cb)
+            lbl = QLabel(label_txt)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl.setStyleSheet("color: #96cce8; font-size: 9px;")
+            item_col.addWidget(b, alignment=Qt.AlignmentFlag.AlignCenter)
+            item_col.addWidget(lbl)
+            dl.addLayout(item_col)
+
+        dock_wrap.addWidget(dock_bar)
+        dock_wrap.addStretch()
+        root_layout.addLayout(dock_wrap)
+
+        # Tiny status footer
         grip_row = QHBoxLayout()
-        grip_row.setContentsMargins(14, 0, 6, 4)
-        self.status_footer = QLabel("READY // Enter a command or click SCAN SCREEN")
-        self.status_footer.setStyleSheet("color: #4f9cb0; font-size: 10px; font-family: Consolas;")
+        grip_row.setContentsMargins(6, 0, 2, 0)
+        self.status_footer = QLabel("SYSTEM STATE // NOMINAL  •  F11 Fullscreen  •  Ctrl+Shift+J Quick Ask")
+        self.status_footer.setStyleSheet("color: #6ca6c4; font-size: 9px; font-family: Consolas;")
         grip_row.addWidget(self.status_footer)
         grip_row.addStretch()
         grip_row.addWidget(QSizeGrip(self))
         root_layout.addLayout(grip_row)
+
+        # Keyboard shortcut F11 for toggling Fullscreen <-> Windowed
+        self._fs_shortcut = QShortcut(QKeySequence("F11"), self)
+        self._fs_shortcut.activated.connect(self._toggle_fullscreen)
+
+    def _toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self._is_fullscreen = False
+            self.showNormal()
+        else:
+            self._is_fullscreen = True
+            self.showFullScreen()
+
+    def _toggle_chat_overlay(self) -> None:
+        vis = not self.chat_overlay.isVisible()
+        self.chat_overlay.setVisible(vis)
+        self.chat_toggle_btn.setText("HIDE" if vis else "SHOW")
+
+    def _focus_prompt_and_chat(self) -> None:
+        if not self.chat_overlay.isVisible():
+            self.chat_overlay.setVisible(True)
+            self.chat_toggle_btn.setText("HIDE")
+        self.input_box.setFocus()
 
     def _connect_signals(self) -> None:
         self.status_changed.connect(self._set_status)
@@ -877,6 +1080,13 @@ class JarvisMainWindow(QMainWindow):
                 if listen_on
                 else "background-color: rgba(48, 16, 24, 225); color: #ff8599; border: 1px solid rgba(255, 77, 109, 0.55);"
             )
+        if getattr(self, "_top_mic_pill", None) is not None:
+            self._top_mic_pill.setText("🎤 Microphone open" if listen_on else "🔇 Microphone closed")
+            self._top_mic_pill.setStyleSheet(
+                "background-color: rgba(7, 22, 38, 220); color: #d8f4ff; border: 1px solid rgba(72, 168, 232, 0.7);"
+                if listen_on
+                else "background-color: rgba(34, 14, 22, 220); color: #ff99a8; border: 1px solid rgba(255, 92, 112, 0.55);"
+            )
         if getattr(self, "sound_btn", None) is not None:
             self.sound_btn.setText("SOUND: ON" if sound_on else "SOUND: OFF")
             self.sound_btn.setStyleSheet(
@@ -949,7 +1159,10 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.hide()
         self.mini_orb.hide()
         self.setWindowOpacity(0.0)
-        self.showNormal()
+        if getattr(self, "_is_fullscreen", True):
+            self.showFullScreen()
+        else:
+            self.showNormal()
         self.raise_()
         self.activateWindow()
         self._fade_anim = QPropertyAnimation(self, b"windowOpacity")
@@ -968,23 +1181,62 @@ class JarvisMainWindow(QMainWindow):
     # Telemetry & Badges
     # ------------------------------------------------------------------
     def _update_telemetry(self) -> None:
-        now = datetime.now().strftime("%H:%M:%S")
-        elapsed = int(time.time() - self._start_time)
-        mins, secs = divmod(elapsed, 60)
-        hrs, mins = divmod(mins, 60)
-        up = f"{hrs:02d}:{mins:02d}:{secs:02d}" if hrs else f"{mins:02d}:{secs:02d}"
-        extra = ""
-        try:
-            import psutil  # type: ignore
+        now_dt = datetime.now()
+        if getattr(self, "clock_time_label", None) is not None:
+            self.clock_time_label.setText(now_dt.strftime("%I:%M %p").lstrip("0"))
+        if getattr(self, "clock_date_label", None) is not None:
+            self.clock_date_label.setText(now_dt.strftime("%A, %d %B"))
 
-            extra = f" | CPU {psutil.cpu_percent(interval=None):.0f}%"
-        except Exception:
-            pass
-        self.telemetry_label.setText(f"{now} | UP {up}{extra}")
+        if not self.isVisible():
+            return  # Keep CPU ~0% when collapsed to Orb!
+
+        sampler = getattr(self, "_telemetry_sampler", None)
+        if sampler is None:
+            return
+        data = sampler.sample()
+        cpu = data["cpu_pct"]
+        mem = data["mem_pct"]
+        drv_pct = data["primary_drive_pct"]
+        drv_free = data["primary_drive_free_gb"]
+        drv_name = data["primary_drive_name"]
+
+        if getattr(self, "cpu_bar", None) is not None:
+            self.cpu_bar.set_value(cpu, f"{cpu:.0f}%", warn_amber=(cpu >= 85.0))
+        if getattr(self, "mem_bar", None) is not None:
+            self.mem_bar.set_value(mem, f"{mem:.0f}%", warn_amber=(mem >= 85.0))
+        if getattr(self, "gpu_bar", None) is not None:
+            state_str = self.reactor.state()
+            core_load = 82.0 if state_str in ("THINKING", "SCANNING", "EXECUTING") else (48.0 if state_str in ("LISTENING", "SPEAKING") else max(12.0, cpu * 0.65))
+            self.gpu_bar.set_value(core_load, state_str, warn_amber=(state_str == "SCANNING"))
+        if getattr(self, "drive_bar", None) is not None:
+            self.drive_bar.set_value(drv_pct, f"{int(drv_free)} GB free", warn_amber=(drv_free < 20.0 or drv_pct >= 85.0))
+        if getattr(self, "cores_3d", None) is not None:
+            self.cores_3d.set_loads(data["cores"])
+        if getattr(self, "storage_3d", None) is not None:
+            self.storage_3d.set_drives(data["drives"])
+        if getattr(self, "_storage_panel", None) is not None:
+            total_free = sum(d[2] for d in data["drives"])
+            self._storage_panel.set_right_text(f"{int(total_free)} GB free")
+        self.telemetry_label.setText(
+            f"Down {data['down_kbs']:.0f} KB/s   |   Up {data['up_kbs']:.0f} KB/s"
+        )
 
     def _set_status(self, state: str) -> None:
         self.reactor.set_state(state)
         self.mini_orb.reactor.set_state(state)
+        if getattr(self, "voice_wave", None) is not None:
+            self.voice_wave.set_state(state)
+        if getattr(self, "voice_state_label", None) is not None:
+            friendly = {
+                "NOMINAL": "Ready — Ctrl+Shift+J from any app",
+                "LISTENING": "Listening to your voice...",
+                "SPEAKING": "Speaking reply...",
+                "THINKING": "Thinking...",
+                "SCANNING": "Scanning screen...",
+                "EXECUTING": "Executing tool action...",
+                "ERROR": "Alert — check transcript",
+            }.get(state.upper(), state)
+            self.voice_state_label.setText(friendly)
         self.quick_bar.set_status(
             state,
             self.screen_watcher.is_watching(),
@@ -993,7 +1245,7 @@ class JarvisMainWindow(QMainWindow):
             listen_on=bool(self.config.listen_enabled),
             sound_on=bool(self.config.voice_enabled),
         )
-        self.status_footer.setText(f"SYSTEM STATE // {state}")
+        self.status_footer.setText(f"SYSTEM STATE // {state}  •  F11 Fullscreen  •  Ctrl+Shift+J Quick Ask")
 
     def _refresh_model_badge(self) -> None:
         if self._live_session and self._live_session.is_running():
@@ -1363,6 +1615,9 @@ class JarvisMainWindow(QMainWindow):
     def _dispatch_user_prompt(self, text: str) -> None:
         if self._busy:
             return
+        if getattr(self, "chat_overlay", None) is not None and not self.chat_overlay.isVisible():
+            self.chat_overlay.setVisible(True)
+            self.chat_toggle_btn.setText("HIDE")
         img_b64 = self._attached_image_b64
         img_desc = self._attached_image_desc
         self._clear_attachment()
