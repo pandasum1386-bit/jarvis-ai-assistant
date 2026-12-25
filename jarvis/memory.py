@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List, Tuple
 
 from .config import APP_DIR, JarvisConfig
 
@@ -32,53 +33,57 @@ def _db_path_for_cfg(cfg: JarvisConfig) -> Path:
     return _base_memory_dir(cfg) / MEMORY_DB_NAME
 
 
-def _connect_db(db_path: Path) -> sqlite3.Connection:
+@contextmanager
+def _connect_db(db_path: Path) -> Iterator[sqlite3.Connection]:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=10.0)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS memories (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            created_at TEXT NOT NULL,
-            category TEXT NOT NULL,
-            note TEXT NOT NULL
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                category TEXT NOT NULL,
+                note TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS task_memory (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            goal TEXT NOT NULL,
-            completed_steps TEXT NOT NULL,
-            next_step TEXT NOT NULL,
-            notes TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS task_memory (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                goal TEXT NOT NULL,
+                completed_steps TEXT NOT NULL,
+                next_step TEXT NOT NULL,
+                notes TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS action_journal (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts TEXT NOT NULL,
-            tool TEXT NOT NULL,
-            summary TEXT NOT NULL
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS action_journal (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                tool TEXT NOT NULL,
+                summary TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS chat_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            role TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
         )
-        """
-    )
-    conn.commit()
-    return conn
+        conn.commit()
+        yield conn
+    finally:
+        conn.close()
 
 
 def _maybe_migrate_legacy_memory(cfg: JarvisConfig, conn: sqlite3.Connection) -> None:
