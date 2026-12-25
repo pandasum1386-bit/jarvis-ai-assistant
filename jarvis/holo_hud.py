@@ -12,7 +12,7 @@ import sys
 from collections import deque
 from typing import Deque, List, Tuple
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -25,6 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -131,10 +132,44 @@ class ChamferPanel(QFrame):
         self.right_label.setText(text)
 
     def set_panel_visible(self, visible: bool) -> None:
-        self.setVisible(bool(visible))
+        target = bool(visible)
+        eff = self.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(self)
+            self.setGraphicsEffect(eff)
+
+        prev_anim = getattr(self, "_panel_anim", None)
+        if prev_anim is not None:
+            try:
+                prev_anim.stop()
+            except Exception:
+                pass
+
+        if target:
+            eff.setOpacity(0.0)
+            self.setVisible(True)
+            anim = QPropertyAnimation(eff, b"opacity", self)
+            anim.setDuration(200)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._panel_anim = anim
+            anim.start()
+        else:
+            if not self.isVisible():
+                return
+            anim = QPropertyAnimation(eff, b"opacity", self)
+            anim.setDuration(160)
+            anim.setStartValue(eff.opacity())
+            anim.setEndValue(0.0)
+            anim.setEasingCurve(QEasingCurve.Type.InCubic)
+            anim.finished.connect(lambda: self.setVisible(False))
+            self._panel_anim = anim
+            anim.start()
+
         if callable(self.on_visibility_changed):
             try:
-                self.on_visibility_changed(bool(visible))
+                self.on_visibility_changed(target)
             except Exception:
                 pass
 
@@ -949,3 +984,116 @@ class AccountsGridWidget(QWidget):
             f"<span style='color:#d8f2ff; font-size:10px;'>{name}</span> "
             f"<span style='color:{txt_col}; font-size:9px;'>{text}</span>"
         )
+
+
+class ClickRippleOverlay(QWidget):
+    """Transparent click-through overlay rendering holographic click ripples and open/close scan sweeps."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._ripples: List[list] = []  # [x, y, progress 0..1]
+        self._sweeps: List[list] = []   # [opening: bool, progress 0..1]
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)  # 60 FPS while active, 0% CPU when idle
+        self._timer.timeout.connect(self._tick)
+
+    def spawn(self, pos: QPointF | object) -> None:
+        pt = QPointF(pos)
+        self._ripples.append([pt.x(), pt.y(), 0.0])
+        if len(self._ripples) > 12:
+            self._ripples.pop(0)
+        self.raise_()
+        if not self._timer.isActive():
+            self._timer.start()
+        self.update()
+
+    def trigger_sweep(self, opening: bool = True) -> None:
+        self._sweeps.append([bool(opening), 0.0])
+        self.raise_()
+        if not self._timer.isActive():
+            self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        next_ripples: List[list] = []
+        for r in self._ripples:
+            r[2] += 0.055  # ~300 ms
+            if r[2] < 1.0:
+                next_ripples.append(r)
+        self._ripples = next_ripples
+
+        next_sweeps: List[list] = []
+        for s in self._sweeps:
+            s[1] += 0.048  # ~330 ms
+            if s[1] < 1.0:
+                next_sweeps.append(s)
+        self._sweeps = next_sweeps
+
+        if not self._ripples and not self._sweeps:
+            self._timer.stop()
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        if not self._ripples and not self._sweeps:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+
+        # Holographic open/close scan-sweep + expanding center ring
+        for opening, t in self._sweeps:
+            ease = 1.0 - (1.0 - t) ** 3
+            alpha = int((1.0 - t) * 165)
+            y = (h * ease) if opening else (h * (1.0 - ease))
+            grad = QLinearGradient(0, y - 28, 0, y + 28)
+            grad.setColorAt(0.0, QColor(0, 212, 255, 0))
+            grad.setColorAt(0.5, QColor(120, 238, 255, alpha))
+            grad.setColorAt(1.0, QColor(0, 212, 255, 0))
+            p.fillRect(QRectF(0, y - 28, w, 56), grad)
+            p.setPen(QPen(QColor(180, 248, 255, min(255, alpha + 50)), 1.6))
+            p.drawLine(QPointF(0, y), QPointF(w, y))
+
+            # Center iris ring
+            cx, cy = w * 0.5, h * 0.5
+            max_r = min(w, h) * 0.42
+            rad = (max_r * ease) if opening else (max_r * (1.0 - ease))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(72, 198, 255, alpha), 2.0))
+            p.drawEllipse(QPointF(cx, cy), rad, rad)
+
+        # Holographic click ripples
+        for x, y, t in self._ripples:
+            ease = 1.0 - (1.0 - t) ** 3
+            alpha = int((1.0 - t) * 235)
+            r1 = 5.0 + ease * 32.0
+            r2 = 2.0 + ease * 19.0
+
+            # Soft center flash
+            if t < 0.45:
+                f_alpha = int((1.0 - t / 0.45) * 150)
+                glow = QRadialGradient(QPointF(x, y), 18.0)
+                glow.setColorAt(0.0, QColor(200, 250, 255, f_alpha))
+                glow.setColorAt(1.0, QColor(0, 212, 255, 0))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(glow)
+                p.drawEllipse(QPointF(x, y), 18.0, 18.0)
+
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(102, 228, 255, alpha), 1.8))
+            p.drawEllipse(QPointF(x, y), r1, r1)
+
+            p.setPen(QPen(QColor(210, 250, 255, int(alpha * 0.85)), 1.1))
+            p.drawEllipse(QPointF(x, y), r2, r2)
+
+            # 4 tiny diagonal targeting ticks
+            p.setPen(QPen(QColor(145, 240, 255, int(alpha * 0.9)), 1.2))
+            for ang_deg in (45, 135, 225, 315):
+                a = math.radians(ang_deg)
+                p.drawLine(
+                    QPointF(x + math.cos(a) * (r1 + 2), y + math.sin(a) * (r1 + 2)),
+                    QPointF(x + math.cos(a) * (r1 + 7), y + math.sin(a) * (r1 + 7)),
+                )

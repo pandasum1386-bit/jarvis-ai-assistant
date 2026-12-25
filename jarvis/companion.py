@@ -7,7 +7,7 @@ import sys
 import threading
 from typing import Callable, Optional
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -65,6 +65,10 @@ QPushButton:hover {
     background-color: rgba(18, 54, 86, 240);
     border-color: #7ae2ff;
     color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: rgba(34, 108, 166, 255);
+    border-color: #bff2ff;
 }
 QPushButton#askBtn {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1676c4);
@@ -174,7 +178,7 @@ class QuickAskBar(QWidget):
 
         hide_btn = QPushButton("✕")
         hide_btn.setFixedSize(26, 24)
-        hide_btn.clicked.connect(self.hide)
+        hide_btn.clicked.connect(self.animate_hide)
         hdr.addWidget(hide_btn)
         fl.addLayout(hdr)
 
@@ -260,10 +264,42 @@ class QuickAskBar(QWidget):
             self.move(x, y)
         elif geo is not None:
             self.move(geo.center().x() - self.width() // 2, geo.top() + 80)
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        self.setWindowOpacity(0.0)
         self.show()
         self.raise_()
         self.activateWindow()
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(180)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim = anim
+        anim.start()
         self.input_edit.setFocus()
+
+    def animate_hide(self) -> None:
+        if not self.isVisible():
+            return
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(140)
+        anim.setStartValue(self.windowOpacity())
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+        anim.finished.connect(self.hide)
+        self._fade_anim = anim
+        anim.start()
 
 
 class FloatingOrbWindow(QWidget):
@@ -309,6 +345,7 @@ class FloatingOrbWindow(QWidget):
         self._hovered = False
         self._angle = 0.0
         self._pulse = 0.0
+        self._click_ripples: list = []
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -343,6 +380,8 @@ class FloatingOrbWindow(QWidget):
         fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING")
         self._angle = (self._angle + (1.8 if fast else 0.55)) % 360.0
         self._pulse = (self._pulse + (0.14 if fast else 0.06)) % (math.pi * 2.0)
+        if self._click_ripples:
+            self._click_ripples = [t + 0.085 for t in self._click_ripples if t + 0.085 < 1.0]
         self.update()
 
     def enterEvent(self, event) -> None:
@@ -475,6 +514,52 @@ class FloatingOrbWindow(QWidget):
                 p.setBrush(QColor(58, 90, 112, 160))
                 p.drawEllipse(QPointF(lx, ly), 2.0, 2.0)
 
+        # Expanding holographic click ripple around the orb
+        if self._click_ripples:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for t in self._click_ripples:
+                ease = 1.0 - (1.0 - t) ** 3
+                rad = 24.0 + ease * 30.0
+                alpha = int((1.0 - t) * 230)
+                p.setPen(QPen(QColor(135, 240, 255, alpha), 1.8))
+                p.drawEllipse(QPointF(cx, cy), rad, rad)
+
+    def animate_show(self) -> None:
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        self.setWindowOpacity(0.0)
+        self.show()
+        self.raise_()
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(220)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim = anim
+        anim.start()
+
+    def animate_hide(self) -> None:
+        if not self.isVisible():
+            return
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(150)
+        anim.setStartValue(self.windowOpacity())
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+        anim.finished.connect(self.hide)
+        self._fade_anim = anim
+        anim.start()
+
     def update_tooltip(self) -> None:
         w = "WATCHING SCREEN" if self._is_watching_cb() else "WATCH PAUSED"
         vc = "ON" if self._is_voice_chat_cb() else "OFF"
@@ -493,6 +578,8 @@ class FloatingOrbWindow(QWidget):
         self.update()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        self._click_ripples.append(0.0)
+        self.update()
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
             self._moved = False

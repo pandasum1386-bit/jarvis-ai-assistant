@@ -44,6 +44,7 @@ from .gemini_live import GeminiLiveSession
 from .holo_hud import (
     AccountsGridWidget,
     ChamferPanel,
+    ClickRippleOverlay,
     CpuCores3DWidget,
     ReactorFrameWidget,
     SegmentedBarWidget,
@@ -144,6 +145,10 @@ QPushButton:hover {
     border-color: #7ae2ff;
     color: #ffffff;
 }
+QPushButton:pressed {
+    background-color: rgba(32, 98, 152, 255);
+    border-color: #c2f2ff;
+}
 QPushButton:disabled {
     color: #4f7285;
     border-color: rgba(40, 72, 96, 0.45);
@@ -177,6 +182,10 @@ QPushButton#dockBtn:hover {
     background-color: rgba(24, 72, 118, 245);
     border-color: #8ee8ff;
     color: #ffffff;
+}
+QPushButton#dockBtn:pressed {
+    background-color: rgba(46, 130, 198, 255);
+    border-color: #d2f6ff;
 }
 QPushButton#winBtn {
     background-color: transparent;
@@ -472,6 +481,7 @@ class JarvisMainWindow(QMainWindow):
         top_bezel.setObjectName("topBezel")
         top_bezel.installEventFilter(self)
         top_bezel.setFixedHeight(74)
+        self._top_bezel = top_bezel
         tb = QHBoxLayout(top_bezel)
         tb.setContentsMargins(12, 6, 12, 0)
         tb.setSpacing(10)
@@ -888,6 +898,15 @@ class JarvisMainWindow(QMainWindow):
         self._fs_shortcut = QShortcut(QKeySequence("F11"), self)
         self._fs_shortcut.activated.connect(self._toggle_fullscreen)
 
+        # Holographic click ripple & window open/close scan-sweep overlay
+        self._click_overlay = ClickRippleOverlay(self)
+        self._click_overlay.setGeometry(self.rect())
+        self._click_overlay.raise_()
+        self._collapsing = False
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
     def _toggle_system_panels(self) -> None:
         show = not (self._sys_panel.isVisible() or self._cores_panel.isVisible())
         self._sys_panel.set_panel_visible(show)
@@ -985,7 +1004,7 @@ class JarvisMainWindow(QMainWindow):
 
     def _toggle_quick_bar(self) -> None:
         if self.quick_bar.isVisible():
-            self.quick_bar.hide()
+            self.quick_bar.animate_hide()
         else:
             anchor = self.mini_orb.pos() if self.mini_orb.isVisible() else None
             self.quick_bar.show_near(anchor)
@@ -1160,31 +1179,98 @@ class JarvisMainWindow(QMainWindow):
             self.status_footer.setText(f"WATCHING // {label[:70]}")
 
     # ------------------------------------------------------------------
-    # Frameless dragging
+    # Frameless dragging, click ripple & window open/close animations
     # ------------------------------------------------------------------
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        overlay = getattr(self, "_click_overlay", None)
+        if overlay is not None:
+            overlay.setGeometry(self.rect())
+            overlay.raise_()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_shown_once", False):
+            self._shown_once = True
+            self._play_open_anim()
+
+    def _play_open_anim(self) -> None:
+        self._collapsing = False
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        self.setWindowOpacity(0.0)
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(260)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim = anim
+        anim.start()
+        overlay = getattr(self, "_click_overlay", None)
+        if overlay is not None:
+            overlay.setGeometry(self.rect())
+            overlay.trigger_sweep(opening=True)
+
     def eventFilter(self, obj, event) -> bool:
         if event.type() == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent):
-            if event.button() == Qt.MouseButton.LeftButton:
+            # Spawn holographic click ripple on any click inside the main HUD window
+            overlay = getattr(self, "_click_overlay", None)
+            if overlay is not None and self.isVisible() and isinstance(obj, QWidget) and obj.window() is self:
+                local_pt = self.mapFromGlobal(event.globalPosition().toPoint())
+                overlay.spawn(local_pt)
+
+            if obj is getattr(self, "_top_bezel", None) and event.button() == Qt.MouseButton.LeftButton:
                 self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
                 return False
-        elif event.type() == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
+        elif obj is getattr(self, "_top_bezel", None) and event.type() == QEvent.Type.MouseMove and isinstance(event, QMouseEvent):
             if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
                 self.move(event.globalPosition().toPoint() - self._drag_offset)
                 return False
-        elif event.type() == QEvent.Type.MouseButtonRelease:
+        elif obj is getattr(self, "_top_bezel", None) and event.type() == QEvent.Type.MouseButtonRelease:
             self._drag_offset = None
         return super().eventFilter(obj, event)
 
     def _collapse_to_orb(self) -> None:
-        self.hide()
+        if getattr(self, "_collapsing", False):
+            return
+        self._collapsing = True
         self.mini_orb.reactor.set_state(self.reactor.state())
         self.mini_orb.reactor.set_watching(self.screen_watcher.is_watching())
-        self.mini_orb.show()
-        self.mini_orb.raise_()
+
+        overlay = getattr(self, "_click_overlay", None)
+        if overlay is not None:
+            overlay.trigger_sweep(opening=False)
+
+        prev = getattr(self, "_fade_anim", None)
+        if prev is not None:
+            try:
+                prev.stop()
+            except Exception:
+                pass
+        anim = QPropertyAnimation(self, b"windowOpacity", self)
+        anim.setDuration(200)
+        anim.setStartValue(self.windowOpacity())
+        anim.setEndValue(0.0)
+        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+
+        def _finish_collapse() -> None:
+            self._collapsing = False
+            self.hide()
+            self.setWindowOpacity(1.0)
+            self.mini_orb.animate_show()
+
+        anim.finished.connect(_finish_collapse)
+        self._fade_anim = anim
+        anim.start()
 
     def _restore_from_orb(self) -> None:
-        self.quick_bar.hide()
-        self.mini_orb.hide()
+        self.quick_bar.animate_hide()
+        self.mini_orb.animate_hide()
+        self._shown_once = True
         self.setWindowOpacity(0.0)
         if getattr(self, "_is_fullscreen", True):
             self.showFullScreen()
@@ -1192,12 +1278,7 @@ class JarvisMainWindow(QMainWindow):
             self.showNormal()
         self.raise_()
         self.activateWindow()
-        self._fade_anim = QPropertyAnimation(self, b"windowOpacity")
-        self._fade_anim.setDuration(220)
-        self._fade_anim.setStartValue(0.0)
-        self._fade_anim.setEndValue(1.0)
-        self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._fade_anim.start()
+        self._play_open_anim()
 
     def _quit_app(self) -> None:
         self._quitting = True
