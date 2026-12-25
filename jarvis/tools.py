@@ -235,12 +235,14 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "type_text",
-        "description": "Type text (English or Chinese) into the currently focused window with live visible typing preview beside the blue cursor.",
+        "description": "Type text (English or Chinese) with live visible typing preview beside the blue cursor. Pass optional (x, y) to click & focus the text box first!",
         "parameters": {
             "type": "object",
             "properties": {
                 "text": {"type": "string", "description": "Text to type."},
-                "label": {"type": "string", "description": "Optional short description of where you are typing."},
+                "x": {"type": "integer", "description": "Optional X coordinate of input box to click/focus before typing."},
+                "y": {"type": "integer", "description": "Optional Y coordinate of input box to click/focus before typing."},
+                "label": {"type": "string", "description": "Short description of where you are typing (e.g. 'Google 搜尋框')."},
             },
             "required": ["text"],
         },
@@ -445,11 +447,20 @@ class ToolExecutor:
         return resolve_safe_path(self.get_workspace_dir(), path_str)
 
     def _emit_cursor(self, x: int, y: int, label: str, click: str = "") -> None:
+        self._last_cursor_xy = (int(x), int(y))
         if self.on_cursor_action is not None:
             try:
                 self.on_cursor_action(int(x), int(y), str(label), str(click))
             except Exception:
                 pass
+
+    def _cursor_anchor(self, frac_x: float = 0.5, frac_y: float = 0.45) -> Tuple[int, int]:
+        if hasattr(self, "_last_cursor_xy") and self._last_cursor_xy:
+            return self._last_cursor_xy
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        return int(sw * frac_x), int(sh * frac_y)
 
     def execute(self, name: str, args: Dict[str, Any]) -> str:
         """Dispatch a tool call and return a text result string."""
@@ -463,6 +474,8 @@ class ToolExecutor:
 
     def _tool_capture_screen(self, args: Dict[str, Any]) -> str:
         monitor_index = int(args.get("monitor_index", 1) or 1)
+        ax, ay = self._cursor_anchor(0.18, 0.14)
+        self._emit_cursor(ax, ay, "正在查看螢幕並思考下一步...", "")
         b64_jpeg, summary = self.capture_screen_cb(monitor_index)
         self.last_captured_image_b64 = b64_jpeg
         self.last_captured_summary = summary
@@ -486,8 +499,16 @@ class ToolExecutor:
         deny = self._check_web_allowed(url)
         if deny:
             return f"DENIED: {deny}"
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        self._emit_cursor(int(sw * 0.45), int(sh * 0.12), f"正在打開網站：{url[:38]}", "left")
         webbrowser.open(url, new=2)
-        return f"Opened website in default browser: {url}"
+        return (
+            f"Opened website in default browser: {url}. "
+            "NEXT STEP: If you need to type or click something on that page (or if a Chrome profile/user picker appears), "
+            "call capture_screen FIRST to inspect what is actually on screen before typing!"
+        )
 
     def _tool_search_web(self, args: Dict[str, Any]) -> str:
         query = str(args.get("query", "")).strip()
@@ -505,6 +526,10 @@ class ToolExecutor:
         deny = self._check_web_allowed(url)
         if deny:
             return f"DENIED: {deny}"
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        self._emit_cursor(int(sw * 0.45), int(sh * 0.18), f"正在 {engine} 搜尋：{query[:28]}", "left")
         webbrowser.open(url, new=2)
         return f"Opened {engine} search in browser for '{query}': {url}"
 
@@ -772,9 +797,17 @@ class ToolExecutor:
             if not allowed:
                 return f"DENIED: {reason}"
             if getattr(cfg, "confirm_pc_actions", True) and self.confirm_cb is not None:
-                if not self.confirm_cb("Launch Application?", f"Open '{app_name}'?"):
+                if not self.confirm_cb("Launch Application?", f"Should I open '{app_name}', Sir?"):
                     return f"CANCELLED by user: launching '{app_name}' was declined."
-        return launch_application(app_name)
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        self._emit_cursor(int(sw * 0.35), int(sh * 0.5), f"正在開啟程式：{app_name}", "double")
+        res = launch_application(app_name)
+        return (
+            f"{res}. NEXT STEP: Call capture_screen to verify what opened "
+            "(for example, Chrome may show a 'Who's using Chrome?' profile picker before you can type!)."
+        )
 
     def _tool_move_mouse(self, args: Dict[str, Any]) -> str:
         x, y = int(args["x"]), int(args["y"])
@@ -803,9 +836,9 @@ class ToolExecutor:
         deny = self._require_pc_control(f"Should I {('double-click' if double else 'click')} {button} on {what or loc}, Sir?")
         if deny:
             return deny
-        if x is not None and y is not None:
-            click_fx = "double" if double else button
-            self._emit_cursor(x, y, caption, click_fx)
+        cx, cy = (x, y) if (x is not None and y is not None) else self._cursor_anchor(0.5, 0.45)
+        click_fx = "double" if double else button
+        self._emit_cursor(cx, cy, caption, click_fx)
         cfg = self.get_config() if self.get_config else None
         if cfg and getattr(cfg, "virtual_cursor_only", True):
             return (
@@ -814,37 +847,48 @@ class ToolExecutor:
             )
         from .pc_control import click_mouse
 
-        return f"{click_mouse(x=x, y=y, button=button, double=double)} ({what})" if what else click_mouse(x=x, y=y, button=button, double=double)
+        return f"{click_mouse(x=cx, y=cy, button=button, double=double)} ({what})" if what else click_mouse(x=cx, y=cy, button=button, double=double)
 
     def _tool_type_text(self, args: Dict[str, Any]) -> str:
         import time as _time
 
         text = str(args.get("text", ""))
         what = str(args.get("label", "")).strip()
+        tx = int(args["x"]) if "x" in args and args["x"] is not None else None
+        ty = int(args["y"]) if "y" in args and args["y"] is not None else None
         preview = text[:120] + ("..." if len(text) > 120 else "")
         deny = self._require_pc_control(f"Should I type into {what or 'active window'}, Sir?\n{preview}")
         if deny:
             return deny
-        from .pc_control import get_cursor_pos, get_screen_size, type_text_unicode
-
-        cx, cy = get_cursor_pos()
-        if cx == 0 and cy == 0:
-            sw, sh = get_screen_size()
-            cx, cy = int(sw * 0.5), int(sh * 0.45)
-
-        # Show live visible typing preview right beside the blue cursor!
-        prefix = f"正在輸入({what})：" if what else "正在輸入："
-        shown = ""
-        step = max(1, len(text) // 16)
-        for idx in range(0, len(text), step):
-            shown = text[: idx + step]
-            tail = shown[-32:]
-            self._emit_cursor(cx, cy, f"{prefix}{tail}", "type")
-            _time.sleep(0.035)
-        self._emit_cursor(cx, cy, f"{prefix}{text[-32:]}", "type")
+        from .pc_control import click_mouse, type_text_unicode
 
         cfg = self.get_config() if self.get_config else None
-        if cfg and getattr(cfg, "virtual_cursor_only", True):
+        virtual_only = bool(cfg and getattr(cfg, "virtual_cursor_only", True))
+
+        if tx is not None and ty is not None:
+            cx, cy = tx, ty
+            self._emit_cursor(cx, cy, f"點擊輸入框：{what or '目標欄位'}", "left")
+            if not virtual_only:
+                click_mouse(x=cx, y=cy, button="left", double=False)
+            _time.sleep(0.38)
+        else:
+            cx, cy = self._cursor_anchor(0.5, 0.45)
+
+        # Clearly visible character-by-character live typing preview beside the blue cursor!
+        prefix = f"正在輸入({what})：" if what else "正在輸入："
+        if text:
+            total = len(text)
+            step = 1 if total <= 20 else max(1, total // 18)
+            delay = 0.14 if total <= 12 else (0.08 if total <= 30 else 0.045)
+            for idx in range(0, total, step):
+                shown = text[: idx + step]
+                tail = shown[-30:]
+                self._emit_cursor(cx, cy, f"{prefix}{tail}", "type")
+                _time.sleep(delay)
+        else:
+            self._emit_cursor(cx, cy, f"{prefix}(empty)", "type")
+
+        if virtual_only:
             return f"Previewed live typing '{preview}' beside the blue AI cursor (virtual-only mode)."
         return type_text_unicode(text)
 

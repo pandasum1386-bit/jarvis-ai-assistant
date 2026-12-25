@@ -1,12 +1,11 @@
-"""Dedicated big glowing blue AI cursor overlay with 60 FPS click & live typing animations.
-
-Always-on-top, frameless, click-through Qt overlay so J.A.R.V.I.S. has its own visual
-pointer, click ripples, target reticle, and live typing preview pill right beside it.
+"""Dedicated big glowing blue AI cursor overlay with always-on-top Win32 Z-order,
+60 FPS glide, highly visible click ripples, and live character-by-character typing pill.
 """
 
 from __future__ import annotations
 
 import math
+import sys
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
@@ -22,23 +21,43 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QWidget
 
 
+def _force_win32_topmost(widget: QWidget) -> None:
+    """Guarantee the overlay draws above Chrome/Explorer/maximized windows on Windows."""
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+
+        hwnd = int(widget.winId())
+        HWND_TOPMOST = -1
+        SWP_NOSIZE = 0x0001
+        SWP_NOMOVE = 0x0002
+        SWP_NOACTIVATE = 0x0010
+        SWP_SHOWWINDOW = 0x0040
+        ctypes.windll.user32.SetWindowPos(  # type: ignore[attr-defined]
+            hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+        )
+    except Exception:
+        pass
+
+
 class AICursorOverlay(QWidget):
     """Floating neon-blue AI pointer with smooth 60 FPS glide, ripples, and live typing pill."""
 
-    ORIGIN_X = 34
-    ORIGIN_Y = 34
+    ORIGIN_X = 40
+    ORIGIN_Y = 40
 
     def __init__(self) -> None:
         super().__init__(None)
         self._label: str = "J.A.R.V.I.S."
-        self._cur_x: float = 420.0
-        self._cur_y: float = 260.0
+        self._cur_x: float = 520.0
+        self._cur_y: float = 320.0
         self._start_x: float = self._cur_x
         self._start_y: float = self._cur_y
         self._target_x: float = self._cur_x
         self._target_y: float = self._cur_y
         self._move_t: float = 1.0
-        self._move_duration_ms: float = 340.0
+        self._move_duration_ms: float = 420.0
         self._ripple_t: float = 1.0
         self._ripple_color: QColor = QColor(0, 212, 255)
         self._reticle_angle: float = 0.0
@@ -57,10 +76,10 @@ class AICursorOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        self.resize(420, 124)
+        self.resize(440, 132)
 
         self._anim_timer = QTimer(self)
-        self._anim_timer.setInterval(16)  # Butter-smooth ~60 FPS while animating
+        self._anim_timer.setInterval(16)  # ~60 FPS while animating
         self._anim_timer.timeout.connect(self._tick)
 
         self._hide_timer = QTimer(self)
@@ -77,47 +96,57 @@ class AICursorOverlay(QWidget):
         y: int,
         label: str,
         click: str = "",
-        auto_hide_ms: int = 4800,
+        auto_hide_ms: int = 7500,
     ) -> None:
         """Glide the dedicated blue AI cursor to (x, y) and show its live action/typing caption."""
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
-            x = max(geo.left() + 12, min(int(x), geo.right() - 24))
-            y = max(geo.top() + 12, min(int(y), geo.bottom() - 24))
+            x = max(geo.left() + 18, min(int(x), geo.right() - 40))
+            y = max(geo.top() + 18, min(int(y), geo.bottom() - 40))
 
-        self._label = (label or "J.A.R.V.I.S.").strip()[:78]
-        self._typing_active = click.lower() == "type" or ("輸入" in self._label) or ("typing" in self._label.lower())
+        self._label = (label or "J.A.R.V.I.S.").strip()[:80]
+        clk = (click or "").strip().lower()
+        self._typing_active = clk == "type" or ("輸入" in self._label) or ("typing" in self._label.lower())
         self._resize_for_label()
 
         if not self.isVisible():
-            self._cur_x = float(x)
-            self._cur_y = float(y)
+            # Always start from a subtle nearby offset so the user sees the cursor arrive smoothly!
+            self._cur_x = max(24.0, float(x) - 110.0)
+            self._cur_y = max(24.0, float(y) - 65.0)
             self._start_x = self._cur_x
             self._start_y = self._cur_y
-            self._target_x = self._cur_x
-            self._target_y = self._cur_y
-            self._move_t = 1.0
+            self._target_x = float(x)
+            self._target_y = float(y)
+            self._move_duration_ms = 340.0
+            self._move_t = 0.0
             self.move(int(self._cur_x - self.ORIGIN_X), int(self._cur_y - self.ORIGIN_Y))
             self.show()
             self.raise_()
+            _force_win32_topmost(self)
         else:
             self._start_x = self._cur_x
             self._start_y = self._cur_y
             self._target_x = float(x)
             self._target_y = float(y)
             dist = math.hypot(self._target_x - self._start_x, self._target_y - self._start_y)
-            self._move_duration_ms = max(180.0, min(620.0, dist * 0.65))
-            self._move_t = 0.0
+            if dist > 4.0:
+                self._move_duration_ms = max(220.0, min(680.0, dist * 0.72))
+                self._move_t = 0.0
+            else:
+                self._move_t = 1.0
+            self.raise_()
+            _force_win32_topmost(self)
 
-        if click and click.lower() != "type":
+        # Trigger big vivid dual ripple on click / right-click / double-click
+        if clk in ("left", "right", "double", "middle", "click"):
             self._ripple_t = 0.0
-            if click.lower() == "right":
+            if clk == "right":
                 self._ripple_color = QColor(255, 196, 26)
-            elif click.lower() == "double":
+            elif clk == "double":
                 self._ripple_color = QColor(0, 245, 160)
             else:
-                self._ripple_color = QColor(0, 212, 255)
+                self._ripple_color = QColor(0, 218, 255)
 
         if not self._anim_timer.isActive():
             self._anim_timer.start()
@@ -127,14 +156,14 @@ class AICursorOverlay(QWidget):
             self._hide_timer.start(auto_hide_ms)
         else:
             self._hide_timer.stop()
-        self.update()
+        self.repaint()
 
     def _resize_for_label(self) -> None:
         font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
         fm = QFontMetrics(font)
-        text_w = fm.horizontalAdvance(self._label)
-        total_w = max(230, self.ORIGIN_X + 46 + text_w + 42)
-        self.resize(total_w, 120)
+        text_w = fm.horizontalAdvance(self._label + "  |")
+        total_w = max(250, self.ORIGIN_X + 48 + text_w + 40)
+        self.resize(total_w, 128)
 
     def _tick(self) -> None:
         dt = float(self._anim_timer.interval())
@@ -143,7 +172,6 @@ class AICursorOverlay(QWidget):
 
         if moving:
             self._move_t = min(1.0, self._move_t + dt / self._move_duration_ms)
-            # Smooth cubic ease-in-out
             t = self._move_t
             ease = 4 * t * t * t if t < 0.5 else 1 - pow(-2 * t + 2, 3) / 2
             self._cur_x = self._start_x + (self._target_x - self._start_x) * ease
@@ -151,15 +179,16 @@ class AICursorOverlay(QWidget):
             self.move(int(self._cur_x - self.ORIGIN_X), int(self._cur_y - self.ORIGIN_Y))
 
         if rippling:
-            self._ripple_t = min(1.0, self._ripple_t + dt / 460.0)
+            # 720ms ripple so click animations are clearly visible to the human eye
+            self._ripple_t = min(1.0, self._ripple_t + dt / 720.0)
 
-        self._reticle_angle = (self._reticle_angle + 3.2) % 360.0
-        self._blink_phase = (self._blink_phase + 0.14) % (math.pi * 2)
+        self._reticle_angle = (self._reticle_angle + 3.8) % 360.0
+        self._blink_phase = (self._blink_phase + 0.16) % (math.pi * 2)
         self.update()
 
         if not moving and not rippling and not self._typing_active:
             self._idle_ticks += 1
-            if self._idle_ticks > 10:
+            if self._idle_ticks > 12:
                 self._anim_timer.stop()
 
     def paintEvent(self, _event) -> None:
@@ -168,14 +197,14 @@ class AICursorOverlay(QWidget):
 
         ox, oy = float(self.ORIGIN_X), float(self.ORIGIN_Y)
 
-        # Dual concentric click ripple + subtle rotating Stark reticle
+        # Big bright dual concentric click ripple + rotating Stark target reticle
         if self._ripple_t < 1.0:
-            for offset, thickness in ((0.0, 3.0), (0.22, 1.8)):
+            for offset, thickness in ((0.0, 4.0), (0.20, 2.4)):
                 rt = max(0.0, min(1.0, self._ripple_t - offset))
                 if rt <= 0.0:
                     continue
-                radius = 7.0 + rt * 32.0
-                alpha = int((1.0 - rt) * 235)
+                radius = 9.0 + rt * 36.0
+                alpha = int((1.0 - rt) * 245)
                 col = QColor(self._ripple_color)
                 col.setAlpha(alpha)
                 painter.setPen(QPen(col, thickness))
@@ -186,43 +215,43 @@ class AICursorOverlay(QWidget):
             painter.translate(ox, oy)
             painter.rotate(self._reticle_angle)
             ret_col = QColor(self._ripple_color)
-            ret_col.setAlpha(int((1.0 - self._ripple_t) * 200))
-            painter.setPen(QPen(ret_col, 1.6))
-            ret_rect = QRectF(-16, -16, 32, 32)
-            painter.drawArc(ret_rect, 0, 55 * 16)
-            painter.drawArc(ret_rect, 120 * 16, 55 * 16)
-            painter.drawArc(ret_rect, 240 * 16, 55 * 16)
+            ret_col.setAlpha(int((1.0 - self._ripple_t) * 220))
+            painter.setPen(QPen(ret_col, 2.0))
+            ret_rect = QRectF(-19, -19, 38, 38)
+            painter.drawArc(ret_rect, 0, 58 * 16)
+            painter.drawArc(ret_rect, 120 * 16, 58 * 16)
+            painter.drawArc(ret_rect, 240 * 16, 58 * 16)
             painter.restore()
 
         # Soft cyan-blue halo around pointer
-        halo = QRadialGradient(QPointF(ox + 9, oy + 13), 38)
-        halo.setColorAt(0.0, QColor(0, 185, 255, 108))
+        halo = QRadialGradient(QPointF(ox + 10, oy + 14), 40)
+        halo.setColorAt(0.0, QColor(0, 195, 255, 118))
         halo.setColorAt(1.0, QColor(0, 110, 255, 0))
         painter.setBrush(halo)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(ox + 9, oy + 13), 38, 38)
+        painter.drawEllipse(QPointF(ox + 10, oy + 14), 40, 40)
 
         # Large bold neon-blue Stark pointer arrow (tip strictly at ox, oy)
         arrow = QPolygonF(
             [
                 QPointF(ox, oy),
-                QPointF(ox, oy + 40),
-                QPointF(ox + 10, oy + 30.5),
-                QPointF(ox + 17.5, oy + 44),
-                QPointF(ox + 23.5, oy + 40.5),
-                QPointF(ox + 16, oy + 27),
-                QPointF(ox + 28.5, oy + 27),
+                QPointF(ox, oy + 42),
+                QPointF(ox + 10.5, oy + 32),
+                QPointF(ox + 18.5, oy + 46),
+                QPointF(ox + 24.5, oy + 42),
+                QPointF(ox + 17, oy + 28),
+                QPointF(ox + 30, oy + 28),
             ]
         )
-        grad = QLinearGradient(ox, oy, ox + 26, oy + 40)
-        grad.setColorAt(0.0, QColor(92, 232, 255))
+        grad = QLinearGradient(ox, oy, ox + 28, oy + 42)
+        grad.setColorAt(0.0, QColor(102, 236, 255))
         grad.setColorAt(0.55, QColor(0, 152, 255))
-        grad.setColorAt(1.0, QColor(0, 88, 224))
+        grad.setColorAt(1.0, QColor(0, 86, 224))
         painter.setBrush(grad)
         painter.setPen(
             QPen(
-                QColor(238, 251, 255, 248),
-                2.2,
+                QColor(240, 252, 255, 250),
+                2.4,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
                 Qt.PenJoinStyle.RoundJoin,
@@ -238,23 +267,22 @@ class AICursorOverlay(QWidget):
         if self._typing_active and math.sin(self._blink_phase) > 0:
             display_text = self._label + " |"
         text_w = fm.horizontalAdvance(self._label + " |")
-        pill_x = ox + 34
-        pill_y = oy + 14
-        pill_w = text_w + 26
-        pill_h = 30
+        pill_x = ox + 36
+        pill_y = oy + 15
+        pill_w = text_w + 28
+        pill_h = 32
         pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
 
-        border_col = QColor(0, 245, 160, 235) if self._typing_active else QColor(42, 206, 255, 238)
-        painter.setBrush(QColor(5, 18, 34, 240))
-        painter.setPen(QPen(border_col, 1.5))
+        border_col = QColor(0, 245, 160, 245) if self._typing_active else QColor(42, 212, 255, 245)
+        painter.setBrush(QColor(5, 18, 34, 245))
+        painter.setPen(QPen(border_col, 1.8))
         painter.drawRoundedRect(pill_rect, 10.0, 10.0)
 
-        # Pulsing status dot inside pill
         dot_col = QColor(0, 245, 160) if self._typing_active else QColor(0, 229, 255)
         painter.setBrush(dot_col)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(pill_x + 11, pill_y + pill_h / 2.0), 3.4, 3.4)
+        painter.drawEllipse(QPointF(pill_x + 12, pill_y + pill_h / 2.0), 3.6, 3.6)
 
-        painter.setPen(QColor(235, 252, 255))
-        text_rect = QRectF(pill_x + 20, pill_y, text_w + 4, pill_h)
+        painter.setPen(QColor(238, 252, 255))
+        text_rect = QRectF(pill_x + 22, pill_y, text_w + 4, pill_h)
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, display_text)

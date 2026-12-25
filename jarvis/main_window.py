@@ -514,10 +514,17 @@ class JarvisMainWindow(QMainWindow):
         self.watch_btn.clicked.connect(self._toggle_screen_watch)
         ql.addWidget(self.watch_btn)
 
+        row_pc = QHBoxLayout()
         self.pc_control_btn = QPushButton("PC CURSOR: OFF")
         self.pc_control_btn.setToolTip("Allow J.A.R.V.I.S. to move cursor, click, type, and use hotkeys")
         self.pc_control_btn.clicked.connect(self._toggle_pc_control)
-        ql.addWidget(self.pc_control_btn)
+        test_cur_btn = QPushButton("TEST FX")
+        test_cur_btn.setFixedWidth(68)
+        test_cur_btn.setToolTip("Preview the blue AI cursor glide, click ripple, and live typing animation")
+        test_cur_btn.clicked.connect(self._demo_blue_cursor)
+        row_pc.addWidget(self.pc_control_btn)
+        row_pc.addWidget(test_cur_btn)
+        ql.addLayout(row_pc)
 
         row1 = QHBoxLayout()
         self.scan_btn = QPushButton("SCAN SCREEN")
@@ -764,6 +771,19 @@ class JarvisMainWindow(QMainWindow):
         state = "ON" if self.config.allow_pc_control else "OFF"
         self._append_tool_log("pc_control", f"PC cursor & keyboard control set to {state}")
         self._sync_watch_ui()
+
+    def _demo_blue_cursor(self) -> None:
+        """Preview the dedicated blue AI cursor glide, click ripples, and live typing pill."""
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        cx, cy = int(sw * 0.52), int(sh * 0.42)
+        self.cursor_action.emit(cx - 120, cy - 60, "正在移動到測試目標...", "")
+        QTimer.singleShot(650, lambda: self.cursor_action.emit(cx, cy, "點擊：Chrome 搜尋欄", "left"))
+        QTimer.singleShot(1450, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：h", "type"))
+        QTimer.singleShot(1650, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：hi", "type"))
+        QTimer.singleShot(1900, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：hi!", "type"))
+        QTimer.singleShot(2550, lambda: self.cursor_action.emit(cx + 90, cy + 50, "右鍵開啟內容...", "right"))
 
     def _sync_watch_ui(self) -> None:
         watching = self.screen_watcher.is_watching()
