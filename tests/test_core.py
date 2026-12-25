@@ -470,5 +470,101 @@ class TestOpenClawExplorerAndBlueCursor(unittest.TestCase):
             self.assertIn("內容", labels)
 
 
+class TestAgentModeAndHardSafety(unittest.TestCase):
+    def test_security_password_hashing_and_send_gate(self) -> None:
+        cfg = JarvisConfig()
+        self.assertFalse(cfg.has_security_password())
+
+        ex_no_pw = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("AA", "ok"),
+            get_config=lambda: cfg,
+            password_cb=lambda _t, _m: "anything",
+        )
+        res_block = ex_no_pw.execute("send_external_action", {"recipient": "Alice", "message": "hi"})
+        self.assertIn("BLOCKED", res_block)
+
+        cfg.set_security_password("Stark-2026!")
+        self.assertTrue(cfg.has_security_password())
+        self.assertFalse(cfg.verify_security_password("wrong"))
+        self.assertTrue(cfg.verify_security_password("Stark-2026!"))
+        self.assertNotEqual(cfg.security_password_hash, "Stark-2026!")
+
+        ex_wrong = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("AA", "ok"),
+            get_config=lambda: cfg,
+            password_cb=lambda _t, _m: "wrong-pass",
+        )
+        self.assertIn("DENIED", ex_wrong.execute("send_external_action", {"recipient": "Alice", "message": "hi"}))
+
+        ex_ok = ToolExecutor(
+            get_workspace_dir=lambda: "",
+            capture_screen_cb=lambda _m: ("AA", "ok"),
+            get_config=lambda: cfg,
+            password_cb=lambda _t, _m: "Stark-2026!",
+        )
+        self.assertIn("AUTHORIZED", ex_ok.execute("send_external_action", {"recipient": "Alice", "file_path": "report.pdf"}))
+
+    def test_delete_always_confirms_even_when_always_permit_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "important.txt"
+            target.write_text("keep me", encoding="utf-8")
+            asked = []
+            cfg = JarvisConfig(
+                workspace_dir=str(root),
+                allow_pc_control=True,
+                confirm_pc_actions=False,
+                confirm_file_writes=False,
+                confirm_file_deletes=False,
+            )
+            ex = ToolExecutor(
+                get_workspace_dir=lambda: str(root),
+                capture_screen_cb=lambda _m: ("AA", "ok"),
+                confirm_cb=lambda title, _msg: (asked.append(title) or False),
+                confirm_writes=lambda: False,
+                confirm_deletes=lambda: False,
+                get_config=lambda: cfg,
+            )
+            res = ex.execute("delete_file", {"path": "important.txt"})
+            self.assertEqual(len(asked), 1)
+            self.assertIn("CANCELLED", res)
+            self.assertTrue(target.exists())
+
+    def test_full_pc_scope_and_move_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ws = base / "workspace"
+            other = base / "other"
+            ws.mkdir()
+            other.mkdir()
+            src = other / "note.txt"
+            dst = other / "moved_note.txt"
+            src.write_text("hello world", encoding="utf-8")
+
+            cfg_restricted = JarvisConfig(workspace_dir=str(ws), full_pc_access=False, confirm_file_writes=False)
+            ex_restricted = ToolExecutor(
+                get_workspace_dir=lambda: str(ws),
+                capture_screen_cb=lambda _m: ("AA", "ok"),
+                confirm_writes=lambda: False,
+                get_config=lambda: cfg_restricted,
+            )
+            self.assertIn("Access denied", ex_restricted.execute("read_file", {"path": str(src)}))
+
+            cfg_full = JarvisConfig(workspace_dir=str(ws), full_pc_access=True, confirm_file_writes=False)
+            ex_full = ToolExecutor(
+                get_workspace_dir=lambda: str(ws),
+                capture_screen_cb=lambda _m: ("AA", "ok"),
+                confirm_writes=lambda: False,
+                get_config=lambda: cfg_full,
+            )
+            self.assertEqual(ex_full.execute("read_file", {"path": str(src)}), "hello world")
+            move_res = ex_full.execute("move_file", {"src": str(src), "dst": str(dst)})
+            self.assertIn("Moved", move_res)
+            self.assertFalse(src.exists())
+            self.assertTrue(dst.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

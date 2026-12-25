@@ -123,6 +123,9 @@ class JarvisConfig:
     launch_at_startup: bool = False
 
     # PC Cursor Control & App/Website Permissions (opt-in safety)
+    agent_mode: bool = False
+    agent_max_steps: int = 15
+    full_pc_access: bool = False
     allow_pc_control: bool = False
     virtual_cursor_only: bool = True  # Dedicated blue AI cursor + Win32/Shell APIs (never hijack real mouse)
     confirm_pc_actions: bool = True
@@ -131,15 +134,50 @@ class JarvisConfig:
     allowed_domains: str = ""
     blocked_domains: str = ""
 
+    # Password required before sending any file or message to another human or bot
+    security_password_hash: str = ""
+    security_password_salt: str = ""
+
     # Behavior & safety
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     voice_enabled: bool = False
     hide_on_capture: bool = True
     always_on_top: bool = False
     confirm_file_writes: bool = True
-    confirm_file_deletes: bool = True
+    confirm_file_deletes: bool = True  # Delete ALWAYS asks even if False (hard safety rule)
     max_tool_steps: int = 6
     recent_folders: list[str] = field(default_factory=list)
+
+    def has_security_password(self) -> bool:
+        return bool(self.security_password_hash and self.security_password_salt)
+
+    def set_security_password(self, raw_password: str) -> None:
+        import hashlib
+        import secrets
+
+        pw = (raw_password or "").strip()
+        if not pw:
+            self.security_password_hash = ""
+            self.security_password_salt = ""
+            return
+        salt = secrets.token_hex(16)
+        digest = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+        self.security_password_salt = salt
+        self.security_password_hash = digest
+
+    def verify_security_password(self, candidate: str) -> bool:
+        import hashlib
+        import hmac
+
+        if not self.has_security_password():
+            return False
+        pw = (candidate or "").strip()
+        if not pw:
+            return False
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", pw.encode("utf-8"), self.security_password_salt.encode("utf-8"), 120_000
+        ).hex()
+        return hmac.compare_digest(digest, self.security_password_hash)
 
     def effective_provider_mode(self) -> str:
         """Map preset name to underlying API protocol."""

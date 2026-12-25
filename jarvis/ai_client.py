@@ -87,13 +87,29 @@ class JarvisAIClient:
         ctx_extra = extra_context or getattr(self, "_turn_extra_context", "")
         context_block = build_context_block(self.config)
         watch_block = f"\n\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
+        agent_block = ""
+        if getattr(self.config, "agent_mode", False):
+            agent_block = (
+                "\n\n[AGENT MODE: ACTIVE]\n"
+                "You are operating in autonomous Agent Mode (like Antigravity Agent Mode). "
+                "When given a multi-step goal, observe the screen yourself using capture_screen whenever needed, "
+                "plan clearly, execute steps autonomously using your tools (saying politely 'Should I do that, Sir?' "
+                "only when confirmation is requested), verify the result on screen, and report completion concisely."
+            )
+        scope_label = "FULL PC (all drives & folders)" if getattr(self.config, "full_pc_access", False) else "Mounted Workspace Folder only"
         return (
             f"{self.config.system_prompt.strip()}\n\n"
-            f"{context_block}{watch_block}\n\n"
+            f"{context_block}{watch_block}{agent_block}\n\n"
+            f"[File Access Scope] {scope_label}\n"
+            f"[Mandatory Safety Rules]\n"
+            f"- NEVER send any file or message to any other human or bot (email, WhatsApp, Discord, Telegram, Slack, etc.) "
+            f"without calling `send_external_action` first so the user can enter their Security Password.\n"
+            f"- Deleting any file ALWAYS requires explicit confirmation via `delete_file`.\n"
+            f"- Always pass descriptive `label` text to `move_mouse`, `click_mouse`, and `type_text` so the user sees what you are clicking/typing beside the blue AI cursor.\n\n"
             f"[Available Tools]\n"
             f"capture_screen, open_website, search_web, fetch_webpage, "
-            f"list_files, search_files, read_file, write_file, open_file, delete_file, "
-            f"save_memory, load_skill, launch_app, explorer_find_and_inspect, "
+            f"list_files, search_files, read_file, write_file, move_file, open_file, delete_file, "
+            f"save_memory, load_skill, launch_app, explorer_find_and_inspect, send_external_action, "
             f"move_mouse, click_mouse, type_text, press_hotkey, scroll_screen.\n"
             f"[Tip] When the user asks to find a file in File Explorer and open its Properties (內容), "
             f"select it, or open it (e.g. '打開檔案總管找 xxx.exe 打開內容'), call explorer_find_and_inspect directly in one step."
@@ -275,7 +291,7 @@ class JarvisAIClient:
         tools = _openai_tools()
         is_reasoner = "reasoner" in self.config.model.lower()
 
-        for _step in range(self.config.max_tool_steps):
+        for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
             if on_status:
                 on_status("THINKING")
             payload: Dict[str, Any] = {
@@ -409,7 +425,7 @@ class JarvisAIClient:
         messages.append({"role": "user", "content": user_blocks})
 
         tools = _anthropic_tools()
-        for _step in range(self.config.max_tool_steps):
+        for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
             if on_status:
                 on_status("THINKING")
             payload = {
@@ -504,7 +520,7 @@ class JarvisAIClient:
         contents.append({"role": "user", "parts": user_parts})
 
         tools = _gemini_tools()
-        for _step in range(self.config.max_tool_steps):
+        for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
             if on_status:
                 on_status("THINKING")
             payload = {

@@ -377,46 +377,95 @@ class SettingsDialog(QDialog):
         hint.setStyleSheet("color: #77bed0; font-size: 11px;")
         layout.addWidget(hint)
 
+        self.agent_mode_chk = QCheckBox(
+            "Enable AGENT MODE (autonomous observe → plan → act loop, looks at screen itself)"
+        )
+        self.agent_mode_chk.setChecked(self._config.agent_mode)
+        self.full_pc_chk = QCheckBox(
+            "Full PC Access (find, read, create, edit, move files anywhere — Delete ALWAYS asks!)"
+        )
+        self.full_pc_chk.setChecked(self._config.full_pc_access)
         self.allow_pc_chk = QCheckBox(
             "Allow J.A.R.V.I.S. / OpenClaw mode (let AI control File Explorer, apps & cursor)"
         )
         self.allow_pc_chk.setChecked(self._config.allow_pc_control)
         self.virtual_cursor_chk = QCheckBox(
-            "Use dedicated BLUE AI cursor only (never hijack my real mouse — recommended)"
+            "Dedicated BLUE AI cursor only (uncheck to let AI REALLY move/click/type on your PC)"
         )
         self.virtual_cursor_chk.setChecked(self._config.virtual_cursor_only)
         self.confirm_pc_chk = QCheckBox(
-            "Ask my confirmation before every cursor / keyboard / app-launch action (recommended)"
+            "Ask 'Should I do that, Sir?' before actions (uncheck for Always Permit; Delete & Send still locked!)"
         )
         self.confirm_pc_chk.setChecked(self._config.confirm_pc_actions)
+        layout.addWidget(self.agent_mode_chk)
+        layout.addWidget(self.full_pc_chk)
         layout.addWidget(self.allow_pc_chk)
         layout.addWidget(self.virtual_cursor_chk)
         layout.addWidget(self.confirm_pc_chk)
 
+        # Security Password for blocking external sends to any human or bot
+        pw_row = QHBoxLayout()
+        pw_status = "Password SET ✓" if self._config.has_security_password() else "No password set (external send BLOCKED)"
+        self.sec_pw_label = QLabel(f"Send-Protection Password: {pw_status}")
+        self.sec_pw_label.setStyleSheet(
+            "color: #00f5a0; font-weight: bold;" if self._config.has_security_password() else "color: #ffb800; font-weight: bold;"
+        )
+        set_pw_btn = QPushButton("SET / CHANGE PASSWORD")
+        set_pw_btn.clicked.connect(self._set_security_password)
+        pw_row.addWidget(self.sec_pw_label, stretch=1)
+        pw_row.addWidget(set_pw_btn)
+        layout.addLayout(pw_row)
+
         layout.addWidget(QLabel("Allowed Apps (comma-separated; leave empty to allow any non-blocked app):"))
         self.allowed_apps_edit = QPlainTextEdit(self._config.allowed_apps)
-        self.allowed_apps_edit.setFixedHeight(52)
+        self.allowed_apps_edit.setFixedHeight(44)
         layout.addWidget(self.allowed_apps_edit)
 
         layout.addWidget(QLabel("Blocked Apps (ALWAYS denied — e.g. cmd, powershell, regedit):"))
         self.blocked_apps_edit = QPlainTextEdit(self._config.blocked_apps)
-        self.blocked_apps_edit.setFixedHeight(52)
+        self.blocked_apps_edit.setFixedHeight(44)
         layout.addWidget(self.blocked_apps_edit)
 
         layout.addWidget(QLabel("Allowed Websites / Domains (optional — leave empty to allow any non-blocked site):"))
         self.allowed_domains_edit = QPlainTextEdit(self._config.allowed_domains)
-        self.allowed_domains_edit.setFixedHeight(48)
+        self.allowed_domains_edit.setFixedHeight(40)
         self.allowed_domains_edit.setPlaceholderText("e.g. youtube.com, github.com, google.com")
         layout.addWidget(self.allowed_domains_edit)
 
         layout.addWidget(QLabel("Blocked Websites / Domains (ALWAYS denied):"))
         self.blocked_domains_edit = QPlainTextEdit(self._config.blocked_domains)
-        self.blocked_domains_edit.setFixedHeight(48)
+        self.blocked_domains_edit.setFixedHeight(40)
         self.blocked_domains_edit.setPlaceholderText("e.g. paypal.com, bank.com")
         layout.addWidget(self.blocked_domains_edit)
 
         layout.addStretch()
         return tab
+
+    def _set_security_password(self) -> None:
+        pw1, ok1 = QInputDialog.getText(
+            self,
+            "Set Security Password",
+            "Enter a Security Password required before J.A.R.V.I.S. can send any file or message to another human or bot:",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok1:
+            return
+        if not pw1.strip():
+            QMessageBox.warning(self, "Empty Password", "Password cannot be empty.")
+            return
+        pw2, ok2 = QInputDialog.getText(
+            self,
+            "Confirm Security Password",
+            "Re-enter your Security Password to confirm:",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok2 or pw1 != pw2:
+            QMessageBox.warning(self, "Mismatch", "Passwords did not match. Password unchanged.")
+            return
+        self._config.set_security_password(pw1)
+        self.sec_pw_label.setText("Send-Protection Password: Password SET ✓")
+        self.sec_pw_label.setStyleSheet("color: #00f5a0; font-weight: bold;")
+        QMessageBox.information(self, "Saved", "Security Password updated! Click SAVE CONFIG to keep it.")
 
     def _make_shortcut(self, location: str) -> None:
         from .windows_integration import create_app_shortcut
@@ -565,6 +614,8 @@ class SettingsDialog(QDialog):
         self._config.start_as_floating_orb = self.start_orb_chk.isChecked()
         self._config.keep_in_tray_on_close = self.tray_close_chk.isChecked()
         self._config.launch_at_startup = self.launch_startup_chk.isChecked()
+        self._config.agent_mode = self.agent_mode_chk.isChecked()
+        self._config.full_pc_access = self.full_pc_chk.isChecked()
         self._config.allow_pc_control = self.allow_pc_chk.isChecked()
         self._config.virtual_cursor_only = self.virtual_cursor_chk.isChecked()
         self._config.confirm_pc_actions = self.confirm_pc_chk.isChecked()

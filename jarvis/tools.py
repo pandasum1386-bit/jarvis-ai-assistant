@@ -207,19 +207,20 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
     },
     {
         "name": "move_mouse",
-        "description": "Move the PC mouse cursor smoothly to screen coordinates (x, y). Requires PC Control enabled in Settings.",
+        "description": "Move the PC mouse cursor smoothly to screen coordinates (x, y) with a live label beside the blue AI cursor.",
         "parameters": {
             "type": "object",
             "properties": {
                 "x": {"type": "integer", "description": "Horizontal pixel coordinate on primary screen."},
                 "y": {"type": "integer", "description": "Vertical pixel coordinate on primary screen."},
+                "label": {"type": "string", "description": "Short description shown beside the blue cursor (e.g. '前往 Chrome 網址列')."},
             },
             "required": ["x", "y"],
         },
     },
     {
         "name": "click_mouse",
-        "description": "Move to (x, y) and click the mouse button. Requires PC Control enabled in Settings.",
+        "description": "Move to (x, y) and click the mouse button with ripple animation and a live caption stating WHAT is being clicked.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -227,17 +228,19 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
                 "y": {"type": "integer", "description": "Optional Y coordinate."},
                 "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button."},
                 "double": {"type": "boolean", "description": "Double-click if true."},
+                "label": {"type": "string", "description": "What you are clicking (e.g. 'Google 搜尋按鈕')."},
             },
             "required": [],
         },
     },
     {
         "name": "type_text",
-        "description": "Type text (English or Chinese) into the currently focused window. Requires PC Control enabled in Settings.",
+        "description": "Type text (English or Chinese) into the currently focused window with live visible typing preview beside the blue cursor.",
         "parameters": {
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "Text to type."}
+                "text": {"type": "string", "description": "Text to type."},
+                "label": {"type": "string", "description": "Optional short description of where you are typing."},
             },
             "required": ["text"],
         },
@@ -262,6 +265,35 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
                 "amount": {"type": "integer", "description": "Scroll steps (positive=up, negative=down)."}
             },
             "required": ["amount"],
+        },
+    },
+    {
+        "name": "move_file",
+        "description": "Move or rename a file or folder (within mounted folder, or anywhere on PC if Full PC Access is ON).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "src": {"type": "string", "description": "Source file or folder path."},
+                "dst": {"type": "string", "description": "Destination file or folder path."},
+            },
+            "required": ["src", "dst"],
+        },
+    },
+    {
+        "name": "send_external_action",
+        "description": (
+            "MANDATORY password-protected gate before sending ANY file or message to another human or bot "
+            "(email, Discord, WhatsApp, Telegram, Slack, Teams, WeChat, etc.). Always requires the user's "
+            "Security Password to proceed."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "recipient": {"type": "string", "description": "Who or what bot receives the message/file."},
+                "message": {"type": "string", "description": "Message text to send (if any)."},
+                "file_path": {"type": "string", "description": "Optional file path to send."},
+            },
+            "required": ["recipient"],
         },
     },
     {
@@ -373,6 +405,7 @@ class ToolExecutor:
         confirm_deletes: Callable[[], bool] = lambda: True,
         get_config: Optional[Callable[[], Any]] = None,
         on_cursor_action: Optional[Callable[[int, int, str, str], None]] = None,
+        password_cb: Optional[Callable[[str, str], str]] = None,
     ) -> None:
         self.get_workspace_dir = get_workspace_dir
         self.capture_screen_cb = capture_screen_cb
@@ -381,9 +414,35 @@ class ToolExecutor:
         self.confirm_deletes = confirm_deletes
         self.get_config = get_config
         self.on_cursor_action = on_cursor_action
+        self.password_cb = password_cb
         # Stores the most recent captured screenshot data URL for the AI loop to attach
         self.last_captured_image_b64: Optional[str] = None
         self.last_captured_summary: Optional[str] = None
+
+    def _has_full_pc(self) -> bool:
+        if self.get_config is None:
+            return False
+        return bool(getattr(self.get_config(), "full_pc_access", False))
+
+    def _resolve_target(self, path_str: str) -> Path:
+        """Resolve a path strictly inside workspace, or anywhere on PC if Full PC Access is ON."""
+        if self._has_full_pc():
+            from .pc_control import resolve_search_directory
+
+            raw = (path_str or "").strip()
+            if not raw or raw in (".", "/"):
+                ws = self.get_workspace_dir()
+                return Path(os.path.realpath(ws if ws else os.path.expanduser("~")))
+            if Path(raw).is_absolute():
+                return Path(os.path.realpath(raw))
+            resolved_alias = resolve_search_directory(raw, fallback_workspace=self.get_workspace_dir())
+            if resolved_alias != os.path.abspath(os.path.expanduser(raw)):
+                return Path(os.path.realpath(resolved_alias))
+            ws = self.get_workspace_dir()
+            if ws:
+                return Path(os.path.realpath(Path(ws) / raw))
+            return Path(os.path.realpath(resolved_alias))
+        return resolve_safe_path(self.get_workspace_dir(), path_str)
 
     def _emit_cursor(self, x: int, y: int, label: str, click: str = "") -> None:
         if self.on_cursor_action is not None:
@@ -470,17 +529,19 @@ class ToolExecutor:
         return f"Content from {url} (HTTP {resp.status_code}):\n{text}"
 
     def _tool_list_files(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
-        target = resolve_safe_path(workspace, str(args.get("subpath", ".")))
+        target = self._resolve_target(str(args.get("subpath", ".")))
         if not target.exists():
             return f"Folder not found: {target}"
         if not target.is_dir():
             return f"Path is a file, not a folder: {target}"
-        root = Path(os.path.realpath(workspace))
+        root = Path(os.path.realpath(self.get_workspace_dir())) if (not self._has_full_pc() and self.get_workspace_dir()) else target
         entries = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
         lines: List[str] = []
         for entry in entries[:MAX_LIST_ITEMS]:
-            rel = entry.relative_to(root).as_posix()
+            try:
+                rel = entry.relative_to(root).as_posix()
+            except ValueError:
+                rel = str(entry)
             if entry.is_dir():
                 lines.append(f"[DIR]  {rel}/")
             else:
@@ -492,24 +553,26 @@ class ToolExecutor:
         if len(entries) > MAX_LIST_ITEMS:
             lines.append(f"... ({len(entries) - MAX_LIST_ITEMS} more items omitted)")
         if not lines:
-            return f"Folder '{target.relative_to(root).as_posix() if target != root else '.'}' is empty."
+            return f"Folder '{target}' is empty."
         return "\n".join(lines)
 
     def _tool_search_files(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
-        root = resolve_safe_path(workspace, ".")
+        root = self._resolve_target(str(args.get("subpath", ".")))
         query = str(args.get("query", "")).strip().lower()
         if not query:
             raise ValueError("Search query cannot be empty.")
         search_content = bool(args.get("search_content", False))
         matches: List[str] = []
-        skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv"}
+        skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv", "$recycle.bin", "winsxs"}
 
         for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+            dirnames[:] = [d for d in dirnames if d.lower() not in skip_dirs]
             for fname in filenames:
                 fpath = Path(dirpath) / fname
-                rel = fpath.relative_to(root).as_posix()
+                try:
+                    rel = fpath.relative_to(root).as_posix()
+                except ValueError:
+                    rel = str(fpath)
                 if query in fname.lower() or query in rel.lower():
                     matches.append(f"[NAME] {rel}")
                 elif search_content:
@@ -530,8 +593,7 @@ class ToolExecutor:
         return "\n".join(matches)
 
     def _tool_read_file(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
-        target = resolve_safe_path(workspace, str(args.get("path", "")))
+        target = self._resolve_target(str(args.get("path", "")))
         if not target.exists() or not target.is_file():
             return f"File not found: {args.get('path')}"
 
@@ -552,11 +614,10 @@ class ToolExecutor:
         return text
 
     def _tool_write_file(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
         rel_path = str(args.get("path", "")).strip()
         if not rel_path:
             raise ValueError("File path cannot be empty.")
-        target = resolve_safe_path(workspace, rel_path)
+        target = self._resolve_target(rel_path)
         content = str(args.get("content", ""))
 
         if self.confirm_writes() and self.confirm_cb is not None:
@@ -564,42 +625,101 @@ class ToolExecutor:
             preview = content[:400] + ("..." if len(content) > 400 else "")
             ok = self.confirm_cb(
                 f"{action} File?",
-                f"Path: {target}\n\nSize: {len(content):,} characters\n\nPreview:\n{preview}",
+                f"Should I {action.lower()} this file, Sir?\n\nPath: {target}\nSize: {len(content):,} characters\n\nPreview:\n{preview}",
             )
             if not ok:
                 return f"CANCELLED by user: write to '{rel_path}' was declined."
 
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
-        return f"Saved {len(content):,} characters to '{rel_path}'."
+        return f"Saved {len(content):,} characters to '{target}'."
+
+    def _tool_move_file(self, args: Dict[str, Any]) -> str:
+        import shutil
+
+        src_raw = str(args.get("src", "")).strip()
+        dst_raw = str(args.get("dst", "")).strip()
+        if not src_raw or not dst_raw:
+            raise ValueError("Both 'src' and 'dst' are required.")
+        src = self._resolve_target(src_raw)
+        dst = self._resolve_target(dst_raw)
+        if not src.exists():
+            return f"Source not found: {src}"
+
+        if self.confirm_writes() and self.confirm_cb is not None:
+            ok = self.confirm_cb(
+                "Move File?",
+                f"Should I move this item, Sir?\n\nFrom: {src}\nTo: {dst}",
+            )
+            if not ok:
+                return f"CANCELLED by user: move from '{src}' was declined."
+
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        final_dst = shutil.move(str(src), str(dst))
+        return f"Moved '{src}' → '{final_dst}'."
 
     def _tool_open_file(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
-        target = resolve_safe_path(workspace, str(args.get("path", "")))
+        target = self._resolve_target(str(args.get("path", "")))
         if not target.exists():
             return f"File or folder not found: {args.get('path')}"
         open_path_with_os(target)
         return f"Opened '{target}' with default system application."
 
     def _tool_delete_file(self, args: Dict[str, Any]) -> str:
-        workspace = self.get_workspace_dir()
         rel_path = str(args.get("path", "")).strip()
-        target = resolve_safe_path(workspace, rel_path)
+        target = self._resolve_target(rel_path)
         if not target.exists():
             return f"File not found: {rel_path}"
         if target.is_dir():
             return "For safety, JARVIS only deletes individual files, not entire folders."
 
-        if self.confirm_deletes() and self.confirm_cb is not None:
-            ok = self.confirm_cb(
-                "Confirm Delete",
-                f"Permanently delete this file?\n\n{target}",
-            )
-            if not ok:
-                return f"CANCELLED by user: delete of '{rel_path}' was declined."
+        # HARD SAFETY RULE: ALWAYS ask before deleting — even when Always Permit is ON!
+        if self.confirm_cb is None:
+            return "DENIED: Delete requires interactive confirmation, but no confirmation dialog is attached."
+        ok = self.confirm_cb(
+            "Confirm Delete (Always Required)",
+            f"Should I permanently delete this file, Sir?\n(Even with Always Permit ON, delete always requires confirmation.)\n\n{target}",
+        )
+        if not ok:
+            return f"CANCELLED by user: delete of '{rel_path}' was declined."
 
         target.unlink()
-        return f"Deleted file '{rel_path}'."
+        return f"Deleted file '{target}'."
+
+    def _tool_send_external_action(self, args: Dict[str, Any]) -> str:
+        """HARD SAFETY RULE: Sending ANY file or message to another human/bot requires the user's Security Password."""
+        recipient = str(args.get("recipient", "")).strip()
+        message = str(args.get("message", "")).strip()
+        file_path = str(args.get("file_path", "")).strip()
+        if not recipient:
+            raise ValueError("recipient cannot be empty.")
+
+        if self.get_config is None:
+            return "DENIED: Security configuration is not connected."
+        cfg = self.get_config()
+        if not hasattr(cfg, "has_security_password") or not cfg.has_security_password():
+            return (
+                "BLOCKED: Sending files or messages to any human or bot requires a Security Password. "
+                "Please set one in SETTINGS → PC CONTROL & RULES first."
+            )
+        if self.password_cb is None:
+            return "BLOCKED: Password prompt unavailable; external send refused for your safety."
+
+        summary = f"Recipient: {recipient}"
+        if message:
+            summary += f"\nMessage: {message[:300]}"
+        if file_path:
+            summary += f"\nFile: {file_path}"
+        entered = self.password_cb(
+            "Security Password Required",
+            f"J.A.R.V.I.S. will NOT send anything to another human or bot without your password.\n\n{summary}\n\nEnter your Security Password to authorize:",
+        )
+        if not entered or not cfg.verify_security_password(entered):
+            return "DENIED: Incorrect or cancelled Security Password. Nothing was sent."
+        return (
+            f"AUTHORIZED by Security Password for recipient '{recipient}'. "
+            "You may now proceed with the user-requested send step."
+        )
 
     def _tool_save_memory(self, args: Dict[str, Any]) -> str:
         if self.get_config is None:
@@ -658,49 +778,74 @@ class ToolExecutor:
 
     def _tool_move_mouse(self, args: Dict[str, Any]) -> str:
         x, y = int(args["x"]), int(args["y"])
-        deny = self._require_pc_control(f"Move AI blue cursor to ({x}, {y})")
+        label = str(args.get("label", "")).strip() or f"移動游標至 ({x}, {y})"
+        deny = self._require_pc_control(f"Should I move my blue cursor to: {label} ({x}, {y})?")
         if deny:
             return deny
-        self._emit_cursor(x, y, f"移動游標至 ({x}, {y})", "")
+        self._emit_cursor(x, y, label, "")
         cfg = self.get_config() if self.get_config else None
         if cfg and getattr(cfg, "virtual_cursor_only", True):
-            return f"Moved dedicated BLUE AI cursor to ({x}, {y}) without hijacking your real mouse."
+            return f"Moved dedicated BLUE AI cursor to ({x}, {y}): {label}"
         from .pc_control import move_mouse_smooth
 
         tx, ty = move_mouse_smooth(x, y)
-        return f"Moved mouse cursor to ({tx}, {ty})."
+        return f"Moved mouse cursor to ({tx}, {ty}): {label}"
 
     def _tool_click_mouse(self, args: Dict[str, Any]) -> str:
         x = int(args["x"]) if "x" in args and args["x"] is not None else None
         y = int(args["y"]) if "y" in args and args["y"] is not None else None
         button = str(args.get("button", "left"))
         double = bool(args.get("double", False))
-        loc = f"({x}, {y})" if (x is not None and y is not None) else "current cursor position"
-        deny = self._require_pc_control(f"{'Double-click' if double else 'Click'} {button} mouse at {loc}")
+        what = str(args.get("label", "")).strip()
+        loc = f"({x}, {y})" if (x is not None and y is not None) else "current position"
+        verb = "雙擊" if double else ("右鍵點擊" if button == "right" else "點擊")
+        caption = f"{verb}：{what}" if what else f"{verb} {loc}"
+        deny = self._require_pc_control(f"Should I {('double-click' if double else 'click')} {button} on {what or loc}, Sir?")
         if deny:
             return deny
         if x is not None and y is not None:
-            action_txt = f"{'雙擊' if double else '點擊'} {'右鍵' if button == 'right' else '左鍵'}"
-            self._emit_cursor(x, y, action_txt, button)
+            click_fx = "double" if double else button
+            self._emit_cursor(x, y, caption, click_fx)
         cfg = self.get_config() if self.get_config else None
         if cfg and getattr(cfg, "virtual_cursor_only", True):
             return (
-                f"Displayed dedicated BLUE AI cursor {button} click at {loc}. "
-                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON. "
-                "For File Explorer searches and Properties, use explorer_find_and_inspect."
+                f"Animated dedicated BLUE AI cursor: {caption}. "
+                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON."
             )
         from .pc_control import click_mouse
 
-        return click_mouse(x=x, y=y, button=button, double=double)
+        return f"{click_mouse(x=x, y=y, button=button, double=double)} ({what})" if what else click_mouse(x=x, y=y, button=button, double=double)
 
     def _tool_type_text(self, args: Dict[str, Any]) -> str:
+        import time as _time
+
         text = str(args.get("text", ""))
+        what = str(args.get("label", "")).strip()
         preview = text[:120] + ("..." if len(text) > 120 else "")
-        deny = self._require_pc_control(f"Type text into active window:\n{preview}")
+        deny = self._require_pc_control(f"Should I type into {what or 'active window'}, Sir?\n{preview}")
         if deny:
             return deny
-        from .pc_control import type_text_unicode
+        from .pc_control import get_cursor_pos, get_screen_size, type_text_unicode
 
+        cx, cy = get_cursor_pos()
+        if cx == 0 and cy == 0:
+            sw, sh = get_screen_size()
+            cx, cy = int(sw * 0.5), int(sh * 0.45)
+
+        # Show live visible typing preview right beside the blue cursor!
+        prefix = f"正在輸入({what})：" if what else "正在輸入："
+        shown = ""
+        step = max(1, len(text) // 16)
+        for idx in range(0, len(text), step):
+            shown = text[: idx + step]
+            tail = shown[-32:]
+            self._emit_cursor(cx, cy, f"{prefix}{tail}", "type")
+            _time.sleep(0.035)
+        self._emit_cursor(cx, cy, f"{prefix}{text[-32:]}", "type")
+
+        cfg = self.get_config() if self.get_config else None
+        if cfg and getattr(cfg, "virtual_cursor_only", True):
+            return f"Previewed live typing '{preview}' beside the blue AI cursor (virtual-only mode)."
         return type_text_unicode(text)
 
     def _tool_press_hotkey(self, args: Dict[str, Any]) -> str:

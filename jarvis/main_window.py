@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QKeyEvent, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -231,6 +232,7 @@ class JarvisMainWindow(QMainWindow):
     hotkey_triggered = Signal()
     watch_snapshot_logged = Signal(str)
     cursor_action = Signal(int, int, str, str)
+    password_requested = Signal(str, str)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -250,6 +252,8 @@ class JarvisMainWindow(QMainWindow):
         # Thread synchronization primitives for GUI-thread callbacks
         self._confirm_event = threading.Event()
         self._confirm_answer = False
+        self._password_event = threading.Event()
+        self._password_answer = ""
         self._capture_event = threading.Event()
         self._capture_result: Tuple[str, str] = ("", "")
         self._capture_error: Optional[str] = None
@@ -332,6 +336,7 @@ class JarvisMainWindow(QMainWindow):
             confirm_deletes=lambda: self.config.confirm_file_deletes,
             get_config=lambda: self.config,
             on_cursor_action=lambda x, y, lbl, clk: self.cursor_action.emit(x, y, lbl, clk),
+            password_cb=self._password_from_worker,
         )
 
     def _apply_window_flags(self) -> None:
@@ -492,6 +497,17 @@ class JarvisMainWindow(QMainWindow):
         qa_hdr = QLabel("QUICK SYSTEMS")
         qa_hdr.setObjectName("sectionTitle")
         ql.addWidget(qa_hdr)
+
+        row_agent = QHBoxLayout()
+        self.agent_mode_btn = QPushButton("AGENT: OFF")
+        self.agent_mode_btn.setToolTip("Autonomous Agent Mode: observes screen, plans steps, and operates PC like a human")
+        self.agent_mode_btn.clicked.connect(self._toggle_agent_mode)
+        self.scope_btn = QPushButton("SCOPE: FOLDER")
+        self.scope_btn.setToolTip("Toggle between Mounted Folder only vs FULL PC Access (Delete always asks!)")
+        self.scope_btn.clicked.connect(self._toggle_full_pc_scope)
+        row_agent.addWidget(self.agent_mode_btn)
+        row_agent.addWidget(self.scope_btn)
+        ql.addLayout(row_agent)
 
         self.watch_btn = QPushButton("SMART WATCH: ON")
         self.watch_btn.setToolTip("Low-CPU Smart Watch tracks active window and captures on demand when you ask")
@@ -695,6 +711,53 @@ class JarvisMainWindow(QMainWindow):
         save_config(self.config)
         self._sync_watch_ui()
 
+    def _toggle_agent_mode(self) -> None:
+        self.config.agent_mode = not self.config.agent_mode
+        if self.config.agent_mode and not self.config.allow_pc_control:
+            self.config.allow_pc_control = True
+        save_config(self.config)
+        state = "ON" if self.config.agent_mode else "OFF"
+        self._append_tool_log("agent_mode", f"Autonomous Agent Mode set to {state}")
+        self._sync_watch_ui()
+
+    def _toggle_full_pc_scope(self) -> None:
+        if not self.config.full_pc_access:
+            ans = QMessageBox.question(
+                self,
+                "Enable Full PC Access?",
+                "Allow J.A.R.V.I.S. to find, read, create, edit, and move files anywhere on your PC?\n\n"
+                "Hard safety locks remain ON:\n"
+                "• Deleting ANY file ALWAYS asks confirmation.\n"
+                "• Sending ANY file/message to a human or bot ALWAYS requires your Security Password.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+            self.config.full_pc_access = True
+        else:
+            self.config.full_pc_access = False
+        save_config(self.config)
+        self._append_tool_log("scope", "FULL PC ACCESS" if self.config.full_pc_access else "WORKSPACE FOLDER ONLY")
+        self._sync_watch_ui()
+
+    def _password_from_worker(self, title: str, message: str) -> str:
+        self._password_event.clear()
+        self._password_answer = ""
+        self.password_requested.emit(title, message)
+        self._password_event.wait(timeout=180)
+        return self._password_answer
+
+    def _show_password_dialog(self, title: str, message: str) -> None:
+        pw, ok = QInputDialog.getText(
+            self,
+            f"J.A.R.V.I.S. // {title}",
+            message,
+            QLineEdit.EchoMode.Password,
+        )
+        self._password_answer = pw if ok else ""
+        self._password_event.set()
+
     def _toggle_pc_control(self) -> None:
         self.config.allow_pc_control = not self.config.allow_pc_control
         save_config(self.config)
@@ -704,9 +767,13 @@ class JarvisMainWindow(QMainWindow):
 
     def _sync_watch_ui(self) -> None:
         watching = self.screen_watcher.is_watching()
+        agent_on = bool(self.config.agent_mode)
+        full_pc = bool(self.config.full_pc_access)
         live_on = bool(self._live_session and self._live_session.is_running())
         self.reactor.set_watching(watching)
+        self.reactor.set_agent_mode(agent_on)
         self.mini_orb.reactor.set_watching(watching)
+        self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.update_tooltip()
         self.quick_bar.set_status(self.reactor.state(), watching, live_on)
         mode_lbl = self.config.screen_watch_mode.upper()
@@ -716,6 +783,20 @@ class JarvisMainWindow(QMainWindow):
             if watching
             else ""
         )
+        if getattr(self, "agent_mode_btn", None) is not None:
+            self.agent_mode_btn.setText("AGENT: ON" if agent_on else "AGENT: OFF")
+            self.agent_mode_btn.setStyleSheet(
+                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
+                if agent_on
+                else ""
+            )
+        if getattr(self, "scope_btn", None) is not None:
+            self.scope_btn.setText("SCOPE: FULL PC" if full_pc else "SCOPE: FOLDER")
+            self.scope_btn.setStyleSheet(
+                "background-color: rgba(54, 28, 8, 235); color: #ffab40; border: 1px solid rgba(255, 171, 64, 0.82);"
+                if full_pc
+                else ""
+            )
         if getattr(self, "pc_control_btn", None) is not None:
             pc_on = bool(self.config.allow_pc_control)
             self.pc_control_btn.setText("PC CURSOR: ON" if pc_on else "PC CURSOR: OFF")
@@ -757,9 +838,16 @@ class JarvisMainWindow(QMainWindow):
     def _restore_from_orb(self) -> None:
         self.quick_bar.hide()
         self.mini_orb.hide()
+        self.setWindowOpacity(0.0)
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        self._fade_anim = QPropertyAnimation(self, b"windowOpacity")
+        self._fade_anim.setDuration(220)
+        self._fade_anim.setStartValue(0.0)
+        self._fade_anim.setEndValue(1.0)
+        self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._fade_anim.start()
 
     def _quit_app(self) -> None:
         self._quitting = True
