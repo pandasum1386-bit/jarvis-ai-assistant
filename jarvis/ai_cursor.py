@@ -62,6 +62,7 @@ class AICursorOverlay(QWidget):
         self._ripple_color: QColor = QColor(0, 212, 255)
         self._reticle_angle: float = 0.0
         self._typing_active: bool = False
+        self._dragging_active: bool = False
         self._blink_phase: float = 0.0
         self._idle_ticks: int = 0
 
@@ -108,6 +109,7 @@ class AICursorOverlay(QWidget):
         self._label = (label or "J.A.R.V.I.S.").strip()[:80]
         clk = (click or "").strip().lower()
         self._typing_active = clk == "type" or ("輸入" in self._label) or ("typing" in self._label.lower())
+        self._dragging_active = clk == "drag" or ("拖曳" in self._label) or ("drag" in self._label.lower())
         self._resize_for_label()
 
         if not self.isVisible():
@@ -138,13 +140,15 @@ class AICursorOverlay(QWidget):
             self.raise_()
             _force_win32_topmost(self)
 
-        # Trigger big vivid dual ripple on click / right-click / double-click
-        if clk in ("left", "right", "double", "middle", "click"):
+        # Trigger big vivid dual ripple on click / right-click / double-click / drag
+        if clk in ("left", "right", "double", "middle", "click", "drag"):
             self._ripple_t = 0.0
             if clk == "right":
                 self._ripple_color = QColor(255, 196, 26)
             elif clk == "double":
                 self._ripple_color = QColor(0, 245, 160)
+            elif clk == "drag":
+                self._ripple_color = QColor(120, 140, 255)
             else:
                 self._ripple_color = QColor(0, 218, 255)
 

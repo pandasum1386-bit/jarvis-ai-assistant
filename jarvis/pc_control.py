@@ -242,6 +242,29 @@ def click_mouse(
     return f"{kind} {btn} mouse button at ({tx}, {ty})."
 
 
+def drag_mouse_smooth(
+    start_x: int,
+    start_y: int,
+    end_x: int,
+    end_y: int,
+    duration_sec: float = 0.48,
+    steps: int = 24,
+) -> str:
+    """Smoothly press left mouse at (start_x, start_y), glide to (end_x, end_y), and release."""
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("PC cursor drag control is only available on Windows.")
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    sx, sy = move_mouse_smooth(int(start_x), int(start_y), duration_sec=0.22, steps=12)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+    time.sleep(0.05)
+    ex, ey = move_mouse_smooth(int(end_x), int(end_y), duration_sec=duration_sec, steps=steps)
+    time.sleep(0.05)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+    return f"Dragged mouse from ({sx}, {sy}) to ({ex}, {ey})."
+
+
 def scroll_screen(amount: int) -> str:
     """Scroll vertically: positive = up, negative = down (e.g. -5 or 5)."""
     if not sys.platform.startswith("win"):

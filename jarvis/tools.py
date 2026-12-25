@@ -257,6 +257,21 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "drag_mouse",
+        "description": "Drag from (start_x, start_y) to (end_x, end_y) with a visible drag animation and caption beside the blue AI cursor.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "start_x": {"type": "integer", "description": "Start X coordinate."},
+                "start_y": {"type": "integer", "description": "Start Y coordinate."},
+                "end_x": {"type": "integer", "description": "End X coordinate."},
+                "end_y": {"type": "integer", "description": "End Y coordinate."},
+                "label": {"type": "string", "description": "Short caption of what is being dragged."},
+            },
+            "required": ["start_x", "start_y", "end_x", "end_y"],
+        },
+    },
+    {
         "name": "type_text",
         "description": "Type text (English or Chinese) with live visible typing preview beside the blue cursor. Pass optional (x, y) to click & focus the text box first!",
         "parameters": {
@@ -894,6 +909,28 @@ class ToolExecutor:
         from .pc_control import click_mouse
 
         return f"{click_mouse(x=cx, y=cy, button=button, double=double)} ({what})" if what else click_mouse(x=cx, y=cy, button=button, double=double)
+
+    def _tool_drag_mouse(self, args: Dict[str, Any]) -> str:
+        import time as _time
+
+        sx, sy = int(args["start_x"]), int(args["start_y"])
+        ex, ey = int(args["end_x"]), int(args["end_y"])
+        what = str(args.get("label", "")).strip() or f"({sx},{sy}) → ({ex},{ey})"
+        deny = self._require_pc_control(f"Should I drag: {what}, Sir?")
+        if deny:
+            return deny
+        self._emit_cursor(sx, sy, f"開始拖曳：{what}", "drag")
+        _time.sleep(0.28)
+        self._emit_cursor(ex, ey, f"拖曳至終點：{what}", "drag")
+        cfg = self.get_config() if self.get_config else None
+        if cfg and getattr(cfg, "virtual_cursor_only", True):
+            return (
+                f"Animated dedicated BLUE AI cursor drag: {what}. "
+                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON."
+            )
+        from .pc_control import drag_mouse_smooth
+
+        return drag_mouse_smooth(sx, sy, ex, ey)
 
     def _tool_type_text(self, args: Dict[str, Any]) -> str:
         import time as _time

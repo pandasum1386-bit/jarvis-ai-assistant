@@ -117,7 +117,7 @@ class JarvisAIClient:
             f"capture_screen, open_website, search_web, fetch_webpage, "
             f"list_files, search_files, read_file, write_file, move_file, open_file, delete_file, "
             f"save_memory, load_skill, launch_app, explorer_find_and_inspect, send_external_action, "
-            f"move_mouse, click_mouse, type_text, press_hotkey, scroll_screen.\n"
+            f"move_mouse, click_mouse, drag_mouse, type_text, press_hotkey, scroll_screen.\n"
             f"[Tip] When the user asks to find a file in File Explorer and open its Properties (內容), "
             f"select it, or open it (e.g. '打開檔案總管找 xxx.exe 打開內容'), call explorer_find_and_inspect directly in one step."
         )

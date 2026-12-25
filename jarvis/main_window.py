@@ -807,7 +807,8 @@ class JarvisMainWindow(QMainWindow):
         QTimer.singleShot(1450, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：h", "type"))
         QTimer.singleShot(1650, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：hi", "type"))
         QTimer.singleShot(1900, lambda: self.cursor_action.emit(cx, cy, "正在輸入(搜尋欄)：hi!", "type"))
-        QTimer.singleShot(2550, lambda: self.cursor_action.emit(cx + 90, cy + 50, "右鍵開啟內容...", "right"))
+        QTimer.singleShot(2500, lambda: self.cursor_action.emit(cx + 120, cy + 75, "正在拖曳：移動檔案...", "drag"))
+        QTimer.singleShot(3350, lambda: self.cursor_action.emit(cx + 120, cy + 75, "右鍵開啟內容...", "right"))
 
     def _sync_watch_ui(self) -> None:
         watching = self.screen_watcher.is_watching()
