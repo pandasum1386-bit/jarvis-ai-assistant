@@ -195,6 +195,33 @@ class TestVoiceHelpers(unittest.TestCase):
         self.assertNotIn("print", out)
         self.assertIn("docs", out)
 
+    def test_contains_cjk_and_choose_neural_voice(self) -> None:
+        from jarvis.voice import VoiceEngine, choose_neural_voice, contains_cjk
+
+        self.assertFalse(contains_cjk("Hello Sir, all systems online."))
+        self.assertTrue(contains_cjk("你好，系統已啟動。"))
+        self.assertEqual(
+            choose_neural_voice("Hello Sir", default_voice="en-GB-RyanNeural", auto_lang=True),
+            "en-GB-RyanNeural",
+        )
+        self.assertEqual(
+            choose_neural_voice("你好，已經幫你打開檔案總管。", default_voice="en-GB-RyanNeural", auto_lang=True),
+            "zh-HK-WanLungNeural",
+        )
+        self.assertEqual(
+            choose_neural_voice("All systems online", default_voice="zh-HK-WanLungNeural", auto_lang=True),
+            "en-GB-RyanNeural",
+        )
+        self.assertEqual(
+            choose_neural_voice("你好，測試", default_voice="en-GB-ThomasNeural", auto_lang=False),
+            "en-GB-ThomasNeural",
+        )
+
+        engine = VoiceEngine()
+        engine._speaking = True
+        engine.stop()
+        self.assertFalse(engine.is_speaking())
+
 
 class TestSecondBrainAndLive(unittest.TestCase):
     def test_memory_append_and_skills_discovery(self) -> None:

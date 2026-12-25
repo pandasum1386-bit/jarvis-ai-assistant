@@ -11,6 +11,7 @@ binaries = []
 hiddenimports = [
     "pyttsx3.drivers",
     "pyttsx3.drivers.sapi5",
+    "edge_tts",
     "websockets",
     "sounddevice",
     "mss",

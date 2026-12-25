@@ -139,6 +139,10 @@ class JarvisConfig:
     # Behavior & safety
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     voice_enabled: bool = False
+    tts_engine: str = "edge"  # "edge" (free natural neural voice) or "pyttsx3" (offline SAPI5)
+    jarvis_voice: str = "en-GB-RyanNeural"  # British calm male (closest to JARVIS)
+    voice_auto_lang: bool = True  # Auto-switch to Cantonese/Mandarin voice for Chinese replies
+    voice_chat_lang: str = "en-US"  # STT recognition language (e.g. en-US, yue-Hant-HK, zh-TW, zh-CN)
     hide_on_capture: bool = True
     always_on_top: bool = False
     confirm_file_writes: bool = True

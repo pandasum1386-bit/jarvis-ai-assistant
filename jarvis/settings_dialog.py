@@ -34,6 +34,7 @@ from .config import (
     PROVIDER_PRESETS,
     JarvisConfig,
 )
+from .voice import JARVIS_NEURAL_VOICES, STT_LANGUAGES, VoiceEngine
 
 DIALOG_QSS = """
 QDialog {
@@ -216,8 +217,49 @@ class SettingsDialog(QDialog):
         self.auto_start_ollama_chk.setChecked(self._config.auto_start_ollama)
         form.addRow("", self.auto_start_ollama_chk)
 
+        # Non-Gemini JARVIS Neural Voice section
+        jarvis_v_lbl = QLabel("— JARVIS VOICE (NO GEMINI LIVE NEEDED) —")
+        jarvis_v_lbl.setStyleSheet("color: #00f5a0; font-size: 11px; font-weight: bold; margin-top: 6px;")
+        form.addRow(jarvis_v_lbl)
+
+        self.tts_engine_combo = QComboBox()
+        self.tts_engine_combo.addItem("Edge Neural TTS (Free, Natural JARVIS Voice)", "edge")
+        self.tts_engine_combo.addItem("Offline Windows Voice (pyttsx3 / SAPI5)", "pyttsx3")
+        te_idx = self.tts_engine_combo.findData(self._config.tts_engine)
+        if te_idx >= 0:
+            self.tts_engine_combo.setCurrentIndex(te_idx)
+        form.addRow("Voice Engine:", self.tts_engine_combo)
+
+        jv_row = QHBoxLayout()
+        self.jarvis_voice_combo = QComboBox()
+        for voice_id, label in JARVIS_NEURAL_VOICES:
+            self.jarvis_voice_combo.addItem(label, voice_id)
+        jv_idx = self.jarvis_voice_combo.findData(self._config.jarvis_voice)
+        if jv_idx >= 0:
+            self.jarvis_voice_combo.setCurrentIndex(jv_idx)
+        test_voice_btn = QPushButton("TEST VOICE")
+        test_voice_btn.setFixedWidth(96)
+        test_voice_btn.setToolTip("Preview the selected JARVIS voice right now")
+        test_voice_btn.clicked.connect(self._test_jarvis_voice)
+        jv_row.addWidget(self.jarvis_voice_combo, stretch=1)
+        jv_row.addWidget(test_voice_btn)
+        form.addRow("JARVIS Voice:", jv_row)
+
+        stt_row = QHBoxLayout()
+        self.voice_chat_lang_combo = QComboBox()
+        for lang_code, lang_lbl in STT_LANGUAGES:
+            self.voice_chat_lang_combo.addItem(lang_lbl, lang_code)
+        sl_idx = self.voice_chat_lang_combo.findData(self._config.voice_chat_lang)
+        if sl_idx >= 0:
+            self.voice_chat_lang_combo.setCurrentIndex(sl_idx)
+        self.voice_auto_lang_chk = QCheckBox("Auto-switch CN/EN")
+        self.voice_auto_lang_chk.setChecked(self._config.voice_auto_lang)
+        stt_row.addWidget(self.voice_chat_lang_combo, stretch=1)
+        stt_row.addWidget(self.voice_auto_lang_chk)
+        form.addRow("Mic Language:", stt_row)
+
         # Gemini Live section
-        live_lbl = QLabel("— GEMINI LIVE REAL-TIME VOICE —")
+        live_lbl = QLabel("— GEMINI LIVE REAL-TIME VOICE (OPTIONAL) —")
         live_lbl.setStyleSheet("color: #00e5ff; font-size: 11px; font-weight: bold; margin-top: 6px;")
         form.addRow(live_lbl)
 
@@ -541,7 +583,7 @@ class SettingsDialog(QDialog):
         self.hide_capture_chk.setChecked(self._config.hide_on_capture)
         self.on_top_chk = QCheckBox("Keep window always on top")
         self.on_top_chk.setChecked(self._config.always_on_top)
-        self.voice_chk = QCheckBox("Enable offline TTS voice output in Classic mode (pyttsx3)")
+        self.voice_chk = QCheckBox("Speak J.A.R.V.I.S. replies aloud (Edge Neural voice or offline SAPI5)")
         self.voice_chk.setChecked(self._config.voice_enabled)
         self.live_screen_chk = QCheckBox("Stream screen frames continuously when Gemini Live starts")
         self.live_screen_chk.setChecked(self._config.live_share_screen)
@@ -604,6 +646,10 @@ class SettingsDialog(QDialog):
         self._config.model = self.model_edit.text().strip()
         self._config.vision_mode = str(self.vision_mode_combo.currentData())
         self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
+        self._config.tts_engine = str(self.tts_engine_combo.currentData())
+        self._config.jarvis_voice = str(self.jarvis_voice_combo.currentData())
+        self._config.voice_auto_lang = self.voice_auto_lang_chk.isChecked()
+        self._config.voice_chat_lang = str(self.voice_chat_lang_combo.currentData())
         self._config.gemini_api_key = self.gemini_live_key_edit.text().strip()
         self._config.gemini_live_model = self.live_model_edit.text().strip() or DEFAULT_GEMINI_LIVE_MODEL
         self._config.gemini_voice = str(self.voice_combo.currentData())
@@ -677,6 +723,24 @@ class SettingsDialog(QDialog):
         )
         if accepted and choice:
             self.model_edit.setText(choice)
+
+    def _test_jarvis_voice(self) -> None:
+        cfg = self._collect_config()
+        sample = (
+            "你好，所有系統已經準備就緒。"
+            if cfg.jarvis_voice.startswith("zh-")
+            else "All systems online, Sir. Ready when you are."
+        )
+        self.status_label.setStyleSheet("color: #00f5a0;")
+        self.status_label.setText(f"Playing sample with {cfg.jarvis_voice} ({cfg.tts_engine})...")
+        if getattr(self, "_preview_voice", None) is None:
+            self._preview_voice = VoiceEngine()
+        self._preview_voice.speak_async(
+            sample,
+            voice_name=cfg.jarvis_voice,
+            engine=cfg.tts_engine,
+            auto_lang=cfg.voice_auto_lang,
+        )
 
     def _test_uplink(self) -> None:
         cfg = self._collect_config()
