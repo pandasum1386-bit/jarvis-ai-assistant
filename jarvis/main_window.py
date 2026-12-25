@@ -644,9 +644,9 @@ class JarvisMainWindow(QMainWindow):
         center_col = QVBoxLayout()
         center_col.setSpacing(8)
 
-        # Massive Blue Iris / Stark Holographic Core
-        self.holo_core = HolographicCoreWidget()
-        self.reactor = self.holo_core  # Preserve compatibility with existing state sync calls
+        # Classic Iron Man Mark-85 Arc Reactor centerpiece
+        self.holo_core = ArcReactorWidget(size=280, show_label=True)
+        self.reactor = self.holo_core
         center_col.addWidget(self.holo_core, stretch=3)
 
         # Translucent Chat Transcript Panel (toggleable so you can admire pure Core anytime)
