@@ -133,7 +133,7 @@ class JarvisConfig:
     tts_engine: str = "piper"  # "piper" (local neural Piper TTS), "edge" (Edge Neural), or "pyttsx3"
     piper_voice_en: str = "en_GB-alan-medium"  # Piper English voice model
     piper_voice_zh: str = "zh_CN-huayan-medium"  # Piper Mandarin voice model
-    whisper_model: str = "base"  # faster-whisper model size: tiny, base, small
+    whisper_model: str = "small"  # faster-whisper model size: tiny, base, small
     jarvis_voice: str = "en-GB-RyanNeural"  # Edge English fallback/Cantonese companion voice
     jarvis_voice_zh_hk: str = "zh-HK-WanLungNeural"  # Cantonese (廣東話) voice
     jarvis_voice_zh_cn: str = "zh-CN-YunxiNeural"  # Mandarin (普通話/國語) voice

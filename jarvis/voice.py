@@ -29,9 +29,9 @@ PIPER_MANDARIN_VOICES: List[Tuple[str, str]] = [
 ]
 
 WHISPER_MODELS: List[Tuple[str, str]] = [
-    ("tiny", "tiny (Fastest)"),
-    ("base", "base (Balanced — Recommended)"),
-    ("small", "small (Higher Accuracy)"),
+    ("tiny", "tiny (Fastest — weak Cantonese)"),
+    ("base", "base (Balanced)"),
+    ("small", "small (Recommended for 廣東話 Cantonese)"),
 ]
 
 ENGLISH_NEURAL_VOICES: List[Tuple[str, str]] = [
@@ -687,7 +687,7 @@ def listen_once(
             elif speech_started:
                 chunks.append(mono)
                 silence_sec += frame_sec
-                if silence_sec >= 0.55:
+                if silence_sec >= 0.8:
                     break
             else:
                 preroll.append(mono)
@@ -703,14 +703,66 @@ def listen_once(
 
     audio = np.concatenate(chunks).astype("float32")
     model = _get_whisper_model(whisper_model)
-    lang_code = _map_stt_lang(language)
+    return transcribe_multilingual(model, audio, language)
+
+
+# Cantonese written-style prompt biases Whisper to output 廣東話 characters (係/唔/嘅/咗...)
+CANTONESE_PROMPT = "以下係廣東話對話：你好，我想問吓，呢個係乜嘢？唔該晒，我哋而家去睇吓啦。"
+_CONFUSABLE_WITH_CANTONESE = {"zh", "yue", "ja", "ko", "vi", "th", "ms", "id", "jw", "su", "tl", "haw", "nn", "lo", "my", "km"}
+
+
+def _decode(model, audio, lang: Optional[str], prompt: Optional[str] = None) -> str:
     segments, _info = model.transcribe(
         audio,
-        language=lang_code,
-        vad_filter=False,
+        language=lang,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 300},
+        condition_on_previous_text=False,
+        initial_prompt=prompt,
+        beam_size=1,
+        best_of=1,
+    )
+    return " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
+
+
+def transcribe_multilingual(model, audio, language: str = "auto") -> str:
+    """Transcribe English / Cantonese / Mandarin / any language with strong Cantonese support."""
+    low = (language or "auto").strip().lower()
+    supports_yue = "yue" in (getattr(model, "supported_languages", None) or [])
+    canto_lang = "yue" if supports_yue else "zh"
+
+    if low.startswith("yue"):
+        return _decode(model, audio, canto_lang, CANTONESE_PROMPT)
+    if low not in ("", "auto"):
+        return _decode(model, audio, _map_stt_lang(low))
+
+    # Auto mode: language info is available before decoding (segments are lazy)
+    segments, info = model.transcribe(
+        audio,
+        language=None,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 300},
         condition_on_previous_text=False,
         beam_size=1,
         best_of=1,
     )
+    det = (getattr(info, "language", "") or "").lower()
+    prob = float(getattr(info, "language_probability", 0.0) or 0.0)
+
+    probs = {}
+    for item in getattr(info, "all_language_probs", None) or []:
+        try:
+            probs[str(item[0])] = float(item[1])
+        except Exception:
+            pass
+    chinese_score = probs.get("zh", 0.0) + probs.get("yue", 0.0)
+
+    # Cantonese is often mis-detected as zh / ja / ko / vi etc. on small models -> force Cantonese decode
+    if det in ("zh", "yue") or (det in _CONFUSABLE_WITH_CANTONESE and prob < 0.8) or (det != "en" and chinese_score >= 0.15):
+        text = _decode(model, audio, canto_lang, CANTONESE_PROMPT)
+        if text:
+            return text
     text = " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
+    if not text and det != "en":
+        text = _decode(model, audio, canto_lang, CANTONESE_PROMPT)
     return text
