@@ -138,12 +138,6 @@ class QuickAskBar(QWidget):
         hdr.addWidget(self.badge)
         hdr.addStretch()
 
-        self.voice_btn = QPushButton("VOICE")
-        self.voice_btn.setFixedHeight(24)
-        self.voice_btn.setToolTip("Open / stop hands-free Voice Chat with JARVIS (no Gemini Live needed)")
-        self.voice_btn.clicked.connect(self._on_toggle_voice_chat)
-        hdr.addWidget(self.voice_btn)
-
         self.listen_btn = QPushButton("MIC: ON")
         self.listen_btn.setFixedHeight(24)
         self.listen_btn.setToolTip("Enable / disable JARVIS listening to your microphone")
@@ -217,10 +211,6 @@ class QuickAskBar(QWidget):
     ) -> None:
         watch_tag = "WATCH" if watching else "IDLE"
         self.badge.setText(f"● {state} • {watch_tag}")
-        self.voice_btn.setText("VOICE: ON" if voice_chat_on else "VOICE")
-        self.voice_btn.setStyleSheet(
-            "color: #00f5a0; border-color: #00f5a0; background-color: #08382c;" if voice_chat_on else ""
-        )
         self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
         self.listen_btn.setStyleSheet(
             "color: #00e5ff; border-color: #00e5ff;" if listen_on else "color: #ff8599; border-color: #8a3344;"
@@ -612,14 +602,6 @@ class FloatingOrbWindow(QWidget):
             act_pet.setChecked(self._is_typing_pet_cb())
             act_pet.triggered.connect(self._on_toggle_typing_pet)
             menu.addAction(act_pet)
-
-        if self._on_toggle_voice_chat:
-            act_voice = QAction(
-                "Stop Voice Chat (JARVIS Voice)" if self._is_voice_chat_cb() else "Start Voice Chat (JARVIS Voice)",
-                menu,
-            )
-            act_voice.triggered.connect(self._on_toggle_voice_chat)
-            menu.addAction(act_voice)
 
         if self._on_toggle_listen:
             act_listen = QAction("Listen to Me (Microphone)", menu)

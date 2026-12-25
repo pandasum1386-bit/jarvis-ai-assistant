@@ -163,11 +163,11 @@ class AICursorOverlay(QWidget):
         self.repaint()
 
     def _resize_for_label(self) -> None:
-        font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
+        font = QFont("Consolas", 9, QFont.Weight.Bold)
         fm = QFontMetrics(font)
         text_w = fm.horizontalAdvance(self._label + "  |")
-        total_w = max(250, self.ORIGIN_X + 48 + text_w + 40)
-        self.resize(total_w, 128)
+        total_w = max(270, self.ORIGIN_X + 54 + text_w + 48)
+        self.resize(total_w, 136)
 
     def _tick(self) -> None:
         dt = float(self._anim_timer.interval())
@@ -186,13 +186,13 @@ class AICursorOverlay(QWidget):
             # 720ms ripple so click animations are clearly visible to the human eye
             self._ripple_t = min(1.0, self._ripple_t + dt / 720.0)
 
-        self._reticle_angle = (self._reticle_angle + 3.8) % 360.0
+        self._reticle_angle = (self._reticle_angle + 4.2) % 360.0
         self._blink_phase = (self._blink_phase + 0.16) % (math.pi * 2)
         self.update()
 
         if not moving and not rippling and not self._typing_active:
             self._idle_ticks += 1
-            if self._idle_ticks > 12:
+            if self._idle_ticks > 16:
                 self._anim_timer.stop()
 
     def paintEvent(self, _event) -> None:
@@ -200,14 +200,33 @@ class AICursorOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         ox, oy = float(self.ORIGIN_X), float(self.ORIGIN_Y)
+        pulse = (math.sin(self._blink_phase) + 1.0) * 0.5
 
-        # Big bright dual concentric click ripple + rotating Stark target reticle
+        # 1. Always-on subtle Cyberpunk J.A.R.V.I.S. dual rotating targeting reticle at tip (ox, oy)
+        painter.save()
+        painter.translate(ox, oy)
+        painter.rotate(self._reticle_angle)
+        painter.setPen(QPen(QColor(0, 229, 255, 165), 1.5))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        ret_outer = QRectF(-20, -20, 40, 40)
+        painter.drawArc(ret_outer, 0, 56 * 16)
+        painter.drawArc(ret_outer, 120 * 16, 56 * 16)
+        painter.drawArc(ret_outer, 240 * 16, 56 * 16)
+        painter.rotate(-self._reticle_angle * 2.1)
+        accent = QColor(0, 245, 160, 175) if self._typing_active else QColor(255, 64, 180, 165)
+        painter.setPen(QPen(accent, 1.3))
+        ret_inner = QRectF(-13, -13, 26, 26)
+        painter.drawArc(ret_inner, 20 * 16, 80 * 16)
+        painter.drawArc(ret_inner, 200 * 16, 80 * 16)
+        painter.restore()
+
+        # 2. Click / action shockwave ripples
         if self._ripple_t < 1.0:
-            for offset, thickness in ((0.0, 4.0), (0.20, 2.4)):
+            for offset, thickness in ((0.0, 3.6), (0.22, 2.0)):
                 rt = max(0.0, min(1.0, self._ripple_t - offset))
                 if rt <= 0.0:
                     continue
-                radius = 9.0 + rt * 36.0
+                radius = 12.0 + rt * 38.0
                 alpha = int((1.0 - rt) * 245)
                 col = QColor(self._ripple_color)
                 col.setAlpha(alpha)
@@ -215,78 +234,85 @@ class AICursorOverlay(QWidget):
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawEllipse(QPointF(ox, oy), radius, radius)
 
-            painter.save()
-            painter.translate(ox, oy)
-            painter.rotate(self._reticle_angle)
-            ret_col = QColor(self._ripple_color)
-            ret_col.setAlpha(int((1.0 - self._ripple_t) * 220))
-            painter.setPen(QPen(ret_col, 2.0))
-            ret_rect = QRectF(-19, -19, 38, 38)
-            painter.drawArc(ret_rect, 0, 58 * 16)
-            painter.drawArc(ret_rect, 120 * 16, 58 * 16)
-            painter.drawArc(ret_rect, 240 * 16, 58 * 16)
-            painter.restore()
-
-        # Soft cyan-blue halo around pointer
-        halo = QRadialGradient(QPointF(ox + 10, oy + 14), 40)
-        halo.setColorAt(0.0, QColor(0, 195, 255, 118))
-        halo.setColorAt(1.0, QColor(0, 110, 255, 0))
+        # 3. Neon Cyberpunk aura around pointer
+        halo = QRadialGradient(QPointF(ox + 10, oy + 14), 42)
+        halo.setColorAt(0.0, QColor(0, 229, 255, int(95 + pulse * 35)))
+        halo.setColorAt(0.55, QColor(0, 110, 255, 45))
+        halo.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.setBrush(halo)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(ox + 10, oy + 14), 40, 40)
+        painter.drawEllipse(QPointF(ox + 10, oy + 14), 42, 42)
 
-        # Large bold neon-blue Stark pointer arrow (tip strictly at ox, oy)
+        # 4. Sharp Cyberpunk J.A.R.V.I.S. neon blade pointer (tip strictly at ox, oy)
         arrow = QPolygonF(
             [
                 QPointF(ox, oy),
-                QPointF(ox, oy + 42),
-                QPointF(ox + 10.5, oy + 32),
-                QPointF(ox + 18.5, oy + 46),
-                QPointF(ox + 24.5, oy + 42),
-                QPointF(ox + 17, oy + 28),
-                QPointF(ox + 30, oy + 28),
+                QPointF(ox + 2, oy + 38),
+                QPointF(ox + 11, oy + 29),
+                QPointF(ox + 18, oy + 43),
+                QPointF(ox + 23, oy + 40),
+                QPointF(ox + 16, oy + 26),
+                QPointF(ox + 28, oy + 25),
             ]
         )
         grad = QLinearGradient(ox, oy, ox + 28, oy + 42)
-        grad.setColorAt(0.0, QColor(102, 236, 255))
-        grad.setColorAt(0.55, QColor(0, 152, 255))
-        grad.setColorAt(1.0, QColor(0, 86, 224))
+        grad.setColorAt(0.0, QColor(145, 248, 255))
+        grad.setColorAt(0.5, QColor(0, 188, 255))
+        grad.setColorAt(1.0, QColor(24, 68, 225))
         painter.setBrush(grad)
         painter.setPen(
             QPen(
-                QColor(240, 252, 255, 250),
-                2.4,
+                QColor(225, 252, 255, 250),
+                2.0,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
+                Qt.PenJoinStyle.MiterJoin,
             )
         )
         painter.drawPolygon(arrow)
+        # Inner cybernetic spine accent
+        painter.setPen(QPen(QColor(255, 72, 185, 200), 1.4))
+        painter.drawLine(QPointF(ox + 4, oy + 8), QPointF(ox + 17, oy + 36))
 
-        # Action / live typing caption pill right beside the blue cursor
-        font = QFont("Segoe UI", 10, QFont.Weight.DemiBold)
+        # 5. Chamfered Cyberpunk HUD action tag right beside cursor
+        font = QFont("Consolas", 9, QFont.Weight.Bold)
         painter.setFont(font)
         fm = QFontMetrics(font)
         display_text = self._label
         if self._typing_active and math.sin(self._blink_phase) > 0:
             display_text = self._label + " |"
         text_w = fm.horizontalAdvance(self._label + " |")
-        pill_x = ox + 36
-        pill_y = oy + 15
-        pill_w = text_w + 28
-        pill_h = 32
-        pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
+        px = ox + 36
+        py = oy + 12
+        pw = text_w + 34
+        ph = 34
+        cut = 8.0
+        tag_poly = QPolygonF(
+            [
+                QPointF(px + cut, py),
+                QPointF(px + pw, py),
+                QPointF(px + pw, py + ph - cut),
+                QPointF(px + pw - cut, py + ph),
+                QPointF(px, py + ph),
+                QPointF(px, py + cut),
+            ]
+        )
+        border_col = QColor(0, 245, 160, 245) if self._typing_active else QColor(0, 229, 255, 245)
+        painter.setBrush(QColor(4, 14, 28, 238))
+        painter.setPen(QPen(border_col, 1.6))
+        painter.drawPolygon(tag_poly)
 
-        border_col = QColor(0, 245, 160, 245) if self._typing_active else QColor(42, 212, 255, 245)
-        painter.setBrush(QColor(5, 18, 34, 245))
-        painter.setPen(QPen(border_col, 1.8))
-        painter.drawRoundedRect(pill_rect, 10.0, 10.0)
-
-        dot_col = QColor(0, 245, 160) if self._typing_active else QColor(0, 229, 255)
-        painter.setBrush(dot_col)
+        # Left neon accent bar + status LED
+        bar_col = QColor(0, 245, 160) if self._typing_active else QColor(255, 64, 180)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(pill_x + 12, pill_y + pill_h / 2.0), 3.6, 3.6)
+        painter.setBrush(bar_col)
+        painter.drawRect(QRectF(px + 3, py + 7, 3.0, ph - 14))
 
-        painter.setPen(QColor(238, 252, 255))
-        text_rect = QRectF(pill_x + 22, pill_y, text_w + 4, pill_h)
-        painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, display_text)
+        painter.setPen(QColor(135, 244, 255))
+        hdr_font = QFont("Consolas", 7, QFont.Weight.Bold)
+        painter.setFont(hdr_font)
+        painter.drawText(QRectF(px + 11, py + 2, pw - 14, 12), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "J.A.R.V.I.S. // LOCK")
+
+        painter.setFont(font)
+        painter.setPen(QColor(240, 252, 255))
+        painter.drawText(QRectF(px + 11, py + 13, text_w + 8, 19), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, display_text)

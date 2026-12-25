@@ -147,6 +147,15 @@ class JarvisConfig:
     max_tool_steps: int = 54
     max_history_turns: int = 12
     recent_folders: list[str] = field(default_factory=list)
+    hud_modules: list[str] = field(
+        default_factory=lambda: [
+            "telemetry_radar",
+            "pc_spec",
+            "weather_yuenlong",
+            "storage_alerts",
+            "controls_ecg",
+        ]
+    )
 
     def has_security_password(self) -> bool:
         return bool(self.security_password_hash and self.security_password_salt)

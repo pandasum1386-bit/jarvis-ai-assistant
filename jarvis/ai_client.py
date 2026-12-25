@@ -129,13 +129,13 @@ class JarvisAIClient:
         watch_block = f"\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
         scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace"
         if is_local:
-            agent = " | AGENT: plan with update_task_plan, verify, loop until done." if getattr(self.config, "agent_mode", False) else ""
+            agent = " | AGENT: SEE->THINK->WONDER->DO in a loop until ALL steps are done; never stop early." if getattr(self.config, "agent_mode", False) else ""
             base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope}."
         else:
             agent = (
-                " | AGENT MODE: 1) Call update_task_plan FIRST to create a step-by-step Task Bar. "
-                "2) Execute & verify each step (capture_screen after opening apps/websites). "
-                "3) Update update_task_plan as steps finish. 4) Loop until EVERY step is 'done'."
+                " | AGENT MODE: 1) Call update_task_plan FIRST. "
+                "2) Loop SEE -> THINK -> WONDER -> DO (capture_screen/verify after actions, fix failures yourself). "
+                "3) Update update_task_plan until EVERY step is 'done'. Never stop after 1 step or ask user to continue."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
@@ -386,6 +386,7 @@ class JarvisAIClient:
 
         tools = _openai_tools(compact=is_local)
         is_reasoner = "reasoner" in self.config.model.lower()
+        is_deepseek = (self.config.provider == "deepseek") or ("deepseek.com" in url)
         is_ollama = (self.config.provider == "ollama") or (":11434" in url)
         char_budget = 4_500 if is_local else 20_000
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
@@ -401,16 +402,18 @@ class JarvisAIClient:
             payload: Dict[str, Any] = {
                 "model": self.config.model,
                 "messages": messages,
-                "max_tokens": min(int(self.config.max_tokens), 768 if is_local else 1536),
+                "max_tokens": min(int(self.config.max_tokens), 768 if is_local else 2048),
+                "stream": False,
             }
             if is_ollama:
                 payload["keep_alive"] = "20m"
             if not is_reasoner:
                 payload["temperature"] = self.config.temperature
+            if tools and (not is_reasoner or is_deepseek):
                 payload["tools"] = tools
                 payload["tool_choice"] = "auto"
 
-            resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            resp = self._http.post(url, headers=headers, json=payload, timeout=120)
             # Auto-recover from local model context-length HTTP 400 by pruning harder and retrying!
             if not resp.ok and self._is_context_length_error(resp):
                 if on_tool_log:
@@ -418,16 +421,16 @@ class JarvisAIClient:
                 char_budget = max(3_500, int(char_budget * 0.55))
                 messages = self._prune_openai_messages(messages, max_chars=char_budget)
                 payload["messages"] = messages
-                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
-                # Fallback 1: endpoint rejected tools/function calling (common on some local models)
-                if "tool" in err_low and "tools" in payload:
+                # Fallback 1: endpoint rejected tools/function calling (common on some local/reasoner models)
+                if ("tool" in err_low or "reasoner" in err_low) and "tools" in payload:
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
-                # Fallback 2: endpoint rejected image_url (text-only local model) -> retry via OCR
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
+                # Fallback 2: endpoint rejected image_url (text-only model) -> retry via OCR
                 if not resp.ok and use_image_vision and image_b64_jpeg and any(
                     k in resp.text.lower() for k in ("image", "vision", "multimodal", "content")
                 ):
@@ -440,20 +443,35 @@ class JarvisAIClient:
                         "content": f"{user_text}\n\n[Screen OCR]\n{ocr_text[:1400]}",
                     }
                     payload["messages"] = messages
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok:
                 raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error_message(resp)}")
 
             data = resp.json()
-            msg = data["choices"][0]["message"]
+            msg = dict(data["choices"][0]["message"])
+            if msg.get("content") is None:
+                msg["content"] = ""
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
-                if (
-                    agent_on
-                    and getattr(executor, "has_unfinished_tasks", lambda: False)()
-                    and agent_nudges < 3
-                ):
+                raw_reply = str(msg.get("content") or "").strip()
+                clean_reply = re.sub(r"(?is)<think>.*?</think>", "", raw_reply).strip() or raw_reply
+                reply_low = clean_reply.lower()
+                has_unfinished = getattr(executor, "has_unfinished_tasks", lambda: False)()
+                asks_to_continue = any(
+                    k in reply_low
+                    for k in (
+                        "would you like me to",
+                        "shall i",
+                        "can i proceed",
+                        "can i do",
+                        "want me to continue",
+                        "next step",
+                        "let me know if you want",
+                        "do you want me to",
+                    )
+                )
+                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 8:
                     agent_nudges += 1
                     reminder = executor.format_task_reminder()
                     messages.append(msg)
@@ -461,15 +479,17 @@ class JarvisAIClient:
                         {
                             "role": "user",
                             "content": (
-                                f"[AGENT TASK REMINDER] You still have unfinished steps in your Task Bar:\n"
+                                "[AGENT LOOP — SEE, THINK, WONDER, DO]\n"
                                 f"{reminder}\n"
-                                "Continue executing tools to finish & verify every remaining step, then call "
-                                "update_task_plan to mark them 'done' before giving your final answer."
+                                "1) SEE: Inspect current state/screen/files.\n"
+                                "2) THINK & WONDER: Figure out what is still unfinished or why a step failed.\n"
+                                "3) DO: Execute the next tools right now and update update_task_plan until ALL steps are 'done'.\n"
+                                "Do NOT stop after one step and do NOT ask the user for permission to continue."
                             ),
                         }
                     )
                     continue
-                return str(msg.get("content") or "").strip() or "(Empty response)"
+                return clean_reply or "(Empty response)"
 
             messages.append(msg)
             pending_screenshots: List[str] = []

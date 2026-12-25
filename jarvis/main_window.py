@@ -329,7 +329,6 @@ class JarvisMainWindow(QMainWindow):
             getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
             getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium") if not getattr(self.config, "speak_english_translate", True) else "",
         )
-        self._voice_chat_active = False
         from .memory import load_chat_history
 
         self.history: List[Dict[str, str]] = (
@@ -377,7 +376,6 @@ class JarvisMainWindow(QMainWindow):
             on_submit=self._send_quick_command,
             on_open_hud=self._restore_from_orb,
             on_toggle_watch=self._toggle_screen_watch,
-            on_toggle_voice_chat=self._toggle_voice_chat,
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
         )
@@ -393,10 +391,8 @@ class JarvisMainWindow(QMainWindow):
             on_open_settings=self._open_settings,
             on_quit=self._quit_app,
             is_watching_cb=lambda: self.screen_watcher.is_watching(),
-            on_toggle_voice_chat=self._toggle_voice_chat,
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
-            is_voice_chat_cb=lambda: self._voice_chat_active,
             is_listen_cb=lambda: bool(self.config.listen_enabled),
             is_sound_cb=lambda: bool(self.config.voice_enabled),
             on_toggle_typing_pet=self._toggle_typing_pet,
@@ -568,7 +564,37 @@ class JarvisMainWindow(QMainWindow):
         tb.addLayout(right_top)
         root_layout.addWidget(top_bezel)
 
-        # --- Main 3-Column Starry Holographic Body (photo-2.png layout) ---
+        # --- Main 3-Column Starry Holographic Body (Modular HUD) ---
+        from .hud_modules import (
+            ChronoTimerWidget,
+            FloatingModuleWindow,
+            NetworkMonitorWidget,
+            PcSpecWidget,
+            QuickNotesWidget,
+            WeatherYuenLongWidget,
+        )
+
+        self._mod_widgets: Dict[str, List[QWidget]] = {}
+        self._mod_labels: Dict[str, str] = {
+            "telemetry_radar": "Telemetry & Radar",
+            "pc_spec": "PC Spec & Usage",
+            "weather_yuenlong": "5-Day Weather (Yuen Long)",
+            "network_mod": "Network Monitor",
+            "chrono_mod": "Mission Chrono",
+            "storage_alerts": "Storage & Alerts",
+            "controls_ecg": "Systems & Controls + ECG",
+            "notes_mod": "Quick Notes",
+        }
+        self._spec_pop_win: Optional[FloatingModuleWindow] = None
+        self._weather_pop_win: Optional[FloatingModuleWindow] = None
+
+        def _reg_mod(mod_id: str, *widgets: QWidget) -> None:
+            self._mod_widgets.setdefault(mod_id, []).extend(widgets)
+            for w in widgets:
+                cb = getattr(w, "close_btn", None)
+                if cb is not None:
+                    cb.clicked.connect(lambda _=False, mid=mod_id: self._set_hud_module(mid, False))
+
         body = QHBoxLayout()
         body.setContentsMargins(2, 2, 2, 2)
         body.setSpacing(14)
@@ -577,17 +603,15 @@ class JarvisMainWindow(QMainWindow):
         left_col = QVBoxLayout()
         left_col.setSpacing(8)
 
-        # 1) 4 Mini Circular Telemetry Rings
+        # Module 1: Telemetry & Radar
         self.mini_rings = MiniRingGaugeWidget()
         self.mini_rings.setFixedWidth(286)
         left_col.addWidget(self.mini_rings)
 
-        # 2) Rotating Radar Sweep
         self.radar_widget = RadarWidget()
         self.radar_widget.setFixedWidth(286)
         left_col.addWidget(self.radar_widget)
 
-        # 3) Minimalist Telemetry Bars (Power/CPU, Memory, Drive C)
         sys_panel = BracketPanel("SYSTEM TELEMETRY", "LIVE", closable=True)
         sys_panel.setFixedWidth(286)
         self._sys_panel = sys_panel
@@ -600,9 +624,31 @@ class JarvisMainWindow(QMainWindow):
         self.telemetry_label.setStyleSheet("color: #7ccbe6; font-family: Consolas; font-size: 9px;")
         sys_panel.body_layout.addWidget(self.telemetry_label)
         left_col.addWidget(sys_panel)
+        _reg_mod("telemetry_radar", self.mini_rings, self.radar_widget, sys_panel)
 
-        # 4) Voice & System Recognition Log
-        voice_panel = BracketPanel("VOICE RECOGNITION LOG", "WHISPER + PIPER", closable=True)
+        # Module 2: PC Spec & Usage (with pop-out window button)
+        pc_panel = BracketPanel("PC SPEC & USAGE", "HARDWARE", closable=True)
+        pc_panel.setFixedWidth(286)
+        pc_panel.body_layout.addWidget(PcSpecWidget(on_popout=self._open_pc_spec_window))
+        left_col.addWidget(pc_panel)
+        _reg_mod("pc_spec", pc_panel)
+
+        # Module 3: Network Monitor
+        net_panel = BracketPanel("NETWORK UPLINK", "LIVE", closable=True)
+        net_panel.setFixedWidth(286)
+        net_panel.body_layout.addWidget(NetworkMonitorWidget())
+        left_col.addWidget(net_panel)
+        _reg_mod("network_mod", net_panel)
+
+        # Module 4: Mission Chrono
+        chrono_panel = BracketPanel("MISSION CHRONO", "TIMER", closable=True)
+        chrono_panel.setFixedWidth(286)
+        chrono_panel.body_layout.addWidget(ChronoTimerWidget())
+        left_col.addWidget(chrono_panel)
+        _reg_mod("chrono_mod", chrono_panel)
+
+        # Voice & System Recognition Log (always available on left)
+        voice_panel = BracketPanel("SYSTEM & AUDIO LOG", "WHISPER + PIPER", closable=False)
         voice_panel.setFixedWidth(286)
         self._voice_panel = voice_panel
         self.voice_wave = VoiceWaveWidget()
@@ -611,27 +657,19 @@ class JarvisMainWindow(QMainWindow):
         self.voice_state_label.setStyleSheet("color: #bdefff; font-family: Consolas; font-size: 9px;")
         voice_panel.body_layout.addWidget(self.voice_state_label)
 
-        voice_row = QHBoxLayout()
-        voice_row.setSpacing(4)
-        self.voice_chat_btn = QPushButton("VOICE CHAT: OFF")
-        self.voice_chat_btn.setToolTip("Hands-free talk with ANY AI using Whisper + Piper/JARVIS voice")
-        self.voice_chat_btn.clicked.connect(self._toggle_voice_chat)
-        self.interrupt_btn = QPushButton("STOP TALK")
-        self.interrupt_btn.setEnabled(False)
-        self.interrupt_btn.setFixedWidth(78)
-        self.interrupt_btn.clicked.connect(self._interrupt_live)
-        voice_row.addWidget(self.voice_chat_btn)
-        voice_row.addWidget(self.interrupt_btn)
-        voice_panel.body_layout.addLayout(voice_row)
-
         audio_row = QHBoxLayout()
         audio_row.setSpacing(4)
         self.listen_btn = QPushButton("MIC LISTEN: ON")
         self.listen_btn.clicked.connect(self._toggle_listen)
         self.sound_btn = QPushButton("SOUND: OFF")
         self.sound_btn.clicked.connect(self._toggle_sound)
+        self.interrupt_btn = QPushButton("STOP")
+        self.interrupt_btn.setEnabled(False)
+        self.interrupt_btn.setFixedWidth(54)
+        self.interrupt_btn.clicked.connect(self._interrupt_live)
         audio_row.addWidget(self.listen_btn)
         audio_row.addWidget(self.sound_btn)
+        audio_row.addWidget(self.interrupt_btn)
         voice_panel.body_layout.addLayout(audio_row)
 
         self.tool_log = QTextBrowser()
@@ -647,38 +685,43 @@ class JarvisMainWindow(QMainWindow):
         center_col = QVBoxLayout()
         center_col.setSpacing(6)
 
-        # Centerpiece: photo-1.jpg J.A.R.V.I.S. holographic core inside corner targeting brackets
         self.holo_core = ReactorFrameWidget(reactor_size=268)
         self.reactor = self.holo_core
         center_col.addWidget(self.holo_core, stretch=3)
 
-        # Quick center pills right below core (OPEN FILE | SYSTEM LOG | VOICE CHAT) like photo-2.png
+        # Quick center pills (OPEN FILE | SYSTEM LOG | HUD MODULES | PC SPEC | WEATHER | MINI ORB)
         center_pills = QHBoxLayout()
         center_pills.addStretch()
         open_file_pill = QPushButton("OPEN FILE")
         open_file_pill.setFixedHeight(28)
-        open_file_pill.setMinimumWidth(118)
         open_file_pill.clicked.connect(self._choose_workspace)
         self.chat_toggle_btn = QPushButton("SYSTEM LOG")
         self.chat_toggle_btn.setFixedHeight(28)
-        self.chat_toggle_btn.setMinimumWidth(118)
         self.chat_toggle_btn.clicked.connect(self._toggle_chat_overlay)
+        self.modules_btn = QPushButton("HUD MODULES ▾")
+        self.modules_btn.setFixedHeight(28)
+        self.modules_btn.setToolTip("Show / hide / swap HUD modules")
+        self.modules_btn.clicked.connect(self._open_modules_menu)
+        spec_win_btn = QPushButton("PC SPEC")
+        spec_win_btn.setFixedHeight(28)
+        spec_win_btn.setToolTip("Open PC Spec & Usage Window")
+        spec_win_btn.clicked.connect(self._open_pc_spec_window)
+        weather_win_btn = QPushButton("YL WEATHER")
+        weather_win_btn.setFixedHeight(28)
+        weather_win_btn.setToolTip("Open 5-Day Yuen Long Weather Window")
+        weather_win_btn.clicked.connect(self._open_weather_window)
         orb_pill = QPushButton("MINI ORB")
         orb_pill.setFixedHeight(28)
-        orb_pill.setMinimumWidth(96)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        center_pills.addWidget(open_file_pill)
-        center_pills.addWidget(self.chat_toggle_btn)
-        center_pills.addWidget(orb_pill)
+        for btn in (open_file_pill, self.chat_toggle_btn, self.modules_btn, spec_win_btn, weather_win_btn, orb_pill):
+            center_pills.addWidget(btn)
         center_pills.addStretch()
         center_col.addLayout(center_pills)
 
-        # Live Agent Mode Task Bar (shows plan, active step & progress when Agent Mode is ON)
         self.agent_task_bar = AgentTaskBarWidget()
         self.agent_task_bar.setVisible(bool(self.config.agent_mode))
         center_col.addWidget(self.agent_task_bar)
 
-        # Translucent Chat Transcript Panel (toggleable with SYSTEM LOG button)
         self.chat_overlay = QFrame()
         self.chat_overlay.setObjectName("chatOverlay")
         co_layout = QVBoxLayout(self.chat_overlay)
@@ -691,7 +734,6 @@ class JarvisMainWindow(QMainWindow):
         self.chat_view.setMinimumHeight(130)
         co_layout.addWidget(self.chat_view, stretch=1)
 
-        # Attachment preview bar (hidden when no image attached)
         self.attach_bar = QFrame()
         self.attach_bar.setObjectName("card")
         self.attach_bar.setVisible(False)
@@ -716,14 +758,20 @@ class JarvisMainWindow(QMainWindow):
         right_col = QVBoxLayout()
         right_col.setSpacing(8)
 
-        # 1) Top-Right Large Circular INTEGRITY Ring
         ring_row = QHBoxLayout()
         ring_row.addStretch()
         self.big_core_ring = BigCoreRingWidget()
         ring_row.addWidget(self.big_core_ring)
         right_col.addLayout(ring_row)
 
-        # 2) Corner-Bracketed TODAY & STORAGE Panel
+        # Module 5: 5-Day Yuen Long Weather
+        weather_panel = BracketPanel("YUEN LONG WEATHER", "5-DAY", closable=True)
+        weather_panel.setFixedWidth(286)
+        weather_panel.body_layout.addWidget(WeatherYuenLongWidget(on_popout=self._open_weather_window))
+        right_col.addWidget(weather_panel)
+        _reg_mod("weather_yuenlong", weather_panel)
+
+        # Module 6: Storage & Alerts
         today_panel = BracketPanel("TODAY & STORAGE", datetime.now().strftime("%a %d %b"), closable=True)
         today_panel.setFixedWidth(286)
         self._today_panel = today_panel
@@ -744,8 +792,9 @@ class JarvisMainWindow(QMainWindow):
         self._storage_panel = today_panel
         today_panel.body_layout.addWidget(self.storage_3d)
         right_col.addWidget(today_panel)
+        _reg_mod("storage_alerts", today_panel)
 
-        # 3) Corner-Bracketed SYSTEMS & CONTROLS Panel (ALL functions preserved!)
+        # Module 7: Systems & Controls + ECG
         ctrl_panel = BracketPanel("SYSTEMS & CONTROLS", "ACTIVE", closable=True)
         ctrl_panel.setFixedWidth(286)
         self._ctrl_panel = ctrl_panel
@@ -798,13 +847,21 @@ class JarvisMainWindow(QMainWindow):
         ctrl_panel.body_layout.addLayout(grid)
         right_col.addWidget(ctrl_panel)
 
+        # Module 8: Quick Notes
+        notes_panel = BracketPanel("QUICK NOTES", "SCRATCHPAD", closable=True)
+        notes_panel.setFixedWidth(286)
+        notes_panel.body_layout.addWidget(QuickNotesWidget())
+        right_col.addWidget(notes_panel)
+        _reg_mod("notes_mod", notes_panel)
+
         right_col.addStretch()
 
-        # 4) Bottom-Right Animated ECG Pulse Waveform
         self.ecg_wave = EcgWaveWidget()
         self.ecg_wave.setFixedWidth(286)
         right_col.addWidget(self.ecg_wave)
+        _reg_mod("controls_ecg", ctrl_panel, self.ecg_wave)
 
+        self._apply_hud_modules()
         body.addLayout(right_col)
         root_layout.addLayout(body, stretch=1)
 
@@ -876,6 +933,62 @@ class JarvisMainWindow(QMainWindow):
         vis = not self.chat_overlay.isVisible()
         self.chat_overlay.setVisible(vis)
         self.chat_toggle_btn.setText("HIDE LOG" if vis else "SYSTEM LOG")
+
+    def _apply_hud_modules(self) -> None:
+        active = set(getattr(self.config, "hud_modules", []) or [])
+        for mod_id, widgets in getattr(self, "_mod_widgets", {}).items():
+            vis = mod_id in active
+            for w in widgets:
+                w.setVisible(vis)
+
+    def _set_hud_module(self, mod_id: str, enabled: bool) -> None:
+        mods = list(getattr(self.config, "hud_modules", []) or [])
+        if enabled and mod_id not in mods:
+            mods.append(mod_id)
+        elif not enabled and mod_id in mods:
+            mods.remove(mod_id)
+        self.config.hud_modules = mods
+        save_config(self.config)
+        self._apply_hud_modules()
+
+    def _open_modules_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        active = set(getattr(self.config, "hud_modules", []) or [])
+        for mod_id, label in getattr(self, "_mod_labels", {}).items():
+            act = QAction(label, menu)
+            act.setCheckable(True)
+            act.setChecked(mod_id in active)
+            act.triggered.connect(lambda checked, mid=mod_id: self._set_hud_module(mid, checked))
+            menu.addAction(act)
+        menu.addSeparator()
+        act_spec = QAction("Open PC Spec & Usage Window", menu)
+        act_spec.triggered.connect(self._open_pc_spec_window)
+        menu.addAction(act_spec)
+        act_weather = QAction("Open 5-Day Yuen Long Weather Window", menu)
+        act_weather.triggered.connect(self._open_weather_window)
+        menu.addAction(act_weather)
+        menu.exec(self.modules_btn.mapToGlobal(self.modules_btn.rect().bottomLeft()))
+
+    def _open_pc_spec_window(self) -> None:
+        if getattr(self, "_spec_pop_win", None) is None:
+            from .hud_modules import FloatingModuleWindow, PcSpecWidget
+
+            self._spec_pop_win = FloatingModuleWindow("PC SPEC & USAGE // J.A.R.V.I.S.", PcSpecWidget())
+        self._spec_pop_win.show_animated()
+
+    def _open_weather_window(self) -> None:
+        if getattr(self, "_weather_pop_win", None) is None:
+            from .hud_modules import FloatingModuleWindow, WeatherYuenLongWidget
+
+            self._weather_pop_win = FloatingModuleWindow("YUEN LONG 5-DAY WEATHER // HK", WeatherYuenLongWidget())
+        self._weather_pop_win.show_animated()
 
     def _focus_prompt_and_chat(self) -> None:
         if not self.chat_overlay.isVisible():
@@ -1089,7 +1202,6 @@ class JarvisMainWindow(QMainWindow):
         watching = self.screen_watcher.is_watching()
         agent_on = bool(self.config.agent_mode)
         full_pc = bool(self.config.full_pc_access)
-        voice_on = bool(self._voice_chat_active)
         listen_on = bool(self.config.listen_enabled)
         sound_on = bool(self.config.voice_enabled)
         self.reactor.set_watching(watching)
@@ -1100,17 +1212,9 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.set_status(
             self.reactor.state(),
             watching,
-            voice_chat_on=voice_on,
             listen_on=listen_on,
             sound_on=sound_on,
         )
-        if getattr(self, "voice_chat_btn", None) is not None:
-            self.voice_chat_btn.setText("VOICE CHAT: ON" if voice_on else "VOICE CHAT: OFF")
-            self.voice_chat_btn.setStyleSheet(
-                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
-                if voice_on
-                else ""
-            )
         if getattr(self, "listen_btn", None) is not None:
             self.listen_btn.setText("MIC LISTEN: ON" if listen_on else "MIC LISTEN: OFF")
             self.listen_btn.setStyleSheet(
@@ -1403,7 +1507,6 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.set_status(
             state,
             self.screen_watcher.is_watching(),
-            voice_chat_on=self._voice_chat_active,
             listen_on=bool(self.config.listen_enabled),
             sound_on=bool(self.config.voice_enabled),
         )
@@ -1608,7 +1711,6 @@ class JarvisMainWindow(QMainWindow):
     def _toggle_listen(self) -> None:
         self.config.listen_enabled = not self.config.listen_enabled
         if not self.config.listen_enabled:
-            self._voice_chat_active = False
             if not self._busy and not self.voice.is_speaking():
                 self._set_status("NOMINAL")
             self._append_tool_log("mic_listen", "Microphone listening DISABLED (muted)")
@@ -1629,32 +1731,6 @@ class JarvisMainWindow(QMainWindow):
             )
         save_config(self.config)
         self._sync_watch_ui()
-
-    def _toggle_voice_chat(self) -> None:
-        if self._voice_chat_active:
-            self._voice_chat_active = False
-            self.voice.stop()
-            self.interrupt_btn.setEnabled(False)
-            self._set_status("NOMINAL")
-            self._append_tool_log("voice_chat", "Hands-free Voice Chat stopped")
-            self._sync_watch_ui()
-            return
-
-        self.config.listen_enabled = True
-        self.config.voice_enabled = True
-        save_config(self.config)
-
-        self._voice_chat_active = True
-        self._sync_watch_ui()
-        self._append_tool_log(
-            "voice_chat",
-            f"Hands-free Voice Chat ON (Whisper: {self.config.whisper_model}, TTS: {self.config.tts_engine})",
-        )
-        self._append_system_banner(
-            f"Voice Chat ON — faster-whisper ({self.config.whisper_model}) + {self.config.tts_engine.upper()} TTS "
-            f"with {self.config.provider} / {self.config.model}."
-        )
-        self._voice_listen()
 
     def _voice_listen(self) -> None:
         if not self.config.listen_enabled:
@@ -1687,27 +1763,17 @@ class JarvisMainWindow(QMainWindow):
         if text:
             self.input_box.setPlainText(text)
             self._send_message()
-        elif self._voice_chat_active and self.config.listen_enabled and not self._busy:
-            QTimer.singleShot(350, self._voice_listen)
 
     def _on_voice_error(self, message: str) -> None:
         self.mic_btn.setEnabled(bool(self.config.listen_enabled) and not self._busy)
         self._on_mic_level(0.0)
         self._set_status("NOMINAL")
-        if self._voice_chat_active and self.config.listen_enabled and "timeout" in message.lower():
-            QTimer.singleShot(400, self._voice_listen)
-            return
-        if self._voice_chat_active and ("no module named" in message.lower() or "requires sounddevice" in message.lower()):
-            self._voice_chat_active = False
-            self._sync_watch_ui()
         self._append_system_banner(f"Voice input unavailable: {message}")
 
     def _on_tts_finished(self) -> None:
         self.interrupt_btn.setEnabled(self.voice.is_speaking())
         if not self._busy:
             self._set_status("NOMINAL")
-        if self._voice_chat_active and self.config.listen_enabled and not self._busy:
-            QTimer.singleShot(350, self._voice_listen)
 
     # ------------------------------------------------------------------
     # Thread-safe callbacks for ToolExecutor
@@ -1842,7 +1908,7 @@ class JarvisMainWindow(QMainWindow):
             self.quick_bar.show_reply(reply)
             if not self.quick_bar.isVisible():
                 self.quick_bar.show_near(self.mini_orb.pos() if self.mini_orb.isVisible() else None)
-        if self.config.voice_enabled or self._voice_chat_active:
+        if self.config.voice_enabled:
             self._set_status("SPEAKING")
             self.interrupt_btn.setEnabled(True)
             pref_cn = "zh" if ("mandarin" in self.config.preferred_language.lower() or self.config.voice_chat_lang.startswith("zh-")) else "yue"
@@ -1884,7 +1950,6 @@ class JarvisMainWindow(QMainWindow):
             event.ignore()
             self._collapse_to_orb()
             return
-        self._voice_chat_active = False
         self.voice.stop()
         self._hotkey.stop()
         self._key_pet_listener.stop()
