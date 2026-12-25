@@ -487,11 +487,16 @@ class SettingsDialog(QDialog):
             "Ask 'Should I do that, Sir?' before actions (uncheck for Always Permit; Delete & Send still locked!)"
         )
         self.confirm_pc_chk.setChecked(self._config.confirm_pc_actions)
+        self.typing_pet_chk = QCheckBox(
+            "Enable Desktop Typing Pet & Virtual Keyboard below Orb (animates & shows what you type)"
+        )
+        self.typing_pet_chk.setChecked(bool(getattr(self._config, "typing_pet_enabled", False)))
         layout.addWidget(self.agent_mode_chk)
         layout.addWidget(self.full_pc_chk)
         layout.addWidget(self.allow_pc_chk)
         layout.addWidget(self.virtual_cursor_chk)
         layout.addWidget(self.confirm_pc_chk)
+        layout.addWidget(self.typing_pet_chk)
 
         # Security Password for blocking external sends to any human or bot
         pw_row = QHBoxLayout()
@@ -716,6 +721,7 @@ class SettingsDialog(QDialog):
         self._config.allow_pc_control = self.allow_pc_chk.isChecked()
         self._config.virtual_cursor_only = self.virtual_cursor_chk.isChecked()
         self._config.confirm_pc_actions = self.confirm_pc_chk.isChecked()
+        self._config.typing_pet_enabled = self.typing_pet_chk.isChecked()
         self._config.allowed_apps = self.allowed_apps_edit.toPlainText().strip()
         self._config.blocked_apps = self.blocked_apps_edit.toPlainText().strip()
         self._config.allowed_domains = self.allowed_domains_edit.toPlainText().strip()

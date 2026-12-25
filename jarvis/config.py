@@ -127,6 +127,7 @@ class JarvisConfig:
     allow_pc_control: bool = False
     virtual_cursor_only: bool = False  # When False, performs real mouse clicks & real keyboard typing alongside blue cursor FX
     confirm_pc_actions: bool = True
+    typing_pet_enabled: bool = False  # Show Kuro-cat desktop pet & live virtual keyboard below Orb
     allowed_apps: str = "chrome, edge, firefox, notepad, calc, explorer, code, spotify, paint, word, excel"
     blocked_apps: str = "cmd, powershell, pwsh, regedit, taskmgr, diskpart, format, wscript, cscript"
     allowed_domains: str = ""

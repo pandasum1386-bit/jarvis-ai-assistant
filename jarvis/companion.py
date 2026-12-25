@@ -322,6 +322,9 @@ class FloatingOrbWindow(QWidget):
         is_voice_chat_cb: Optional[Callable[[], bool]] = None,
         is_listen_cb: Optional[Callable[[], bool]] = None,
         is_sound_cb: Optional[Callable[[], bool]] = None,
+        on_toggle_typing_pet: Optional[Callable[[], None]] = None,
+        is_typing_pet_cb: Optional[Callable[[], bool]] = None,
+        on_orb_moved: Optional[Callable[[QPoint], None]] = None,
     ) -> None:
         super().__init__(None)
         self._on_quick_ask = on_quick_ask
@@ -339,6 +342,9 @@ class FloatingOrbWindow(QWidget):
         self._is_voice_chat_cb = is_voice_chat_cb or (lambda: False)
         self._is_listen_cb = is_listen_cb or (lambda: True)
         self._is_sound_cb = is_sound_cb or (lambda: False)
+        self._on_toggle_typing_pet = on_toggle_typing_pet
+        self._is_typing_pet_cb = is_typing_pet_cb or (lambda: False)
+        self._on_orb_moved = on_orb_moved
 
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
@@ -590,6 +596,8 @@ class FloatingOrbWindow(QWidget):
         if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_pos)
             self._moved = True
+            if self._on_orb_moved:
+                self._on_orb_moved(self.pos())
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -625,6 +633,13 @@ class FloatingOrbWindow(QWidget):
         act_watch.setChecked(self._is_watching_cb())
         act_watch.triggered.connect(self._on_toggle_watch)
         menu.addAction(act_watch)
+
+        if self._on_toggle_typing_pet:
+            act_pet = QAction("Desktop Typing Pet (Virtual Keyboard)", menu)
+            act_pet.setCheckable(True)
+            act_pet.setChecked(self._is_typing_pet_cb())
+            act_pet.triggered.connect(self._on_toggle_typing_pet)
+            menu.addAction(act_pet)
 
         if self._on_toggle_voice_chat:
             act_voice = QAction(

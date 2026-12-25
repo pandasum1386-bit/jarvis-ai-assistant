@@ -56,6 +56,7 @@ from .screen_capture import capture_screen, load_image_file
 from .screen_watcher import ScreenWatcher
 from .settings_dialog import SettingsDialog
 from .tools import ToolExecutor, validate_http_url
+from .typing_pet import GlobalKeyboardPetListener, VirtualKeyboardPetWidget
 from .voice import VoiceEngine, listen_once
 
 MAIN_QSS = """
@@ -376,6 +377,10 @@ class JarvisMainWindow(QMainWindow):
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
         )
+        self.typing_pet = VirtualKeyboardPetWidget()
+        self._key_pet_listener = GlobalKeyboardPetListener(self)
+        self._key_pet_listener.key_pressed.connect(self.typing_pet.on_key_pressed)
+
         self.mini_orb = FloatingOrbWindow(
             on_quick_ask=self._toggle_quick_bar,
             on_open_hud=self._restore_from_orb,
@@ -392,6 +397,9 @@ class JarvisMainWindow(QMainWindow):
             is_voice_chat_cb=lambda: self._voice_chat_active,
             is_listen_cb=lambda: bool(self.config.listen_enabled),
             is_sound_cb=lambda: bool(self.config.voice_enabled),
+            on_toggle_typing_pet=self._toggle_typing_pet,
+            is_typing_pet_cb=lambda: bool(getattr(self.config, "typing_pet_enabled", False)),
+            on_orb_moved=lambda pos: self.typing_pet.anchor_below(pos) if self.typing_pet.isVisible() else None,
         )
 
         self._build_ui()
@@ -403,6 +411,7 @@ class JarvisMainWindow(QMainWindow):
         # Start Always-On Screen Watch if enabled
         if self.config.screen_watch_enabled:
             self.screen_watcher.start()
+        self._apply_typing_pet_state()
         self._sync_watch_ui()
 
         # Start Windows global hotkey (Ctrl+Shift+J)
@@ -802,6 +811,11 @@ class JarvisMainWindow(QMainWindow):
         grid.addWidget(web_btn, 5, 0)
         grid.addWidget(clear_btn, 5, 1)
 
+        self.key_pet_btn = QPushButton("KEY PET: OFF")
+        self.key_pet_btn.setToolTip("Show Kuro-Cat Desktop Pet & Live Virtual Keyboard below the small Orb when typing")
+        self.key_pet_btn.clicked.connect(self._toggle_typing_pet)
+        grid.addWidget(self.key_pet_btn, 6, 0, 1, 2)
+
         ctrl_panel.body_layout.addLayout(grid)
         right_col.addWidget(ctrl_panel)
         right_col.addStretch()
@@ -1173,8 +1187,34 @@ class JarvisMainWindow(QMainWindow):
                 if pc_on
                 else ""
             )
+        pet_on = bool(getattr(self.config, "typing_pet_enabled", False))
+        if getattr(self, "key_pet_btn", None) is not None:
+            self.key_pet_btn.setText("KEY PET: ON" if pet_on else "KEY PET: OFF")
+            self.key_pet_btn.setStyleSheet(
+                "background-color: rgba(6, 36, 56, 235); color: #7fe6ff; border: 1px solid rgba(0, 212, 255, 0.85);"
+                if pet_on
+                else ""
+            )
         if getattr(self, "_tray_watch_action", None) is not None:
             self._tray_watch_action.setChecked(watching)
+
+    def _toggle_typing_pet(self) -> None:
+        self.config.typing_pet_enabled = not bool(getattr(self.config, "typing_pet_enabled", False))
+        save_config(self.config)
+        self._apply_typing_pet_state()
+        self._sync_watch_ui()
+        state = "ON" if self.config.typing_pet_enabled else "OFF"
+        self._append_tool_log("typing_pet", f"Desktop Typing Pet & Virtual Keyboard set to {state}")
+
+    def _apply_typing_pet_state(self) -> None:
+        enabled = bool(getattr(self.config, "typing_pet_enabled", False))
+        if enabled:
+            self._key_pet_listener.start()
+            if self.mini_orb.isVisible():
+                self.typing_pet.animate_show(self.mini_orb.pos())
+        else:
+            self._key_pet_listener.stop()
+            self.typing_pet.animate_hide()
 
     def _on_watch_snapshot(self, label: str) -> None:
         if not self._busy:
@@ -1264,6 +1304,9 @@ class JarvisMainWindow(QMainWindow):
             self.hide()
             self.setWindowOpacity(1.0)
             self.mini_orb.animate_show()
+            if getattr(self.config, "typing_pet_enabled", False):
+                self._key_pet_listener.start()
+                self.typing_pet.animate_show(self.mini_orb.pos())
 
         anim.finished.connect(_finish_collapse)
         self._fade_anim = anim
@@ -1271,6 +1314,7 @@ class JarvisMainWindow(QMainWindow):
 
     def _restore_from_orb(self) -> None:
         self.quick_bar.animate_hide()
+        self.typing_pet.animate_hide()
         self.mini_orb.animate_hide()
         self._shown_once = True
         self.setWindowOpacity(0.0)
@@ -1933,6 +1977,7 @@ class JarvisMainWindow(QMainWindow):
         self.interrupt_btn.setEnabled(self.voice.is_speaking())
         self._set_status("NOMINAL")
         self._sync_watch_ui()
+        self._apply_typing_pet_state()
         self._refresh_model_badge()
 
     def closeEvent(self, event) -> None:
@@ -1944,11 +1989,13 @@ class JarvisMainWindow(QMainWindow):
         self._voice_chat_active = False
         self.voice.stop()
         self._hotkey.stop()
+        self._key_pet_listener.stop()
         self.screen_watcher.stop()
         if self._live_session and self._live_session.is_running():
             self._live_session.stop()
         self.ai_cursor.close()
         self.quick_bar.close()
+        self.typing_pet.close()
         self.mini_orb.close()
         if getattr(self, "tray_icon", None) is not None:
             self.tray_icon.hide()
