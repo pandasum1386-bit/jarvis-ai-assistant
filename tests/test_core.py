@@ -310,7 +310,7 @@ class TestPersonalCompanionAndWatcher(unittest.TestCase):
             user_profile="Building a personal JARVIS AI assistant in Hong Kong.",
         )
         ctx = build_context_block(cfg)
-        self.assertIn("User Name: Tony", ctx)
+        self.assertIn("User:Tony", ctx)
         self.assertIn("Cantonese", ctx)
         self.assertIn("Hong Kong", ctx)
 
