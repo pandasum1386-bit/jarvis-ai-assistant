@@ -327,6 +327,91 @@ def drag_mouse_smooth(
     return f"Dragged mouse from ({sx}, {sy}) to ({ex}, {ey})."
 
 
+def click_mouse_virtual(
+    x: Optional[int] = None,
+    y: Optional[int] = None,
+    button: str = "left",
+    double: bool = False,
+) -> str:
+    """Click at (x, y) via real Win32 SendInput while immediately restoring the user's real mouse cursor."""
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("PC cursor control is only available on Windows.")
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+
+    orig_x, orig_y = get_cursor_pos()
+    if x is not None and y is not None:
+        sw, sh = get_screen_size()
+        tx = max(0, min(int(x), sw - 1))
+        ty = max(0, min(int(y), sh - 1))
+    else:
+        tx, ty = orig_x, orig_y
+
+    btn = (button or "left").lower().strip()
+    if btn == "right":
+        down, up = 0x0008, 0x0010
+    elif btn == "middle":
+        down, up = 0x0020, 0x0040
+    else:
+        down, up = 0x0002, 0x0004
+        btn = "left"
+
+    try:
+        user32.SetCursorPos(tx, ty)
+        time.sleep(0.015)
+        clicks = 2 if double else 1
+        for i in range(clicks):
+            _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, down, 0, 0)))])
+            time.sleep(0.02)
+            _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, up, 0, 0)))])
+            if clicks == 2 and i == 0:
+                time.sleep(0.05)
+        time.sleep(0.015)
+    finally:
+        user32.SetCursorPos(orig_x, orig_y)
+
+    kind = "Double-clicked" if double else "Clicked"
+    return f"Blue virtual mouse {kind.lower()} {btn} at ({tx}, {ty}) (real mouse kept free)."
+
+
+def drag_mouse_virtual(
+    start_x: int,
+    start_y: int,
+    end_x: int,
+    end_y: int,
+) -> str:
+    """Drag from (start_x, start_y) to (end_x, end_y) via SendInput and restore the user's real cursor."""
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("PC cursor drag control is only available on Windows.")
+    import ctypes
+
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+    sw, sh = get_screen_size()
+    sx = max(0, min(int(start_x), sw - 1))
+    sy = max(0, min(int(start_y), sh - 1))
+    ex = max(0, min(int(end_x), sw - 1))
+    ey = max(0, min(int(end_y), sh - 1))
+
+    orig_x, orig_y = get_cursor_pos()
+    try:
+        user32.SetCursorPos(sx, sy)
+        time.sleep(0.02)
+        _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, 0x0002, 0, 0)))])
+        time.sleep(0.03)
+        user32.SetCursorPos(ex, ey)
+        time.sleep(0.03)
+        _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, 0x0004, 0, 0)))])
+        time.sleep(0.015)
+    finally:
+        user32.SetCursorPos(orig_x, orig_y)
+    return f"Blue virtual mouse dragged from ({sx}, {sy}) to ({ex}, {ey}) (real mouse kept free)."
+
+
 def scroll_screen(amount: int) -> str:
     """Scroll vertically: positive = up, negative = down (e.g. -5 or 5)."""
     if not sys.platform.startswith("win"):

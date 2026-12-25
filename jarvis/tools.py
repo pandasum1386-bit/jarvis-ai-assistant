@@ -927,11 +927,11 @@ class ToolExecutor:
         click_fx = "double" if double else button
         self._emit_cursor(cx, cy, caption, click_fx)
         cfg = self.get_config() if self.get_config else None
-        if cfg and getattr(cfg, "virtual_cursor_only", True):
-            return (
-                f"Animated dedicated BLUE AI cursor: {caption}. "
-                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON."
-            )
+        if cfg and getattr(cfg, "virtual_cursor_only", False):
+            from .pc_control import click_mouse_virtual
+
+            res = click_mouse_virtual(x=cx, y=cy, button=button, double=double)
+            return f"{res} ({what})" if what else res
         from .pc_control import click_mouse
 
         return f"{click_mouse(x=cx, y=cy, button=button, double=double)} ({what})" if what else click_mouse(x=cx, y=cy, button=button, double=double)
@@ -946,14 +946,13 @@ class ToolExecutor:
         if deny:
             return deny
         self._emit_cursor(sx, sy, f"開始拖曳：{what}", "drag")
-        _time.sleep(0.28)
+        _time.sleep(0.16)
         self._emit_cursor(ex, ey, f"拖曳至終點：{what}", "drag")
         cfg = self.get_config() if self.get_config else None
-        if cfg and getattr(cfg, "virtual_cursor_only", True):
-            return (
-                f"Animated dedicated BLUE AI cursor drag: {what}. "
-                "Real mouse was kept free because 'Virtual Blue Cursor Only' is ON."
-            )
+        if cfg and getattr(cfg, "virtual_cursor_only", False):
+            from .pc_control import drag_mouse_virtual
+
+            return drag_mouse_virtual(sx, sy, ex, ey)
         from .pc_control import drag_mouse_smooth
 
         return drag_mouse_smooth(sx, sy, ex, ey)
@@ -969,36 +968,35 @@ class ToolExecutor:
         deny = self._require_pc_control(f"Should I type into {what or 'active window'}, Sir?\n{preview}")
         if deny:
             return deny
-        from .pc_control import click_mouse, type_text_unicode
+        from .pc_control import click_mouse, click_mouse_virtual, type_text_unicode
 
         cfg = self.get_config() if self.get_config else None
-        virtual_only = bool(cfg and getattr(cfg, "virtual_cursor_only", True))
+        virtual_only = bool(cfg and getattr(cfg, "virtual_cursor_only", False))
 
         if tx is not None and ty is not None:
             cx, cy = tx, ty
             self._emit_cursor(cx, cy, f"點擊輸入框：{what or '目標欄位'}", "left")
-            if not virtual_only:
+            if virtual_only:
+                click_mouse_virtual(x=cx, y=cy, button="left", double=False)
+            else:
                 click_mouse(x=cx, y=cy, button="left", double=False)
-            _time.sleep(0.38)
+            _time.sleep(0.15)
         else:
             cx, cy = self._cursor_anchor(0.5, 0.45)
 
-        # Clearly visible character-by-character live typing preview beside the blue cursor!
+        # Snappy live typing preview beside the blue cursor (~0.3s max)
         prefix = f"正在輸入({what})：" if what else "正在輸入："
         if text:
             total = len(text)
-            step = 1 if total <= 20 else max(1, total // 18)
-            delay = 0.14 if total <= 12 else (0.08 if total <= 30 else 0.045)
+            step = max(1, total // 8)
             for idx in range(0, total, step):
                 shown = text[: idx + step]
                 tail = shown[-30:]
                 self._emit_cursor(cx, cy, f"{prefix}{tail}", "type")
-                _time.sleep(delay)
+                _time.sleep(0.03)
         else:
             self._emit_cursor(cx, cy, f"{prefix}(empty)", "type")
 
-        if virtual_only:
-            return f"Previewed live typing '{preview}' beside the blue AI cursor (virtual-only mode)."
         return type_text_unicode(text)
 
     def _tool_press_hotkey(self, args: Dict[str, Any]) -> str:

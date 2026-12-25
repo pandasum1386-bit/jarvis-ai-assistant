@@ -80,6 +80,7 @@ class JarvisAIClient:
 
     def __init__(self, config: JarvisConfig) -> None:
         self.config = config
+        self._http = requests.Session()
 
     MAX_TOOL_RESULT_CHARS = 2200
 
@@ -336,10 +337,11 @@ class JarvisAIClient:
 
         tools = _openai_tools()
         is_reasoner = "reasoner" in self.config.model.lower()
-        char_budget = 10_000 if self.config.is_local_provider() else 28_000
+        is_local = self.config.is_local_provider()
+        is_ollama = (self.config.provider == "ollama") or (":11434" in url)
+        char_budget = 7_500 if is_local else 20_000
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
-        last_sig: Optional[str] = None
-        repeat_count = 0
+        recent_sigs: List[str] = []
         executed_log: List[str] = []
 
         for _step in range(max(1, int(step_limit))):
@@ -349,14 +351,16 @@ class JarvisAIClient:
             payload: Dict[str, Any] = {
                 "model": self.config.model,
                 "messages": messages,
-                "max_tokens": self.config.max_tokens,
+                "max_tokens": min(int(self.config.max_tokens), 1536),
             }
+            if is_ollama:
+                payload["keep_alive"] = "20m"
             if not is_reasoner:
                 payload["temperature"] = self.config.temperature
                 payload["tools"] = tools
                 payload["tool_choice"] = "auto"
 
-            resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            resp = self._http.post(url, headers=headers, json=payload, timeout=120)
             # Auto-recover from local model context-length HTTP 400 by pruning harder and retrying!
             if not resp.ok and self._is_context_length_error(resp):
                 if on_tool_log:
@@ -364,7 +368,7 @@ class JarvisAIClient:
                 char_budget = max(3_500, int(char_budget * 0.55))
                 messages = self._prune_openai_messages(messages, max_chars=char_budget)
                 payload["messages"] = messages
-                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
@@ -372,7 +376,7 @@ class JarvisAIClient:
                 if "tool" in err_low and "tools" in payload:
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
                 # Fallback 2: endpoint rejected image_url (text-only local model) -> retry via OCR
                 if not resp.ok and use_image_vision and image_b64_jpeg and any(
                     k in resp.text.lower() for k in ("image", "vision", "multimodal", "content")
@@ -386,7 +390,7 @@ class JarvisAIClient:
                         "content": f"{user_text}\n\n[Screen OCR]\n{ocr_text[:1400]}",
                     }
                     payload["messages"] = messages
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok:
                 raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error_message(resp)}")
@@ -399,6 +403,7 @@ class JarvisAIClient:
 
             messages.append(msg)
             pending_screenshots: List[str] = []
+            break_loop = False
             for tc in tool_calls:
                 fn = tc.get("function", {})
                 name = str(fn.get("name", ""))
@@ -409,11 +414,10 @@ class JarvisAIClient:
                     args = {}
 
                 sig = f"{name}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
-                if sig == last_sig:
-                    repeat_count += 1
-                else:
-                    last_sig = sig
-                    repeat_count = 1
+                recent_sigs.append(sig)
+                if len(recent_sigs) > 10:
+                    recent_sigs.pop(0)
+                repeat_count = recent_sigs.count(sig)
 
                 if on_status:
                     on_status("SCANNING" if name == "capture_screen" else "EXECUTING")
@@ -433,9 +437,11 @@ class JarvisAIClient:
                             on_tool_log("screen_ocr", f"Extracted {len(ocr_text)} chars")
                         result = f"{result}\n\n{ocr_text[:1400]}"
 
-                if repeat_count >= 3:
+                if repeat_count >= 4:
+                    break_loop = True
+                elif repeat_count >= 3:
                     result += (
-                        "\n\n[SYSTEM NOTE: You already ran this exact action 3+ times in a row. "
+                        "\n\n[SYSTEM NOTE: You already ran this exact action 3+ times recently. "
                         "Do NOT repeat it again. Either try a different approach or give the user a clear final answer now.]"
                     )
 
@@ -461,6 +467,9 @@ class JarvisAIClient:
                     )
                 messages.append({"role": "user", "content": content_parts})
 
+            if break_loop:
+                break
+
         # Force one final tool-free wrap-up turn so JARVIS never says "Reached maximum tool steps..."
         try:
             if on_status:
@@ -480,9 +489,11 @@ class JarvisAIClient:
                 "messages": wrap_messages,
                 "max_tokens": self.config.max_tokens,
             }
+            if is_ollama:
+                wrap_payload["keep_alive"] = "20m"
             if not is_reasoner:
                 wrap_payload["temperature"] = self.config.temperature
-            wresp = requests.post(url, headers=headers, json=wrap_payload, timeout=90)
+            wresp = self._http.post(url, headers=headers, json=wrap_payload, timeout=90)
             if wresp.ok:
                 wtext = str(wresp.json()["choices"][0]["message"].get("content") or "").strip()
                 if wtext:
