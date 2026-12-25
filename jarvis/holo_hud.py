@@ -1097,3 +1097,62 @@ class ClickRippleOverlay(QWidget):
                     QPointF(x + math.cos(a) * (r1 + 2), y + math.sin(a) * (r1 + 2)),
                     QPointF(x + math.cos(a) * (r1 + 7), y + math.sin(a) * (r1 + 7)),
                 )
+
+
+class AgentTaskBarWidget(ChamferPanel):
+    """Live holographic Agent Mode Task Bar showing the goal, progress, and step checklist."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("AGENT TASK BAR", "READY", parent=parent, cut=10.0, accent=COL_EMERALD, closable=True)
+        self._goal_label = QLabel("Agent Mode active — JARVIS will plan, remind itself, and loop until done.")
+        self._goal_label.setWordWrap(True)
+        self._goal_label.setStyleSheet("color: #cceeff; font-size: 10px; font-weight: 600;")
+        self.body_layout.addWidget(self._goal_label)
+
+        self._progress_bar = SegmentedBarWidget("Progress", "0%", segments=24)
+        self.body_layout.addWidget(self._progress_bar)
+
+        self._steps_label = QLabel("Waiting for task...")
+        self._steps_label.setWordWrap(True)
+        self._steps_label.setTextFormat(Qt.TextFormat.RichText)
+        self._steps_label.setStyleSheet("color: #9ad0ec; font-size: 10px; line-height: 1.35;")
+        self.body_layout.addWidget(self._steps_label)
+
+    def reset_idle(self, planning: bool = False) -> None:
+        if planning:
+            self.set_right_text("PLANNING...")
+            self._goal_label.setText("Analyzing request & building task checklist...")
+            self._progress_bar.set_value(8.0, "PLAN")
+            self._steps_label.setText("<span style='color:#7ae2ff;'>▶ Planning steps...</span>")
+        else:
+            self.set_right_text("READY")
+            self._goal_label.setText("Agent Mode active — JARVIS will plan, remind itself, and loop until done.")
+            self._progress_bar.set_value(0.0, "0%")
+            self._steps_label.setText("<span style='color:#7eb8d6;'>Waiting for task...</span>")
+
+    def set_plan(self, goal: str, steps: list) -> None:
+        if not steps:
+            self.reset_idle(planning=False)
+            return
+        total = len(steps)
+        done = sum(1 for s in steps if str(s.get("status", "")).lower() == "done")
+        pct = (done / total) * 100.0 if total else 0.0
+        self.set_right_text(f"{done} / {total} DONE")
+        self._goal_label.setText(goal or "Autonomous Task")
+        self._progress_bar.set_value(pct, f"{int(pct)}%", warn_amber=False)
+
+        rows = []
+        for idx, s in enumerate(steps[:8], 1):
+            st = str(s.get("status", "pending")).lower()
+            title = str(s.get("title", "")).replace("<", "&lt;").replace(">", "&gt;")
+            if st == "done":
+                rows.append(f"<span style='color:#00f5a0;'>✓</span> <span style='color:#9ff5d4;'>{idx}. {title}</span>")
+            elif st == "in_progress":
+                rows.append(f"<span style='color:#7ae2ff;'><b>▶ {idx}. {title}</b></span>")
+            elif st == "failed":
+                rows.append(f"<span style='color:#ff6b7a;'>✕ {idx}. {title}</span>")
+            else:
+                rows.append(f"<span style='color:#6f97b2;'>○ {idx}. {title}</span>")
+        if len(steps) > 8:
+            rows.append(f"<span style='color:#7eb8d6;'>... +{len(steps) - 8} more</span>")
+        self._steps_label.setText("<br>".join(rows))

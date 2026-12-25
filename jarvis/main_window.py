@@ -43,6 +43,7 @@ from .config import JarvisConfig, load_config, save_config
 from .gemini_live import GeminiLiveSession
 from .holo_hud import (
     AccountsGridWidget,
+    AgentTaskBarWidget,
     ChamferPanel,
     ClickRippleOverlay,
     CpuCores3DWidget,
@@ -315,6 +316,7 @@ class JarvisMainWindow(QMainWindow):
     cursor_action = Signal(int, int, str, str)
     password_requested = Signal(str, str)
     tts_finished = Signal()
+    task_plan_updated = Signal(str, object)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -441,6 +443,7 @@ class JarvisMainWindow(QMainWindow):
             get_config=lambda: self.config,
             on_cursor_action=lambda x, y, lbl, clk: self.cursor_action.emit(x, y, lbl, clk),
             password_cb=self._password_from_worker,
+            on_task_plan=lambda g, s: self.task_plan_updated.emit(g, s),
         )
 
         # Auto-start Ollama server & preload selected model if configured
@@ -670,6 +673,11 @@ class JarvisMainWindow(QMainWindow):
         self.holo_core = ReactorFrameWidget(reactor_size=270)
         self.reactor = self.holo_core
         center_col.addWidget(self.holo_core, stretch=3)
+
+        # Live Agent Mode Task Bar (shows plan, active step & progress when Agent Mode is ON)
+        self.agent_task_bar = AgentTaskBarWidget()
+        self.agent_task_bar.setVisible(bool(self.config.agent_mode))
+        center_col.addWidget(self.agent_task_bar)
 
         # Translucent Chat Transcript Panel (toggleable so you can admire pure Core anytime)
         self.chat_overlay = QFrame()
@@ -960,6 +968,25 @@ class JarvisMainWindow(QMainWindow):
         self.watch_snapshot_logged.connect(self._on_watch_snapshot)
         self.cursor_action.connect(lambda x, y, lbl, clk: self.ai_cursor.show_action(x, y, lbl, clk))
         self.tts_finished.connect(self._on_tts_finished)
+        self.task_plan_updated.connect(self._on_task_plan_updated)
+
+    def _on_task_plan_updated(self, goal: str, steps: object) -> None:
+        if getattr(self, "agent_task_bar", None) is None:
+            return
+        step_list = list(steps) if isinstance(steps, (list, tuple)) else []
+        if not step_list and not self._busy:
+            self.agent_task_bar.reset_idle(planning=False)
+            return
+        if not step_list and self._busy and self.config.agent_mode:
+            self.agent_task_bar.reset_idle(planning=True)
+            return
+        self.agent_task_bar.set_plan(goal, step_list)
+        if self.config.agent_mode and not self.agent_task_bar.isVisible():
+            self.agent_task_bar.set_panel_visible(True)
+        done = sum(1 for s in step_list if str(s.get("status", "")).lower() == "done")
+        active = next((s.get("title", "") for s in step_list if str(s.get("status", "")).lower() == "in_progress"), "")
+        if active:
+            self.status_footer.setText(f"AGENT TASK [{done}/{len(step_list)}] // ▶ {active[:60]}")
 
     def _setup_system_tray(self) -> None:
         self.tray_icon: Optional[QSystemTrayIcon] = None
@@ -1172,6 +1199,12 @@ class JarvisMainWindow(QMainWindow):
                 if agent_on
                 else ""
             )
+        if getattr(self, "agent_task_bar", None) is not None:
+            if agent_on and not self.agent_task_bar.isVisible():
+                self.agent_task_bar.reset_idle(planning=self._busy)
+                self.agent_task_bar.set_panel_visible(True)
+            elif not agent_on and self.agent_task_bar.isVisible():
+                self.agent_task_bar.set_panel_visible(False)
         if getattr(self, "scope_btn", None) is not None:
             self.scope_btn.setText("SCOPE: FULL PC" if full_pc else "SCOPE: FOLDER")
             self.scope_btn.setStyleSheet(
@@ -1788,6 +1821,10 @@ class JarvisMainWindow(QMainWindow):
     def _dispatch_user_prompt(self, text: str) -> None:
         if self._busy:
             return
+        if getattr(self, "agent_task_bar", None) is not None and self.config.agent_mode:
+            self.agent_task_bar.reset_idle(planning=True)
+            if not self.agent_task_bar.isVisible():
+                self.agent_task_bar.set_panel_visible(True)
         if getattr(self, "chat_overlay", None) is not None and not self.chat_overlay.isVisible():
             self.chat_overlay.setVisible(True)
             self.chat_toggle_btn.setText("HIDE")

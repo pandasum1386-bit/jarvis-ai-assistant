@@ -364,6 +364,36 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": ["query"],
         },
     },
+    {
+        "name": "update_task_plan",
+        "description": (
+            "Create or update your live Agent Task Bar checklist so you and the user can track every step. "
+            "In Agent Mode, call this FIRST to break the goal into steps, and call it again as you complete steps "
+            "until all steps are 'done'."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal": {"type": "string", "description": "Short summary of the user's goal."},
+                "steps": {
+                    "type": "array",
+                    "description": "Ordered checklist of steps.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "description": "Short step description."},
+                            "status": {
+                                "type": "string",
+                                "enum": ["pending", "in_progress", "done", "failed"],
+                            },
+                        },
+                        "required": ["title", "status"],
+                    },
+                },
+            },
+            "required": ["goal", "steps"],
+        },
+    },
 ]
 
 
@@ -446,6 +476,7 @@ class ToolExecutor:
         get_config: Optional[Callable[[], Any]] = None,
         on_cursor_action: Optional[Callable[[int, int, str, str], None]] = None,
         password_cb: Optional[Callable[[str, str], str]] = None,
+        on_task_plan: Optional[Callable[[str, List[Dict[str, str]]], None]] = None,
     ) -> None:
         self.get_workspace_dir = get_workspace_dir
         self.capture_screen_cb = capture_screen_cb
@@ -455,9 +486,67 @@ class ToolExecutor:
         self.get_config = get_config
         self.on_cursor_action = on_cursor_action
         self.password_cb = password_cb
+        self.on_task_plan = on_task_plan
         # Stores the most recent captured screenshot data URL for the AI loop to attach
         self.last_captured_image_b64: Optional[str] = None
         self.last_captured_summary: Optional[str] = None
+        self.current_task_goal: str = ""
+        self.current_task_steps: List[Dict[str, str]] = []
+
+    def reset_task_plan(self) -> None:
+        self.current_task_goal = ""
+        self.current_task_steps = []
+        if self.on_task_plan is not None:
+            try:
+                self.on_task_plan("", [])
+            except Exception:
+                pass
+
+    def has_unfinished_tasks(self) -> bool:
+        return any(
+            str(s.get("status", "pending")).lower() in ("pending", "in_progress")
+            for s in self.current_task_steps
+        )
+
+    def format_task_reminder(self) -> str:
+        if not self.current_task_steps:
+            return ""
+        lines = []
+        for idx, st in enumerate(self.current_task_steps, 1):
+            status = str(st.get("status", "pending")).lower()
+            icon = {"done": "[DONE]", "in_progress": "[ACTIVE]", "failed": "[FAILED]"}.get(status, "[TODO]")
+            lines.append(f"{idx}. {icon} {st.get('title', '')}")
+        hdr = f"Goal: {self.current_task_goal}\n" if self.current_task_goal else ""
+        return hdr + "\n".join(lines)
+
+    def _tool_update_task_plan(self, args: Dict[str, Any]) -> str:
+        goal = str(args.get("goal", "")).strip()
+        raw_steps = args.get("steps") or []
+        clean_steps: List[Dict[str, str]] = []
+        for item in raw_steps:
+            if isinstance(item, dict):
+                title = str(item.get("title", "")).strip()
+                status = str(item.get("status", "pending")).strip().lower()
+                if status not in ("pending", "in_progress", "done", "failed"):
+                    status = "pending"
+                if title:
+                    clean_steps.append({"title": title, "status": status})
+            elif isinstance(item, str) and item.strip():
+                clean_steps.append({"title": item.strip(), "status": "pending"})
+
+        self.current_task_goal = goal
+        self.current_task_steps = clean_steps
+        if self.on_task_plan is not None:
+            try:
+                self.on_task_plan(goal, clean_steps)
+            except Exception:
+                pass
+
+        done_cnt = sum(1 for s in clean_steps if s["status"] == "done")
+        return (
+            f"Task Bar updated ({done_cnt}/{len(clean_steps)} done).\n"
+            f"{self.format_task_reminder()}"
+        )
 
     def _has_full_pc(self) -> bool:
         if self.get_config is None:

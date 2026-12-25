@@ -97,7 +97,13 @@ class JarvisAIClient:
         context_block = build_context_block(self.config)
         watch_block = f"\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
         scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace folder"
-        agent = " | AGENT MODE: think, check screen after opening apps (handle Chrome profile pickers first), verify, keep going." if getattr(self.config, "agent_mode", False) else ""
+        agent = (
+            " | AGENT MODE: 1) Call update_task_plan FIRST to create a step-by-step Task Bar. "
+            "2) Execute & verify each step (capture_screen after opening apps/websites). "
+            "3) Update update_task_plan as steps finish. 4) Loop until EVERY step is 'done'."
+            if getattr(self.config, "agent_mode", False)
+            else ""
+        )
         return (
             f"{self.config.system_prompt.strip()}{agent}\n"
             f"Scope: {scope}. Rules: check screen after launch_app/open_website before typing; "
@@ -282,6 +288,8 @@ class JarvisAIClient:
             )
 
         self._turn_extra_context = extra_context
+        if getattr(executor, "reset_task_plan", None) is not None:
+            executor.reset_task_plan()
         try:
             if mode == "openai":
                 return self._run_openai(history, user_text, image_b64_jpeg, executor, on_status, on_tool_log)
@@ -341,6 +349,8 @@ class JarvisAIClient:
         is_ollama = (self.config.provider == "ollama") or (":11434" in url)
         char_budget = 7_500 if is_local else 20_000
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
+        agent_on = bool(getattr(self.config, "agent_mode", False))
+        agent_nudges = 0
         recent_sigs: List[str] = []
         executed_log: List[str] = []
 
@@ -399,6 +409,26 @@ class JarvisAIClient:
             msg = data["choices"][0]["message"]
             tool_calls = msg.get("tool_calls") or []
             if not tool_calls:
+                if (
+                    agent_on
+                    and getattr(executor, "has_unfinished_tasks", lambda: False)()
+                    and agent_nudges < 3
+                ):
+                    agent_nudges += 1
+                    reminder = executor.format_task_reminder()
+                    messages.append(msg)
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"[AGENT TASK REMINDER] You still have unfinished steps in your Task Bar:\n"
+                                f"{reminder}\n"
+                                "Continue executing tools to finish & verify every remaining step, then call "
+                                "update_task_plan to mark them 'done' before giving your final answer."
+                            ),
+                        }
+                    )
+                    continue
                 return str(msg.get("content") or "").strip() or "(Empty response)"
 
             messages.append(msg)
@@ -452,6 +482,16 @@ class JarvisAIClient:
                         "content": self._trim_tool_result(result),
                     }
                 )
+
+            if agent_on and getattr(executor, "has_unfinished_tasks", lambda: False)():
+                rem = executor.format_task_reminder()
+                if rem:
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": f"[TASK BAR REMINDER]\n{rem}\nKeep going until all steps are [DONE], updating update_task_plan as you progress.",
+                        }
+                    )
 
             if pending_screenshots:
                 # Attach captured screen image(s) as a follow-up user vision message
