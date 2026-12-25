@@ -34,7 +34,13 @@ from .config import (
     PROVIDER_PRESETS,
     JarvisConfig,
 )
-from .voice import JARVIS_NEURAL_VOICES, STT_LANGUAGES, VoiceEngine
+from .voice import (
+    CANTONESE_NEURAL_VOICES,
+    ENGLISH_NEURAL_VOICES,
+    MANDARIN_NEURAL_VOICES,
+    STT_LANGUAGES,
+    VoiceEngine,
+)
 
 DIALOG_QSS = """
 QDialog {
@@ -230,20 +236,50 @@ class SettingsDialog(QDialog):
             self.tts_engine_combo.setCurrentIndex(te_idx)
         form.addRow("Voice Engine:", self.tts_engine_combo)
 
-        jv_row = QHBoxLayout()
+        en_row = QHBoxLayout()
         self.jarvis_voice_combo = QComboBox()
-        for voice_id, label in JARVIS_NEURAL_VOICES:
+        for voice_id, label in ENGLISH_NEURAL_VOICES:
             self.jarvis_voice_combo.addItem(label, voice_id)
         jv_idx = self.jarvis_voice_combo.findData(self._config.jarvis_voice)
         if jv_idx >= 0:
             self.jarvis_voice_combo.setCurrentIndex(jv_idx)
-        test_voice_btn = QPushButton("TEST VOICE")
-        test_voice_btn.setFixedWidth(96)
-        test_voice_btn.setToolTip("Preview the selected JARVIS voice right now")
-        test_voice_btn.clicked.connect(self._test_jarvis_voice)
-        jv_row.addWidget(self.jarvis_voice_combo, stretch=1)
-        jv_row.addWidget(test_voice_btn)
-        form.addRow("JARVIS Voice:", jv_row)
+        test_en_btn = QPushButton("TEST")
+        test_en_btn.setFixedWidth(64)
+        test_en_btn.setToolTip("Preview English JARVIS voice")
+        test_en_btn.clicked.connect(lambda: self._test_jarvis_voice("en"))
+        en_row.addWidget(self.jarvis_voice_combo, stretch=1)
+        en_row.addWidget(test_en_btn)
+        form.addRow("English Voice:", en_row)
+
+        hk_row = QHBoxLayout()
+        self.jarvis_voice_hk_combo = QComboBox()
+        for voice_id, label in CANTONESE_NEURAL_VOICES:
+            self.jarvis_voice_hk_combo.addItem(label, voice_id)
+        hk_idx = self.jarvis_voice_hk_combo.findData(self._config.jarvis_voice_zh_hk)
+        if hk_idx >= 0:
+            self.jarvis_voice_hk_combo.setCurrentIndex(hk_idx)
+        test_hk_btn = QPushButton("TEST")
+        test_hk_btn.setFixedWidth(64)
+        test_hk_btn.setToolTip("Preview Cantonese (廣東話) voice")
+        test_hk_btn.clicked.connect(lambda: self._test_jarvis_voice("yue"))
+        hk_row.addWidget(self.jarvis_voice_hk_combo, stretch=1)
+        hk_row.addWidget(test_hk_btn)
+        form.addRow("Cantonese (廣東話):", hk_row)
+
+        zh_row = QHBoxLayout()
+        self.jarvis_voice_zh_combo = QComboBox()
+        for voice_id, label in MANDARIN_NEURAL_VOICES:
+            self.jarvis_voice_zh_combo.addItem(label, voice_id)
+        zh_idx = self.jarvis_voice_zh_combo.findData(self._config.jarvis_voice_zh_cn)
+        if zh_idx >= 0:
+            self.jarvis_voice_zh_combo.setCurrentIndex(zh_idx)
+        test_zh_btn = QPushButton("TEST")
+        test_zh_btn.setFixedWidth(64)
+        test_zh_btn.setToolTip("Preview Mandarin (普通話/國語) voice")
+        test_zh_btn.clicked.connect(lambda: self._test_jarvis_voice("zh"))
+        zh_row.addWidget(self.jarvis_voice_zh_combo, stretch=1)
+        zh_row.addWidget(test_zh_btn)
+        form.addRow("Mandarin (普通話):", zh_row)
 
         stt_row = QHBoxLayout()
         self.voice_chat_lang_combo = QComboBox()
@@ -252,7 +288,7 @@ class SettingsDialog(QDialog):
         sl_idx = self.voice_chat_lang_combo.findData(self._config.voice_chat_lang)
         if sl_idx >= 0:
             self.voice_chat_lang_combo.setCurrentIndex(sl_idx)
-        self.voice_auto_lang_chk = QCheckBox("Auto-switch CN/EN")
+        self.voice_auto_lang_chk = QCheckBox("Auto-switch EN/廣東話/普通話")
         self.voice_auto_lang_chk.setChecked(self._config.voice_auto_lang)
         stt_row.addWidget(self.voice_chat_lang_combo, stretch=1)
         stt_row.addWidget(self.voice_auto_lang_chk)
@@ -648,6 +684,8 @@ class SettingsDialog(QDialog):
         self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
         self._config.tts_engine = str(self.tts_engine_combo.currentData())
         self._config.jarvis_voice = str(self.jarvis_voice_combo.currentData())
+        self._config.jarvis_voice_zh_hk = str(self.jarvis_voice_hk_combo.currentData())
+        self._config.jarvis_voice_zh_cn = str(self.jarvis_voice_zh_combo.currentData())
         self._config.voice_auto_lang = self.voice_auto_lang_chk.isChecked()
         self._config.voice_chat_lang = str(self.voice_chat_lang_combo.currentData())
         self._config.gemini_api_key = self.gemini_live_key_edit.text().strip()
@@ -724,22 +762,26 @@ class SettingsDialog(QDialog):
         if accepted and choice:
             self.model_edit.setText(choice)
 
-    def _test_jarvis_voice(self) -> None:
+    def _test_jarvis_voice(self, lang: str = "en") -> None:
         cfg = self._collect_config()
-        sample = (
-            "你好，所有系統已經準備就緒。"
-            if cfg.jarvis_voice.startswith("zh-")
-            else "All systems online, Sir. Ready when you are."
-        )
+        if lang == "yue":
+            sample = "你好，我係 J.A.R.V.I.S.，所有系統已經準備好，隨時可以幫你。"
+            voice = cfg.jarvis_voice_zh_hk
+        elif lang == "zh":
+            sample = "你好，我是贾维斯，所有系统已准备就绪，随时为您服务。"
+            voice = cfg.jarvis_voice_zh_cn
+        else:
+            sample = "All systems online, Sir. Ready when you are."
+            voice = cfg.jarvis_voice
         self.status_label.setStyleSheet("color: #00f5a0;")
-        self.status_label.setText(f"Playing sample with {cfg.jarvis_voice} ({cfg.tts_engine})...")
+        self.status_label.setText(f"Playing sample with {voice} ({cfg.tts_engine})...")
         if getattr(self, "_preview_voice", None) is None:
             self._preview_voice = VoiceEngine()
         self._preview_voice.speak_async(
             sample,
-            voice_name=cfg.jarvis_voice,
+            voice_name=voice,
             engine=cfg.tts_engine,
-            auto_lang=cfg.voice_auto_lang,
+            auto_lang=False,
         )
 
     def _test_uplink(self) -> None:

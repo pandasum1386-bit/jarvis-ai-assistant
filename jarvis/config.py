@@ -141,8 +141,10 @@ class JarvisConfig:
     voice_enabled: bool = False  # Speak out every reply JARVIS sends
     listen_enabled: bool = True  # Allow microphone listening (disable to mute mic input)
     tts_engine: str = "edge"  # "edge" (free natural neural voice) or "pyttsx3" (offline SAPI5)
-    jarvis_voice: str = "en-GB-RyanNeural"  # British calm male (closest to JARVIS)
-    voice_auto_lang: bool = True  # Auto-switch to Cantonese/Mandarin voice for Chinese replies
+    jarvis_voice: str = "en-GB-RyanNeural"  # English voice (British calm male — closest to JARVIS)
+    jarvis_voice_zh_hk: str = "zh-HK-WanLungNeural"  # Cantonese (廣東話) voice
+    jarvis_voice_zh_cn: str = "zh-CN-YunxiNeural"  # Mandarin (普通話/國語) voice
+    voice_auto_lang: bool = True  # Auto-switch between English, Cantonese, and Mandarin
     voice_chat_lang: str = "en-US"  # STT recognition language (e.g. en-US, yue-Hant-HK, zh-TW, zh-CN)
     hide_on_capture: bool = True
     always_on_top: bool = False

@@ -1,8 +1,9 @@
-"""Voice (Free Neural JARVIS TTS, Offline SAPI5 fallback, Interrupt & STT) helpers.
+"""Voice (Free Neural JARVIS TTS for English, Cantonese & Mandarin, Interrupt & STT).
 
 Works with ANY AI provider (Ollama, LM Studio, DeepSeek, OpenAI, Claude) — no Gemini Live required!
 Uses Microsoft Edge Neural TTS (`edge-tts`) with native Windows MCI playback for crisp,
-natural JARVIS voices and instant mid-sentence interruption.
+natural voices across English, Cantonese (廣東話), and Mandarin (普通話/國語), plus instant
+mid-sentence interruption.
 """
 
 from __future__ import annotations
@@ -16,21 +17,42 @@ import threading
 import time
 from typing import Callable, List, Optional, Tuple
 
-JARVIS_NEURAL_VOICES: List[Tuple[str, str]] = [
+ENGLISH_NEURAL_VOICES: List[Tuple[str, str]] = [
     ("en-GB-RyanNeural", "Ryan (British — Best JARVIS)"),
     ("en-GB-ThomasNeural", "Thomas (British — Calm Butler)"),
     ("en-US-AndrewNeural", "Andrew (US — Smooth Male)"),
     ("en-US-GuyNeural", "Guy (US — Clear Male)"),
-    ("zh-HK-WanLungNeural", "WanLung (Cantonese 廣東話 男聲)"),
-    ("zh-CN-YunxiNeural", "Yunxi (Mandarin 中文 男聲)"),
 ]
+
+CANTONESE_NEURAL_VOICES: List[Tuple[str, str]] = [
+    ("zh-HK-WanLungNeural", "WanLung (廣東話 男聲 — HK)"),
+    ("zh-HK-HiuMaanNeural", "HiuMaan (廣東話 女聲 — HK)"),
+]
+
+MANDARIN_NEURAL_VOICES: List[Tuple[str, str]] = [
+    ("zh-CN-YunxiNeural", "Yunxi (普通話 男聲 — CN)"),
+    ("zh-CN-YunjianNeural", "Yunjian (普通話 穩重男聲 — CN)"),
+    ("zh-TW-YunJheNeural", "YunJhe (國語 男聲 — TW)"),
+    ("zh-CN-XiaoxiaoNeural", "Xiaoxiao (普通話 女聲 — CN)"),
+]
+
+JARVIS_NEURAL_VOICES: List[Tuple[str, str]] = (
+    ENGLISH_NEURAL_VOICES + CANTONESE_NEURAL_VOICES + MANDARIN_NEURAL_VOICES
+)
 
 STT_LANGUAGES: List[Tuple[str, str]] = [
     ("en-US", "English (en-US)"),
-    ("yue-Hant-HK", "Cantonese (廣東話)"),
-    ("zh-TW", "Mandarin Traditional (繁體中文)"),
-    ("zh-CN", "Mandarin Simplified (简体中文)"),
+    ("yue-Hant-HK", "Cantonese (廣東話 / HK)"),
+    ("zh-TW", "Mandarin Traditional (繁體中文 / TW)"),
+    ("zh-CN", "Mandarin Simplified (简体中文 / CN)"),
 ]
+
+# Strong Cantonese-only markers (rare or absent in standard Mandarin)
+_CANTONESE_CHARS = set("係唔嘅啲咗佢喺咁冇嚟睇搵哋畀嗰嘢喇囉啫喎㗎咩")
+_CANTONESE_WORDS = ("點解", "而家", "呢個", "嗰個", "冇問題", "唔該", "得唔得", "好似", "佢哋", "我哋", "你哋", "係咪")
+
+# Common Simplified-only characters to distinguish Mandarin (Simplified) from Traditional/Cantonese
+_SIMPLIFIED_CHARS = set("这来个们为国说时要就会可对你生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因只从想实日军者意无力它与长把机十民第公此已工使情明性知全三又关点正业外将两高间由问很最重并物手应战向头文体政美相见被利什二等产或新己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变四神总何电数安少报才结反受目太量再感建务做接必场件计管期市直德资命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交规万取拉格望觉术领共确传师观清今切院让识带场")
 
 
 def strip_markdown_for_speech(text: str) -> str:
@@ -51,14 +73,86 @@ def contains_cjk(text: str) -> bool:
     return cjk_count >= 2
 
 
-def choose_neural_voice(text: str, default_voice: str = "en-GB-RyanNeural", auto_lang: bool = True) -> str:
-    """Pick the best neural voice automatically (switches to Cantonese/Mandarin for Chinese replies)."""
+def detect_speech_language(text: str, preferred_chinese: str = "yue") -> str:
+    """Detect whether a text snippet is 'en', 'yue' (Cantonese), or 'zh' (Mandarin).
+
+    preferred_chinese: fallback when Chinese characters are neutral Traditional ("yue" or "zh").
+    """
+    if not text or not contains_cjk(text):
+        return "en"
+    if any(w in text for w in _CANTONESE_WORDS) or any(ch in _CANTONESE_CHARS for ch in text):
+        return "yue"
+    # If text contains Simplified-only chars, classify as Mandarin
+    simp_hits = sum(1 for ch in text if ch in _SIMPLIFIED_CHARS)
+    if simp_hits >= 1:
+        return "zh"
+    return "zh" if preferred_chinese == "zh" else "yue"
+
+
+def choose_neural_voice(
+    text: str,
+    default_voice: str = "en-GB-RyanNeural",
+    auto_lang: bool = True,
+    cantonese_voice: str = "zh-HK-WanLungNeural",
+    mandarin_voice: str = "zh-CN-YunxiNeural",
+    preferred_chinese: str = "yue",
+) -> str:
+    """Pick the best neural voice for English, Cantonese, or Mandarin."""
     chosen = (default_voice or "en-GB-RyanNeural").strip()
-    if auto_lang and contains_cjk(text) and not chosen.startswith("zh-"):
-        return "zh-HK-WanLungNeural"
-    if auto_lang and not contains_cjk(text) and chosen.startswith("zh-"):
-        return "en-GB-RyanNeural"
+    if not auto_lang:
+        return chosen
+
+    has_cn = contains_cjk(text)
+    if not has_cn:
+        # English text: if user's default voice is Chinese, switch to British JARVIS English
+        return "en-GB-RyanNeural" if chosen.startswith("zh-") else chosen
+
+    lang = detect_speech_language(text, preferred_chinese=preferred_chinese)
+    if lang == "yue":
+        return cantonese_voice or "zh-HK-WanLungNeural"
+    if lang == "zh":
+        return mandarin_voice or "zh-CN-YunxiNeural"
     return chosen
+
+
+def split_speech_segments(
+    text: str,
+    english_voice: str = "en-GB-RyanNeural",
+    cantonese_voice: str = "zh-HK-WanLungNeural",
+    mandarin_voice: str = "zh-CN-YunxiNeural",
+    auto_lang: bool = True,
+    preferred_chinese: str = "yue",
+) -> List[Tuple[str, str]]:
+    """Split mixed English/Chinese text into (voice_name, text_segment) tuples.
+
+    If auto_lang is False or the whole message is one language, returns a single segment.
+    """
+    clean = (text or "").strip()
+    if not clean:
+        return []
+    if not auto_lang:
+        return [(english_voice or "en-GB-RyanNeural", clean)]
+
+    # Split at sentence boundaries while keeping punctuation
+    parts = [p.strip() for p in re.split(r"(?<=[。！？；\.\!\?\n])\s*", clean) if p.strip()]
+    if not parts:
+        return []
+
+    merged: List[Tuple[str, str]] = []
+    for part in parts:
+        voice = choose_neural_voice(
+            part,
+            default_voice=english_voice,
+            auto_lang=True,
+            cantonese_voice=cantonese_voice,
+            mandarin_voice=mandarin_voice,
+            preferred_chinese=preferred_chinese,
+        )
+        if merged and merged[-1][0] == voice:
+            merged[-1] = (voice, f"{merged[-1][1]} {part}")
+        else:
+            merged.append((voice, part))
+    return merged
 
 
 def _mci_send(cmd: str) -> int:
@@ -69,7 +163,7 @@ def _mci_send(cmd: str) -> int:
 
 
 class VoiceEngine:
-    """Interruptible Neural TTS (edge-tts) with offline pyttsx3 fallback."""
+    """Interruptible Neural TTS (edge-tts) for English, Cantonese & Mandarin + offline pyttsx3 fallback."""
 
     _MCI_ALIAS = "jarvis_tts_audio"
 
@@ -122,6 +216,9 @@ class VoiceEngine:
         voice_name: str = "en-GB-RyanNeural",
         engine: str = "edge",
         auto_lang: bool = True,
+        cantonese_voice: str = "zh-HK-WanLungNeural",
+        mandarin_voice: str = "zh-CN-YunxiNeural",
+        preferred_chinese: str = "yue",
         on_done: Optional[Callable[[], None]] = None,
     ) -> None:
         clean = strip_markdown_for_speech(text)
@@ -142,9 +239,21 @@ class VoiceEngine:
                 try:
                     use_edge = (engine or "edge").lower() == "edge" and self.is_edge_available()
                     if use_edge:
-                        selected = choose_neural_voice(clean, voice_name, auto_lang=auto_lang)
-                        ok = self._speak_edge_neural(clean, selected)
-                        if not ok and not self._stop_event.is_set():
+                        segments = split_speech_segments(
+                            clean,
+                            english_voice=voice_name,
+                            cantonese_voice=cantonese_voice,
+                            mandarin_voice=mandarin_voice,
+                            auto_lang=auto_lang,
+                            preferred_chinese=preferred_chinese,
+                        )
+                        any_ok = False
+                        for seg_voice, seg_text in segments:
+                            if self._stop_event.is_set():
+                                break
+                            if self._speak_edge_neural(seg_text, seg_voice):
+                                any_ok = True
+                        if not any_ok and not self._stop_event.is_set():
                             self._speak_pyttsx3(clean)
                     else:
                         self._speak_pyttsx3(clean)

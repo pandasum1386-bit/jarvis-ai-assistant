@@ -1446,11 +1446,15 @@ class JarvisMainWindow(QMainWindow):
         if self.config.voice_enabled or self._voice_chat_active:
             self._set_status("SPEAKING")
             self.interrupt_btn.setEnabled(True)
+            pref_cn = "zh" if ("mandarin" in self.config.preferred_language.lower() or self.config.voice_chat_lang.startswith("zh-")) else "yue"
             self.voice.speak_async(
                 reply,
                 voice_name=self.config.jarvis_voice,
                 engine=self.config.tts_engine,
                 auto_lang=self.config.voice_auto_lang,
+                cantonese_voice=self.config.jarvis_voice_zh_hk,
+                mandarin_voice=self.config.jarvis_voice_zh_cn,
+                preferred_chinese=pref_cn,
                 on_done=lambda: self.tts_finished.emit(),
             )
 

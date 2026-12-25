@@ -227,6 +227,42 @@ class TestVoiceHelpers(unittest.TestCase):
         self.assertFalse(loaded.listen_enabled)
         self.assertTrue(loaded.voice_enabled)
 
+    def test_trilingual_detection_and_segment_splitting(self) -> None:
+        from jarvis.voice import choose_neural_voice, detect_speech_language, split_speech_segments
+
+        self.assertEqual(detect_speech_language("All systems online, Sir."), "en")
+        self.assertEqual(detect_speech_language("唔該，我而家幫你搵嗰個檔案。"), "yue")
+        self.assertEqual(detect_speech_language("好的，我现在帮你打开文件。"), "zh")
+
+        self.assertEqual(
+            choose_neural_voice(
+                "唔好意思，冇問題。",
+                default_voice="en-GB-RyanNeural",
+                cantonese_voice="zh-HK-WanLungNeural",
+                mandarin_voice="zh-CN-YunxiNeural",
+            ),
+            "zh-HK-WanLungNeural",
+        )
+        self.assertEqual(
+            choose_neural_voice(
+                "你好，我现在已经完成了。",
+                default_voice="en-GB-RyanNeural",
+                cantonese_voice="zh-HK-WanLungNeural",
+                mandarin_voice="zh-CN-YunxiNeural",
+            ),
+            "zh-CN-YunxiNeural",
+        )
+
+        mixed = "All systems online, Sir. 我已經幫你睇咗個檔案。 现在可以开始工作。"
+        segs = split_speech_segments(
+            mixed,
+            english_voice="en-GB-RyanNeural",
+            cantonese_voice="zh-HK-WanLungNeural",
+            mandarin_voice="zh-CN-YunxiNeural",
+            auto_lang=True,
+        )
+        self.assertEqual([v for v, _ in segs], ["en-GB-RyanNeural", "zh-HK-WanLungNeural", "zh-CN-YunxiNeural"])
+
 
 class TestSecondBrainAndLive(unittest.TestCase):
     def test_memory_append_and_skills_discovery(self) -> None:
