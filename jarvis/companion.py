@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import threading
 from typing import Callable, Optional
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QAction, QMouseEvent
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QFont,
+    QLinearGradient,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -21,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .hud_widgets import ArcReactorWidget
+from .hud_widgets import STATE_COLORS, ArcReactorWidget
 
 COMPANION_QSS = """
 QFrame#pillFrame {
@@ -295,6 +306,9 @@ class FloatingOrbWindow(QWidget):
 
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
+        self._hovered = False
+        self._angle = 0.0
+        self._pulse = 0.0
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -302,29 +316,181 @@ class FloatingOrbWindow(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(84, 84)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(112, 124)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.reactor = ArcReactorWidget(self, size=84, show_label=False)
+        # Classic Iron Man Arc Reactor centered inside the new holographic orb bezel
+        self.reactor = ArcReactorWidget(self, size=74, show_label=False)
+        self.reactor.setFixedSize(74, 74)
+        self.reactor.move(19, 13)
         self.update_tooltip()
-        layout.addWidget(self.reactor)
+
+        self._orb_timer = QTimer(self)
+        self._orb_timer.setInterval(36)
+        self._orb_timer.timeout.connect(self._tick_orb)
+        self._orb_timer.start()
 
         # Default to bottom-right corner of primary screen
         screen = QApplication.primaryScreen()
         if screen:
             geo = screen.availableGeometry()
-            self.move(geo.right() - 108, geo.bottom() - 120)
+            self.move(geo.right() - 132, geo.bottom() - 148)
+
+    def _tick_orb(self) -> None:
+        if not self.isVisible():
+            return
+        st = self.reactor.state()
+        fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING")
+        self._angle = (self._angle + (1.8 if fast else 0.55)) % 360.0
+        self._pulse = (self._pulse + (0.14 if fast else 0.06)) % (math.pi * 2.0)
+        self.update()
+
+    def enterEvent(self, event) -> None:
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        st = self.reactor.state()
+        base = QColor(STATE_COLORS.get(st, STATE_COLORS["NOMINAL"]))
+        if st == "NOMINAL" and getattr(self.reactor, "_agent_on", False):
+            base = QColor(STATE_COLORS["AGENT"])
+        pulse = (math.sin(self._pulse) + 1.0) * 0.5
+
+        cx, cy = 56.0, 50.0
+        outer_r = 45.0
+
+        # Subtle outer holographic aura
+        aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.18)
+        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(46 + pulse * 30)))
+        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), 20 if not self._hovered else 42))
+        aura.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(aura)
+        p.drawEllipse(QPointF(cx, cy), outer_r * 1.18, outer_r * 1.18)
+
+        # Octagonal dark-glass bezel behind the Arc Reactor
+        oct_path = QPainterPath()
+        for i in range(8):
+            ang = math.radians(i * 45.0 + 22.5)
+            px = cx + math.cos(ang) * outer_r
+            py = cy + math.sin(ang) * outer_r
+            if i == 0:
+                oct_path.moveTo(px, py)
+            else:
+                oct_path.lineTo(px, py)
+        oct_path.closeSubpath()
+
+        glass = QLinearGradient(cx, cy - outer_r, cx, cy + outer_r)
+        glass.setColorAt(0.0, QColor(12, 30, 50, 224))
+        glass.setColorAt(0.5, QColor(6, 16, 30, 218))
+        glass.setColorAt(1.0, QColor(4, 10, 20, 232))
+        p.fillPath(oct_path, glass)
+
+        rim_alpha = 235 if self._hovered else 175
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), rim_alpha), 1.5 if self._hovered else 1.2))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(oct_path)
+
+        # Rotating orbital telemetry ticks + 3 glowing arc segments
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle)
+        for i in range(24):
+            major = i % 3 == 0
+            a = math.radians(i * 15.0)
+            r1 = 36.5 if major else 38.0
+            r2 = 40.5
+            p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 165 if major else 65), 1.2 if major else 0.8))
+            p.drawLine(QPointF(math.cos(a) * r1, math.sin(a) * r1), QPointF(math.cos(a) * r2, math.sin(a) * r2))
+        arc_pen = QPen(QColor(base.red(), base.green(), base.blue(), 215), 2.0)
+        arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(arc_pen)
+        arc_rect = QRectF(-41.5, -41.5, 83.0, 83.0)
+        for k in range(3):
+            p.drawArc(arc_rect, int((k * 120 + 12) * 16), int(42 * 16))
+        p.restore()
+
+        # Crisp micro corner brackets framing the orb
+        b_col = QColor(150, 230, 255, 225 if self._hovered else 145)
+        p.setPen(QPen(b_col, 1.3))
+        bx, by, bl = 48.0, 44.0, 8.0
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x0, y0 = cx + sx * bx, cy + sy * by
+                p.drawLine(QPointF(x0, y0), QPointF(x0 - sx * bl, y0))
+                p.drawLine(QPointF(x0, y0), QPointF(x0, y0 - sy * bl))
+
+        # Bottom chamfered status pill with J.A.R.V.I.S. / state + 3 live LED dots
+        pill = QRectF(12.0, 96.0, 88.0, 22.0)
+        c = 5.0
+        pp = QPainterPath()
+        pp.moveTo(pill.left() + c, pill.top())
+        pp.lineTo(pill.right() - c, pill.top())
+        pp.lineTo(pill.right(), pill.top() + c)
+        pp.lineTo(pill.right(), pill.bottom() - c)
+        pp.lineTo(pill.right() - c, pill.bottom())
+        pp.lineTo(pill.left() + c, pill.bottom())
+        pp.lineTo(pill.left(), pill.bottom() - c)
+        pp.lineTo(pill.left(), pill.top() + c)
+        pp.closeSubpath()
+
+        p.fillPath(pp, QColor(6, 17, 30, 232))
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 190 if self._hovered else 145), 1.1))
+        p.drawPath(pp)
+
+        # Tiny vertical connector from orb to pill
+        p.drawLine(QPointF(cx, cy + outer_r - 2.0), QPointF(cx, pill.top()))
+
+        # Live status text
+        label = "J.A.R.V.I.S." if st == "NOMINAL" else st[:10]
+        p.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
+        p.setPen(QColor(220, 246, 255, 240))
+        p.drawText(QRectF(pill.left() + 6, pill.top() + 1, pill.width() - 34, pill.height() - 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
+
+        # 3 micro LED indicators: Mic Listen | Voice Chat | Sound
+        led_states = [
+            (self._is_listen_cb(), QColor(72, 208, 255)),
+            (self._is_voice_chat_cb(), QColor(0, 245, 160)),
+            (self._is_sound_cb(), QColor(246, 200, 95)),
+        ]
+        p.setPen(Qt.PenStyle.NoPen)
+        for idx, (on, led_col) in enumerate(led_states):
+            lx = pill.right() - 24.0 + idx * 8.0
+            ly = pill.center().y()
+            if on:
+                p.setBrush(QColor(led_col.red(), led_col.green(), led_col.blue(), 90))
+                p.drawEllipse(QPointF(lx, ly), 4.2, 4.2)
+                p.setBrush(led_col)
+                p.drawEllipse(QPointF(lx, ly), 2.3, 2.3)
+            else:
+                p.setBrush(QColor(58, 90, 112, 160))
+                p.drawEllipse(QPointF(lx, ly), 2.0, 2.0)
 
     def update_tooltip(self) -> None:
         w = "WATCHING SCREEN" if self._is_watching_cb() else "WATCH PAUSED"
-        self.reactor.setToolTip(
+        vc = "ON" if self._is_voice_chat_cb() else "OFF"
+        mic = "ON" if self._is_listen_cb() else "MUTED"
+        snd = "ON" if self._is_sound_cb() else "OFF"
+        tip = (
             f"J.A.R.V.I.S. ({w})\n"
+            f"Voice Chat: {vc}  |  Mic: {mic}  |  Sound: {snd}\n"
             "• Click: Quick Ask Bar (Ctrl+Shift+J)\n"
             "• Double-Click: Open Full HUD\n"
             "• Right-Click: Companion Menu\n"
             "• Drag: Move anywhere"
         )
+        self.setToolTip(tip)
+        self.reactor.setToolTip(tip)
+        self.update()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -351,9 +517,11 @@ class FloatingOrbWindow(QWidget):
     def _show_context_menu(self, global_pos: QPoint) -> None:
         menu = QMenu(self)
         menu.setStyleSheet(
-            "QMenu { background-color: #081826; color: #dffaff; border: 1px solid #00c8e6; padding: 4px; }"
-            "QMenu::item { padding: 6px 18px; }"
-            "QMenu::item:selected { background-color: #12425c; color: #00e5ff; }"
+            "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; "
+            "border-radius: 6px; padding: 4px; }"
+            "QMenu::item { padding: 6px 18px; border-radius: 4px; }"
+            "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
+            "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
         )
         act_quick = QAction("Quick Ask  (Ctrl+Shift+J)", menu)
         act_quick.triggered.connect(self._on_quick_ask)

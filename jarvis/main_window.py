@@ -42,15 +42,15 @@ from .companion import FloatingOrbWindow, GlobalHotkeyListener, QuickAskBar
 from .config import JarvisConfig, load_config, save_config
 from .gemini_live import GeminiLiveSession
 from .holo_hud import (
+    AccountsGridWidget,
     ChamferPanel,
     CpuCores3DWidget,
-    HolographicCoreWidget,
+    ReactorFrameWidget,
     SegmentedBarWidget,
     Storage3DBarsWidget,
     SystemTelemetrySampler,
     VoiceWaveWidget,
 )
-from .hud_widgets import ArcReactorWidget
 from .screen_capture import capture_screen, load_image_file
 from .screen_watcher import ScreenWatcher
 from .settings_dialog import SettingsDialog
@@ -563,8 +563,9 @@ class JarvisMainWindow(QMainWindow):
         left_col.setSpacing(12)
 
         # 1) SYSTEM STATUS
-        sys_panel = ChamferPanel("SYSTEM STATUS", "LIVE")
+        sys_panel = ChamferPanel("SYSTEM STATUS", "LIVE", closable=True)
         sys_panel.setFixedWidth(292)
+        self._sys_panel = sys_panel
         self.cpu_bar = SegmentedBarWidget("Processor", "0%", segments=26)
         self.mem_bar = SegmentedBarWidget("Memory", "0%", segments=26)
         self.gpu_bar = SegmentedBarWidget("Core Load", "NOMINAL", segments=26)
@@ -577,8 +578,9 @@ class JarvisMainWindow(QMainWindow):
         left_col.addWidget(sys_panel)
 
         # 2) PROCESSOR CORES (3D perspective graph)
-        cores_panel = ChamferPanel("PROCESSOR CORES", f"{os.cpu_count() or 8} threads")
+        cores_panel = ChamferPanel("PROCESSOR CORES", f"{os.cpu_count() or 8} threads", closable=True)
         cores_panel.setFixedWidth(292)
+        self._cores_panel = cores_panel
         self.cores_3d = CpuCores3DWidget(num_cores=min(8, max(4, os.cpu_count() or 8)))
         cores_panel.body_layout.addWidget(self.cores_3d)
         cores_hint = QLabel("Live core load across threads")
@@ -587,8 +589,9 @@ class JarvisMainWindow(QMainWindow):
         left_col.addWidget(cores_panel)
 
         # 3) VOICE ASSISTANT (trilingual non-Gemini Voice Chat + optional Gemini Live)
-        voice_panel = ChamferPanel("VOICE ASSISTANT", "EN • 廣東話 • 普通話")
+        voice_panel = ChamferPanel("VOICE ASSISTANT", "EN • 廣東話 • 普通話", closable=True)
         voice_panel.setFixedWidth(292)
+        self._voice_panel = voice_panel
         self.voice_wave = VoiceWaveWidget()
         voice_panel.body_layout.addWidget(self.voice_wave)
         self.voice_state_label = QLabel("Ready — Ctrl+Shift+J from any app")
@@ -644,8 +647,8 @@ class JarvisMainWindow(QMainWindow):
         center_col = QVBoxLayout()
         center_col.setSpacing(8)
 
-        # Classic Iron Man Mark-85 Arc Reactor centerpiece
-        self.holo_core = ArcReactorWidget(size=280, show_label=True)
+        # Classic Iron Man Mark-85 Arc Reactor centerpiece inside holographic targeting frame (NO eyeball)
+        self.holo_core = ReactorFrameWidget(reactor_size=270)
         self.reactor = self.holo_core
         center_col.addWidget(self.holo_core, stretch=3)
 
@@ -671,7 +674,7 @@ class JarvisMainWindow(QMainWindow):
         self.chat_view = QTextBrowser()
         self.chat_view.setObjectName("chatView")
         self.chat_view.setOpenExternalLinks(True)
-        self.chat_view.setMinimumHeight(140)
+        self.chat_view.setMinimumHeight(130)
         co_layout.addWidget(self.chat_view, stretch=1)
 
         # Attachment preview bar (hidden when no image attached)
@@ -697,34 +700,53 @@ class JarvisMainWindow(QMainWindow):
 
         # ==================== RIGHT COLUMN ====================
         right_col = QVBoxLayout()
-        right_col.setSpacing(12)
+        right_col.setSpacing(10)
 
         # 1) TODAY & LIVE ACTIVITY LOG
-        today_panel = ChamferPanel("TODAY", datetime.now().strftime("%a %d %b"))
+        today_panel = ChamferPanel("TODAY", datetime.now().strftime("%a %d %b"), closable=True)
         today_panel.setFixedWidth(292)
+        self._today_panel = today_panel
+        self.today_alert_label = QLabel("● All primary systems nominal")
+        self.today_alert_label.setWordWrap(True)
+        self.today_alert_label.setStyleSheet(
+            "color: #9ff5d4; background-color: rgba(12, 34, 52, 175); "
+            "border: 1px solid rgba(72, 168, 232, 0.45); border-radius: 4px; "
+            "padding: 4px 7px; font-size: 10px;"
+        )
+        today_panel.body_layout.addWidget(self.today_alert_label)
         self.workspace_label = QLabel("No folder selected")
         self.workspace_label.setWordWrap(True)
         self.workspace_label.setStyleSheet("color: #e4f6ff; font-size: 10px;")
         today_panel.body_layout.addWidget(self.workspace_label)
         self.tool_log = QTextBrowser()
         self.tool_log.setObjectName("toolLog")
-        self.tool_log.setMinimumHeight(92)
+        self.tool_log.setMinimumHeight(74)
+        self.tool_log.setMaximumHeight(110)
         today_panel.body_layout.addWidget(self.tool_log, stretch=1)
         right_col.addWidget(today_panel)
 
         # 2) STORAGE (3D glowing vertical pillars)
-        storage_panel = ChamferPanel("STORAGE", "DRIVES")
+        storage_panel = ChamferPanel("STORAGE", "DRIVES", closable=True)
         storage_panel.setFixedWidth(292)
         self.storage_3d = Storage3DBarsWidget()
         self._storage_panel = storage_panel
         storage_panel.body_layout.addWidget(self.storage_3d)
         right_col.addWidget(storage_panel)
 
-        # 3) SYSTEMS & CONTROLS (ALL original functions kept one click away!)
-        ctrl_panel = ChamferPanel("SYSTEMS & CONTROLS", "ACTIVE")
+        # 3) ACCOUNTS (matching reference HUD)
+        accounts_panel = ChamferPanel("ACCOUNTS", "SERVICES", closable=True)
+        accounts_panel.setFixedWidth(292)
+        self._accounts_panel = accounts_panel
+        self.accounts_grid = AccountsGridWidget()
+        accounts_panel.body_layout.addWidget(self.accounts_grid)
+        right_col.addWidget(accounts_panel)
+
+        # 4) SYSTEMS & CONTROLS (ALL original functions kept one click away!)
+        ctrl_panel = ChamferPanel("SYSTEMS & CONTROLS", "ACTIVE", closable=True)
         ctrl_panel.setFixedWidth(292)
+        self._ctrl_panel = ctrl_panel
         grid = QGridLayout()
-        grid.setSpacing(5)
+        grid.setSpacing(4)
 
         self.agent_mode_btn = QPushButton("AGENT: OFF")
         self.agent_mode_btn.setToolTip("Autonomous Agent Mode: observes screen, plans steps, and operates PC like a human")
@@ -825,13 +847,13 @@ class JarvisMainWindow(QMainWindow):
         dock_items = [
             ("🎤", "Talk", "Toggle hands-free Voice Chat", self._toggle_voice_chat),
             ("⌨", "Type", "Focus prompt box & toggle chat overlay", self._focus_prompt_and_chat),
-            ("🔇", "Listen", "Enable / mute mic listening", self._toggle_listen),
+            ("📅", "Today", "Show / hide TODAY panel", self._today_panel.toggle_panel),
+            ("🖥", "System", "Show / hide SYSTEM STATUS & CORES panels", self._toggle_system_panels),
+            ("💾", "Storage", "Show / hide STORAGE panel", self._storage_panel.toggle_panel),
+            ("👤", "Accounts", "Show / hide ACCOUNTS panel", self._accounts_panel.toggle_panel),
             ("🔊", "Sound", "Enable / disable speak every reply", self._toggle_sound),
-            ("👁", "Scan", "Scan screen now", self._scan_screen_now),
-            ("🤖", "Agent", "Toggle Autonomous Agent Mode", self._toggle_agent_mode),
-            ("◉", "Orb", "Collapse to floating Orb", self._collapse_to_orb),
-            ("⛶", "Full", "Toggle Fullscreen (F11)", self._toggle_fullscreen),
-            ("⚙", "Controls", "Open Settings", self._open_settings),
+            ("◉", "Orb", "Collapse to redesigned floating Orb", self._collapse_to_orb),
+            ("⚙", "Controls", "Show / hide SYSTEMS & CONTROLS panel", self._ctrl_panel.toggle_panel),
             ("✕", "Close", "Collapse to Orb / Close", self.close),
         ]
         for icon_txt, label_txt, tip, cb in dock_items:
@@ -865,6 +887,11 @@ class JarvisMainWindow(QMainWindow):
         # Keyboard shortcut F11 for toggling Fullscreen <-> Windowed
         self._fs_shortcut = QShortcut(QKeySequence("F11"), self)
         self._fs_shortcut.activated.connect(self._toggle_fullscreen)
+
+    def _toggle_system_panels(self) -> None:
+        show = not (self._sys_panel.isVisible() or self._cores_panel.isVisible())
+        self._sys_panel.set_panel_visible(show)
+        self._cores_panel.set_panel_visible(show)
 
     def _toggle_fullscreen(self) -> None:
         if self.isFullScreen():
@@ -1217,6 +1244,25 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "_storage_panel", None) is not None:
             total_free = sum(d[2] for d in data["drives"])
             self._storage_panel.set_right_text(f"{int(total_free)} GB free")
+        if getattr(self, "today_alert_label", None) is not None:
+            if drv_free < 25.0:
+                self.today_alert_label.setText(f"⚠ Only {int(drv_free)} GB free on Drive {drv_name}")
+                self.today_alert_label.setStyleSheet(
+                    "color: #ffd479; background-color: rgba(54, 34, 10, 185); "
+                    "border: 1px solid rgba(246, 200, 95, 0.72); border-radius: 4px; "
+                    "padding: 4px 7px; font-size: 10px;"
+                )
+            else:
+                self.today_alert_label.setText(
+                    f"● Drive {drv_name}: {int(drv_free)} GB free  •  CPU {cpu:.0f}%"
+                )
+                self.today_alert_label.setStyleSheet(
+                    "color: #9ff5d4; background-color: rgba(12, 34, 52, 175); "
+                    "border: 1px solid rgba(72, 168, 232, 0.45); border-radius: 4px; "
+                    "padding: 4px 7px; font-size: 10px;"
+                )
+        if getattr(self, "accounts_grid", None) is not None:
+            self.accounts_grid.set_status("Ollama", self.config.provider.upper(), True)
         self.telemetry_label.setText(
             f"Down {data['down_kbs']:.0f} KB/s   |   Up {data['up_kbs']:.0f} KB/s"
         )

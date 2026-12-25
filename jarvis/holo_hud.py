@@ -25,8 +25,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -80,11 +82,13 @@ class ChamferPanel(QFrame):
         parent: QWidget | None = None,
         cut: float = 12.0,
         accent: QColor | None = None,
+        closable: bool = False,
     ) -> None:
         super().__init__(parent)
         self._cut = cut
         self._accent = accent or QColor(72, 168, 232)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.on_visibility_changed = None  # optional callback(bool) used by the dock toggles
 
         self._root = QVBoxLayout(self)
         self._root.setContentsMargins(14, 10, 14, 10)
@@ -103,6 +107,19 @@ class ChamferPanel(QFrame):
             "color: #7eb8d6; font-family: 'Consolas', 'Segoe UI'; font-size: 10px;"
         )
         hdr.addWidget(self.right_label)
+        self.close_btn = None
+        if closable:
+            self.close_btn = QPushButton("✕")
+            self.close_btn.setFixedSize(18, 18)
+            self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.close_btn.setToolTip("Hide panel (re-open it from the bottom dock)")
+            self.close_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: #7eb8d6; border: none; "
+                "font-size: 10px; padding: 0px; min-height: 0px; }"
+                "QPushButton:hover { color: #ff7a88; }"
+            )
+            self.close_btn.clicked.connect(lambda: self.set_panel_visible(False))
+            hdr.addWidget(self.close_btn)
         self._root.addLayout(hdr)
 
         self.body_layout = QVBoxLayout()
@@ -112,6 +129,17 @@ class ChamferPanel(QFrame):
 
     def set_right_text(self, text: str) -> None:
         self.right_label.setText(text)
+
+    def set_panel_visible(self, visible: bool) -> None:
+        self.setVisible(bool(visible))
+        if callable(self.on_visibility_changed):
+            try:
+                self.on_visibility_changed(bool(visible))
+            except Exception:
+                pass
+
+    def toggle_panel(self) -> None:
+        self.set_panel_visible(not self.isVisible())
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
@@ -722,3 +750,202 @@ class SystemTelemetrySampler:
             "primary_drive_free_gb": primary_drive[2],
             "primary_drive_name": primary_drive[0],
         }
+
+
+class ReactorFrameWidget(QWidget):
+    """Holographic targeting frame wrapped around the ORIGINAL Iron Man Arc Reactor.
+
+    Paints corner brackets, thin compass rings, degree ticks and long hairline
+    connectors that reach out towards the side panels (as in the reference HUD),
+    while the classic ``ArcReactorWidget`` stays as the centrepiece (no eyeball).
+    """
+
+    def __init__(self, reactor_size: int = 300, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        from .hud_widgets import ArcReactorWidget  # local import avoids cycles
+
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setMinimumSize(reactor_size + 120, reactor_size + 40)
+        self.reactor = ArcReactorWidget(self, size=reactor_size, show_label=True)
+        self.reactor.setFixedSize(reactor_size, reactor_size)
+        self._reactor_size = reactor_size
+        self._angle = 0.0
+        self._flow = 0.0
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start()
+
+    # Forward the reactor API so the frame can be used directly too
+    def set_state(self, state: str) -> None:
+        self.reactor.set_state(state)
+        self.update()
+
+    def set_watching(self, watching: bool) -> None:
+        self.reactor.set_watching(watching)
+
+    def set_agent_mode(self, enabled: bool) -> None:
+        self.reactor.set_agent_mode(enabled)
+
+    def state(self) -> str:
+        return self.reactor.state()
+
+    def resizeEvent(self, event) -> None:  # keep reactor centred
+        super().resizeEvent(event)
+        s = min(self._reactor_size, max(120, min(self.width() - 40, self.height() - 20)))
+        self.reactor.setFixedSize(s, s)
+        self.reactor.move(int((self.width() - s) / 2), int((self.height() - s) / 2))
+
+    def _tick(self) -> None:
+        if not self.isVisible():
+            return
+        st = self.reactor.state()
+        fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING")
+        self._angle = (self._angle + (0.9 if fast else 0.25)) % 360.0
+        self._flow = (self._flow + (0.022 if fast else 0.008)) % 1.0
+        self.update()
+
+    def _color(self) -> QColor:
+        st = self.reactor.state()
+        if st == "NOMINAL" and getattr(self.reactor, "_agent_on", False):
+            st = "AGENT"
+        return QColor(STATE_GLOW_COLORS.get(st, STATE_GLOW_COLORS["NOMINAL"]))
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        geo = self.reactor.geometry()
+        cx, cy = geo.center().x() + 0.5, geo.center().y() + 0.5
+        R = geo.width() * 0.5
+        col = self._color()
+
+        def c(alpha: int) -> QColor:
+            return QColor(col.red(), col.green(), col.blue(), alpha)
+
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
+        # Thin static outer rings
+        p.setPen(QPen(c(70), 1.0))
+        p.drawEllipse(QPointF(cx, cy), R * 1.08, R * 1.08)
+        p.setPen(QPen(QColor(150, 220, 255, 40), 0.8))
+        p.drawEllipse(QPointF(cx, cy), R * 1.34, R * 1.34)
+
+        # Slowly rotating dashed compass ring with degree ticks
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(self._angle)
+        for i in range(72):
+            major = i % 6 == 0
+            p.setPen(QPen(c(150 if major else 55), 1.3 if major else 0.8))
+            ang = math.radians(i * 5)
+            r1 = R * (1.15 if major else 1.18)
+            r2 = R * 1.22
+            p.drawLine(QPointF(math.cos(ang) * r1, math.sin(ang) * r1), QPointF(math.cos(ang) * r2, math.sin(ang) * r2))
+        arc_pen = QPen(c(185), 2.2)
+        arc_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(arc_pen)
+        rr = R * 1.27
+        for k in range(3):
+            p.drawArc(QRectF(-rr, -rr, rr * 2, rr * 2), int((k * 120 + 10) * 16), int(46 * 16))
+        p.restore()
+
+        # Counter-rotating inner hairline arcs
+        p.save()
+        p.translate(cx, cy)
+        p.rotate(-self._angle * 1.6)
+        p.setPen(QPen(QColor(200, 245, 255, 90), 1.0))
+        r3 = R * 1.40
+        for k in range(4):
+            p.drawArc(QRectF(-r3, -r3, r3 * 2, r3 * 2), int((k * 90 + 20) * 16), int(30 * 16))
+        p.restore()
+
+        # Degree labels (static)
+        font = QFont("Consolas", 7)
+        p.setFont(font)
+        p.setPen(QColor(126, 184, 214, 150))
+        for deg in (0, 90, 180, 270):
+            a = math.radians(deg - 90)
+            tx = cx + math.cos(a) * R * 1.50
+            ty = cy + math.sin(a) * R * 1.50
+            p.drawText(QRectF(tx - 16, ty - 7, 32, 14), Qt.AlignmentFlag.AlignCenter, f"{deg:03d}")
+
+        # Corner brackets
+        half = R * 1.62
+        bl = R * 0.22
+        p.setPen(QPen(QColor(150, 225, 255, 175), 1.6))
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x0, y0 = cx + sx * half, cy + sy * half * 0.86
+                p.drawLine(QPointF(x0, y0), QPointF(x0 - sx * bl, y0))
+                p.drawLine(QPointF(x0, y0), QPointF(x0, y0 - sy * bl))
+
+        # Long hairline connectors reaching to the side panels
+        conn_pen = QPen(QColor(120, 205, 245, 95), 1.0)
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                a = math.radians(-40 if sy < 0 else 40)
+                sxp = cx + sx * math.cos(a) * R * 1.34
+                syp = cy + math.sin(a) * R * 1.34
+                kx = cx + sx * R * 1.78
+                ky = cy + sy * R * 0.98
+                ex = 2.0 if sx < 0 else w - 2.0
+                pts = [QPointF(sxp, syp), QPointF(kx, ky), QPointF(ex, ky)]
+                p.setPen(conn_pen)
+                p.drawPolyline(QPolygonF(pts))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(c(220))
+                p.drawEllipse(QPointF(sxp, syp), 2.2, 2.2)
+                p.drawRect(QRectF(ex - 2.5, ky - 2.5, 5, 5))
+                # Travelling data pulse along the horizontal run
+                t = (self._flow + (0.5 if sy > 0 else 0.0)) % 1.0
+                px = kx + (ex - kx) * t
+                pulse = QRadialGradient(QPointF(px, ky), 6)
+                pulse.setColorAt(0.0, QColor(220, 250, 255, 230))
+                pulse.setColorAt(1.0, QColor(0, 0, 0, 0))
+                p.setBrush(pulse)
+                p.drawEllipse(QPointF(px, ky), 6, 6)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+
+        # Small readouts next to brackets
+        p.setFont(QFont("Consolas", 8))
+        p.setPen(QColor(150, 215, 245, 190))
+        st = self.reactor.state()
+        p.drawText(QRectF(cx - half, cy - half * 0.86 - 18, 200, 14), Qt.AlignmentFlag.AlignLeft, "ARC REACTOR // MK-85")
+        p.drawText(QRectF(cx + half - 200, cy - half * 0.86 - 18, 200, 14), Qt.AlignmentFlag.AlignRight, f"CORE {st}")
+        p.drawText(QRectF(cx - half, cy + half * 0.86 + 4, 200, 14), Qt.AlignmentFlag.AlignLeft, "PWR 100%  •  OUTPUT 3 GJ/s")
+        p.drawText(QRectF(cx + half - 200, cy + half * 0.86 + 4, 200, 14), Qt.AlignmentFlag.AlignRight, f"AZ {int(self._angle):03d}°")
+
+
+class AccountsGridWidget(QWidget):
+    """Compact two-column ACCOUNTS list (Calendar / Drive / GitHub / Gmail ...) with status dots."""
+
+    DEFAULT_ITEMS = ("Calendar", "Drive", "GitHub", "Gmail", "Phone", "Sheets", "YouTube", "Ollama")
+
+    def __init__(self, items=None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(3)
+        self._labels: dict = {}
+        for i, name in enumerate(items or self.DEFAULT_ITEMS):
+            lbl = QLabel()
+            lbl.setTextFormat(Qt.TextFormat.RichText)
+            self._labels[name] = lbl
+            grid.addWidget(lbl, i // 2, i % 2)
+            self.set_status(name, "Not set up", False)
+
+    def set_status(self, name: str, text: str, ok: bool) -> None:
+        lbl = self._labels.get(name)
+        if lbl is None:
+            return
+        dot = "#00f5a0" if ok else "#5b7f99"
+        txt_col = "#9ff5d4" if ok else "#6f97b2"
+        lbl.setText(
+            f"<span style='color:{dot}; font-size:9px;'>●</span> "
+            f"<span style='color:#d8f2ff; font-size:10px;'>{name}</span> "
+            f"<span style='color:{txt_col}; font-size:9px;'>{text}</span>"
+        )
