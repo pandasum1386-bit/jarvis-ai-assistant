@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 STATE_COLORS = {
@@ -29,6 +29,8 @@ class ArcReactorWidget(QWidget):
         self._watching = False
         self._agent_on = False
         self._mic_level = 0.0
+        self._smooth_lvl = 0.0
+        self._voice_phase = 0.0
         self._angle = 0.0
         self._pulse = 0.0
         self._show_label = show_label
@@ -76,13 +78,19 @@ class ArcReactorWidget(QWidget):
         elif self._state == "SCANNING":
             speed = 3.4
         elif self._state == "LISTENING":
-            speed = 1.9 + self._mic_level * 2.4
+            speed = 1.9 + self._smooth_lvl * 2.4
         elif self._agent_on:
             speed = 1.25
         self._angle = (self._angle + speed * dt_scale) % 360.0
         self._pulse = (self._pulse + 0.08 * dt_scale * (1.35 if speed > 1.6 else 1.0)) % (math.pi * 2)
         if self._state != "LISTENING" and self._mic_level > 0.0:
             self._mic_level = max(0.0, self._mic_level - 0.08)
+
+        # Smoothly ease voice energy so waveform and ring breathing never stutter
+        target_lvl = self._mic_level if self._state == "LISTENING" else (0.55 + 0.25 * math.sin(self._pulse * 2.2) if self._state == "SPEAKING" else 0.0)
+        self._smooth_lvl += (target_lvl - self._smooth_lvl) * min(1.0, 0.28 * dt_scale)
+        if self._smooth_lvl > 0.01 or self._state in ("LISTENING", "SPEAKING"):
+            self._voice_phase = (self._voice_phase + (0.18 + self._smooth_lvl * 0.24) * dt_scale) % (math.pi * 20.0)
         self.update()
 
     def paintEvent(self, _event) -> None:
@@ -92,13 +100,12 @@ class ArcReactorWidget(QWidget):
         w, h = self.width(), self.height()
         dim = min(w, h)
         cx, cy = w / 2.0, h / 2.0
-        lvl = self._mic_level if self._state == "LISTENING" else (0.35 if self._state == "SPEAKING" else 0.0)
-        r = dim * (0.42 + lvl * 0.018)
-
+        lvl = max(0.0, self._smooth_lvl)
         base_color = STATE_COLORS.get(self._state, STATE_COLORS["NOMINAL"])
         if self._state == "NOMINAL" and self._agent_on:
             base_color = STATE_COLORS["AGENT"]
         pulse_val = (math.sin(self._pulse) + 1.0) * 0.5
+        r = dim * (0.405 + pulse_val * 0.008 + lvl * 0.018)
 
         # 1. Ambient holographic aura (expands when talking/speaking)
         aura_r = r * (1.24 + lvl * 0.14)
@@ -227,6 +234,63 @@ class ArcReactorWidget(QWidget):
         p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16 + 1, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
         p.setPen(QColor(238, 252, 255, 250))
         p.drawText(QRectF(cx - r * 0.55, cy - r * 0.16, r * 1.10, r * 0.32), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+
+        # 9. 360° Surrounding Voice-Waveform Ring (聲紋環繞動畫) when voice is active
+        voice_active = (self._state in ("LISTENING", "SPEAKING")) or (lvl > 0.02)
+        if voice_active:
+            eff_lvl = max(0.18 if self._state in ("LISTENING", "SPEAKING") else 0.0, lvl)
+            p.save()
+            p.translate(cx, cy)
+
+            # Expanding sonic pulse ring
+            ripple_t = (self._voice_phase * 0.18) % 1.0
+            ripple_r = r * (1.01 + ripple_t * (0.18 + eff_lvl * 0.10))
+            ripple_alpha = int((1.0 - ripple_t) * (110 + eff_lvl * 90))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), ripple_alpha), max(1.0, r * 0.015)))
+            p.drawEllipse(QPointF(0.0, 0.0), ripple_r, ripple_r)
+
+            # Continuous 360° harmonic voice ribbon wrapping the outer ring
+            pts_n = 72 if dim >= 110 else 44
+            wave_path = QPainterPath()
+            for i in range(pts_n + 1):
+                theta = (i / pts_n) * math.pi * 2.0
+                mod = (
+                    0.50 * math.sin(theta * 6.0 + self._voice_phase * 2.6)
+                    + 0.32 * math.cos(theta * 11.0 - self._voice_phase * 3.4)
+                    + 0.18 * math.sin(theta * 17.0 + self._voice_phase * 4.5)
+                )
+                amp = r * (0.028 + eff_lvl * 0.115) * (0.55 + 0.45 * abs(mod))
+                rad = r * 1.02 + amp
+                pt = QPointF(math.cos(theta) * rad, math.sin(theta) * rad)
+                if i == 0:
+                    wave_path.moveTo(pt)
+                else:
+                    wave_path.lineTo(pt)
+            wave_path.closeSubpath()
+            # Outer soft glow stroke
+            glow_pen = QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), int(75 + eff_lvl * 75)), max(3.0, r * 0.042))
+            glow_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(glow_pen)
+            p.drawPath(wave_path)
+            # Crisp bright inner waveform stroke
+            ribbon_pen = QPen(QColor(190, 250, 255, int(190 + eff_lvl * 60)), max(1.3, r * 0.018))
+            ribbon_pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(ribbon_pen)
+            p.drawPath(wave_path)
+
+            # Radial voice-spectrum equalizer ticks around the ring
+            spec_n = 44 if dim >= 110 else 28
+            for i in range(spec_n):
+                ang = (i / spec_n) * math.pi * 2.0 - self._voice_phase * 0.12
+                w_val = abs(math.sin(i * 0.85 + self._voice_phase * 2.8) * math.cos(i * 0.4 - self._voice_phase * 1.7))
+                bar_h = r * (0.022 + eff_lvl * 0.135 * (0.35 + 0.65 * w_val))
+                p.setPen(QPen(QColor(115, 244, 255, int(145 + eff_lvl * 105)), max(1.2, r * 0.016)))
+                p.drawLine(
+                    QPointF(math.cos(ang) * (r * 0.99), math.sin(ang) * (r * 0.99)),
+                    QPointF(math.cos(ang) * (r * 0.99 + bar_h), math.sin(ang) * (r * 0.99 + bar_h)),
+                )
+            p.restore()
 
         # Smart Screen Watch amber outer arc
         if self._watching:

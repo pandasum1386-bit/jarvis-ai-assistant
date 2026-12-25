@@ -332,6 +332,7 @@ class FloatingOrbWindow(QWidget):
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
         self._hovered = False
+        self._hover_t = 0.0
         self._angle = 0.0
         self._pulse = 0.0
         self._click_ripples: list = []
@@ -352,7 +353,7 @@ class FloatingOrbWindow(QWidget):
         self.update_tooltip()
 
         self._orb_timer = QTimer(self)
-        self._orb_timer.setInterval(36)
+        self._orb_timer.setInterval(33)
         self._orb_timer.timeout.connect(self._tick_orb)
         self._orb_timer.start()
 
@@ -362,15 +363,35 @@ class FloatingOrbWindow(QWidget):
             geo = screen.availableGeometry()
             self.move(geo.right() - 132, geo.bottom() - 148)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        try:
+            self.setWindowOpacity(0.0)
+            anim = QPropertyAnimation(self, b"windowOpacity", self)
+            anim.setDuration(220)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._orb_fade_anim = anim
+            anim.start()
+        except Exception:
+            self.setWindowOpacity(1.0)
+
     def _tick_orb(self) -> None:
         if not self.isVisible():
             return
         st = self.reactor.state()
-        fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING")
-        self._angle = (self._angle + (1.8 if fast else 0.55)) % 360.0
-        self._pulse = (self._pulse + (0.14 if fast else 0.06)) % (math.pi * 2.0)
+        fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING") or self._hovered or bool(self._click_ripples)
+        target_ms = 16 if fast else 33
+        if self._orb_timer.interval() != target_ms:
+            self._orb_timer.setInterval(target_ms)
+        dt = target_ms / 33.0
+        self._angle = (self._angle + (1.8 if fast else 0.55) * dt) % 360.0
+        self._pulse = (self._pulse + (0.14 if fast else 0.06) * dt) % (math.pi * 2.0)
+        target_h = 1.0 if self._hovered else 0.0
+        self._hover_t += (target_h - self._hover_t) * min(1.0, 0.22 * dt)
         if self._click_ripples:
-            self._click_ripples = [t + 0.085 for t in self._click_ripples if t + 0.085 < 1.0]
+            self._click_ripples = [t + 0.06 * dt for t in self._click_ripples if t + 0.06 * dt < 1.0]
         self.update()
 
     def enterEvent(self, event) -> None:
@@ -392,31 +413,31 @@ class FloatingOrbWindow(QWidget):
         if st == "NOMINAL" and getattr(self.reactor, "_agent_on", False):
             base = QColor(STATE_COLORS["AGENT"])
         pulse = (math.sin(self._pulse) + 1.0) * 0.5
-        mic_lvl = getattr(self.reactor, "_mic_level", 0.0) if st == "LISTENING" else (0.35 if st == "SPEAKING" else 0.0)
+        mic_lvl = getattr(self.reactor, "_smooth_lvl", 0.0)
 
         cx, cy = 56.0, 50.0
-        outer_r = 45.0 + mic_lvl * 3.0
+        outer_r = 45.0 + self._hover_t * 2.2 + mic_lvl * 3.5
 
-        # Subtle outer holographic aura (pulses when talking)
-        aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.22)
-        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(52 + pulse * 30 + mic_lvl * 70)))
-        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), 24 if not self._hovered else 48))
+        # Subtle outer holographic aura (pulses when talking or hovered)
+        aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.24)
+        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(52 + pulse * 30 + self._hover_t * 32 + mic_lvl * 80)))
+        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), int(24 + self._hover_t * 26 + mic_lvl * 32)))
         aura.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(aura)
-        p.drawEllipse(QPointF(cx, cy), outer_r * 1.22, outer_r * 1.22)
+        p.drawEllipse(QPointF(cx, cy), outer_r * 1.24, outer_r * 1.24)
 
         # Circular dark-teal glass housing behind the J.A.R.V.I.S. core
         glass = QRadialGradient(QPointF(cx, cy), outer_r)
         glass.setColorAt(0.0, QColor(7, 26, 40, 232))
         glass.setColorAt(1.0, QColor(4, 12, 22, 240))
         p.setBrush(glass)
-        rim_alpha = 235 if self._hovered else 175
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), rim_alpha), 1.4 if self._hovered else 1.1))
+        rim_alpha = int(175 + self._hover_t * 65 + mic_lvl * 40)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), min(255, rim_alpha)), 1.1 + self._hover_t * 0.4))
         p.drawEllipse(QPointF(cx, cy), outer_r, outer_r)
 
         # Crisp micro corner brackets framing the orb
-        b_col = QColor(150, 230, 255, 225 if self._hovered else 135)
+        b_col = QColor(150, 230, 255, int(135 + self._hover_t * 95))
         p.setPen(QPen(b_col, 1.2))
         bx, by, bl = 48.0, 44.0, 8.0
         for sx in (-1, 1):
