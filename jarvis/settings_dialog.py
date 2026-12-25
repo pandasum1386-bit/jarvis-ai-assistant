@@ -210,6 +210,12 @@ class SettingsDialog(QDialog):
             self.vision_mode_combo.setCurrentIndex(vm_idx)
         form.addRow("Screen Reading:", self.vision_mode_combo)
 
+        self.auto_start_ollama_chk = QCheckBox(
+            "Auto-start Ollama server & preload my selected model when J.A.R.V.I.S. opens"
+        )
+        self.auto_start_ollama_chk.setChecked(self._config.auto_start_ollama)
+        form.addRow("", self.auto_start_ollama_chk)
+
         # Gemini Live section
         live_lbl = QLabel("— GEMINI LIVE REAL-TIME VOICE —")
         live_lbl.setStyleSheet("color: #00e5ff; font-size: 11px; font-weight: bold; margin-top: 6px;")
@@ -597,6 +603,7 @@ class SettingsDialog(QDialog):
         self._config.base_url = self.base_url_edit.text().strip()
         self._config.model = self.model_edit.text().strip()
         self._config.vision_mode = str(self.vision_mode_combo.currentData())
+        self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
         self._config.gemini_api_key = self.gemini_live_key_edit.text().strip()
         self._config.gemini_live_model = self.live_model_edit.text().strip() or DEFAULT_GEMINI_LIVE_MODEL
         self._config.gemini_voice = str(self.voice_combo.currentData())

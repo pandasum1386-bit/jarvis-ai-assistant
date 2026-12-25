@@ -605,5 +605,31 @@ class TestAgentModeAndHardSafety(unittest.TestCase):
             self.assertEqual(load_chat_history(hist_file), sample)
 
 
+class TestOllamaAutoStart(unittest.TestCase):
+    def test_ensure_ollama_ready_starts_server_and_preloads_model(self) -> None:
+        from jarvis.ollama_manager import _ollama_root_url, ensure_ollama_ready
+
+        self.assertEqual(_ollama_root_url("http://localhost:11434/v1"), "http://localhost:11434")
+        logs = []
+        ok_resp = MagicMock()
+        ok_resp.ok = True
+        with patch("jarvis.ollama_manager.is_ollama_running", side_effect=[False, True]), patch(
+            "jarvis.ollama_manager.find_ollama_executable", return_value="ollama"
+        ), patch("jarvis.ollama_manager.subprocess.Popen") as mock_popen, patch(
+            "jarvis.ollama_manager.requests.post", return_value=ok_resp
+        ) as mock_post:
+            ok, msg = ensure_ollama_ready(
+                "http://localhost:11434/v1",
+                "qwen2.5vl:7b",
+                on_log=logs.append,
+            )
+
+        self.assertTrue(ok)
+        mock_popen.assert_called_once()
+        mock_post.assert_called_once()
+        self.assertEqual(mock_post.call_args.kwargs["json"]["model"], "qwen2.5vl:7b")
+        self.assertIn("ready", msg.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -343,6 +343,26 @@ class JarvisMainWindow(QMainWindow):
             password_cb=self._password_from_worker,
         )
 
+        # Auto-start Ollama server & preload selected model if configured
+        self._maybe_autostart_ollama()
+
+    def _maybe_autostart_ollama(self) -> None:
+        if not self.config.auto_start_ollama or self.config.provider != "ollama":
+            return
+        base_url = self.config.base_url
+        model_name = self.config.model
+
+        def _worker() -> None:
+            from .ollama_manager import ensure_ollama_ready
+
+            ensure_ollama_ready(
+                base_url=base_url,
+                model_name=model_name,
+                on_log=lambda msg: self.tool_logged.emit("ollama", msg),
+            )
+
+        threading.Thread(target=_worker, name="JarvisOllamaBoot", daemon=True).start()
+
     def _apply_window_flags(self) -> None:
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window
         if self.config.always_on_top:
@@ -993,6 +1013,7 @@ class JarvisMainWindow(QMainWindow):
             self._sync_watch_ui()
             self._refresh_workspace_card()
             self._refresh_model_badge()
+            self._maybe_autostart_ollama()
             self._append_system_banner(
                 f"Configuration updated: {self.config.provider} / {self.config.model}."
             )

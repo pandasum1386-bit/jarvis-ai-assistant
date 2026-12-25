@@ -92,6 +92,7 @@ class JarvisConfig:
     temperature: float = 0.4
     max_tokens: int = 1200
     vision_mode: str = "auto"  # "auto" (image if supported else OCR), "image", or "ocr"
+    auto_start_ollama: bool = True
 
     # Gemini Live settings
     gemini_api_key: str = ""  # Optional separate key; falls back to api_key when provider == gemini
