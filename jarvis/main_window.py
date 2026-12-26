@@ -73,31 +73,31 @@ QWidget#rootFrame {
     border-radius: 4px;
 }
 QWidget#topBezel {
-    background-color: rgba(0, 125, 215, 36);
-    border-bottom: 1px solid rgba(0, 212, 255, 0.35);
+    background-color: rgba(3, 12, 22, 165);
+    border-bottom: 1px solid rgba(0, 212, 255, 0.25);
 }
 QFrame#clockCard {
     background-color: transparent;
     border: none;
 }
 QFrame#statusPill {
-    background-color: rgba(0, 135, 225, 38);
+    background-color: rgba(4, 15, 26, 180);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#promptBar {
-    background-color: rgba(0, 125, 215, 42);
+    background-color: rgba(3, 13, 24, 185);
     border: 1.2px solid rgba(0, 216, 255, 0.55);
     border-radius: 4px;
 }
 QFrame#chatOverlay {
-    background-color: rgba(0, 120, 210, 38);
+    background-color: rgba(3, 12, 22, 195);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#card {
-    background-color: rgba(0, 130, 220, 36);
-    border: 1px solid rgba(0, 200, 245, 0.35);
+    background-color: rgba(4, 16, 28, 175);
+    border: 1px solid rgba(0, 200, 245, 0.32);
     border-radius: 4px;
 }
 QLabel {
@@ -132,45 +132,45 @@ QLabel#sectionTitle {
     letter-spacing: 1.4px;
 }
 QPushButton {
-    background-color: #0e4a78;
-    color: #ffffff;
-    border: 1px solid #38c6ff;
+    background-color: rgba(11, 42, 70, 172);
+    color: #eefaff;
+    border: 1px solid rgba(72, 190, 245, 0.72);
     border-radius: 5px;
     padding: 5px 8px;
     font-size: 10px;
     font-weight: 600;
 }
 QPushButton:hover {
-    background-color: #1566a3;
-    border-color: #7ae2ff;
+    background-color: rgba(18, 68, 108, 205);
+    border-color: #8ee8ff;
     color: #ffffff;
 }
 QPushButton:pressed {
-    background-color: #1f7fc4;
+    background-color: rgba(32, 106, 164, 225);
     border-color: #c2f2ff;
 }
 QPushButton:disabled {
     color: #6b8fa3;
-    border-color: #284860;
-    background-color: #0b2236;
+    border-color: rgba(40, 72, 96, 0.55);
+    background-color: rgba(7, 17, 28, 140);
 }
 QPushButton#pillBtn {
-    background-color: #0c446e;
-    color: #ffffff;
-    border: 1px solid #48a8e8;
+    background-color: rgba(8, 36, 62, 175);
+    color: #eefaff;
+    border: 1px solid rgba(72, 184, 242, 0.75);
     border-radius: 5px;
     padding: 5px 12px;
     font-size: 11px;
     font-weight: 600;
 }
 QPushButton#pillBtn:hover {
-    background-color: #14639c;
-    border-color: #7ae2ff;
+    background-color: rgba(16, 62, 98, 208);
+    border-color: #8ee8ff;
 }
 QPushButton#dockBtn {
-    background-color: #0d4b7a;
-    color: #ffffff;
-    border: 1.2px solid #52b6f2;
+    background-color: rgba(10, 40, 68, 175);
+    color: #eefaff;
+    border: 1.2px solid rgba(82, 190, 248, 0.78);
     border-radius: 17px;
     min-width: 34px;
     min-height: 34px;
@@ -248,17 +248,17 @@ QTextBrowser#toolLog {
     padding: 4px;
 }
 QPlainTextEdit#inputBox {
-    background-color: rgba(7, 19, 34, 225);
+    background-color: rgba(7, 22, 40, 175);
     color: #f4fcff;
-    border: 1px solid rgba(72, 168, 232, 0.45);
+    border: 1.2px solid rgba(72, 184, 245, 0.72);
     border-radius: 7px;
     padding: 7px 10px;
     font-size: 13px;
     font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
 }
 QPlainTextEdit#inputBox:focus {
-    border-color: #7ae2ff;
-    background-color: rgba(10, 26, 46, 240);
+    border-color: #8ee8ff;
+    background-color: rgba(10, 30, 54, 205);
 }
 QScrollBar:vertical {
     background: transparent;
@@ -382,6 +382,7 @@ class JarvisMainWindow(QMainWindow):
             on_stop_and_listen=self._stop_and_listen,
             on_done_speaking=self._finish_speaking_now,
             is_agent_mode_cb=lambda: bool(self.config.agent_mode),
+            window_actions=self._get_window_actions(),
         )
         self.typing_pet = VirtualKeyboardPetWidget()
         self._key_pet_listener = GlobalKeyboardPetListener(self)
@@ -404,6 +405,7 @@ class JarvisMainWindow(QMainWindow):
             on_orb_moved=lambda pos: self.typing_pet.anchor_below(pos) if self.typing_pet.isVisible() else None,
             on_stop_and_listen=self._stop_and_listen,
             on_done_speaking=self._finish_speaking_now,
+            window_actions=self._get_window_actions(),
         )
 
         self._build_ui()
@@ -822,10 +824,14 @@ class JarvisMainWindow(QMainWindow):
         weather_win_btn.setFixedHeight(26)
         weather_win_btn.setToolTip("Open 5-Day Yuen Long Weather Window")
         weather_win_btn.clicked.connect(self._open_weather_window)
+        self.windows_btn = QPushButton("WINDOWS ▾")
+        self.windows_btn.setFixedHeight(26)
+        self.windows_btn.setToolTip("Open multiple floating windows simultaneously")
+        self.windows_btn.clicked.connect(self._open_windows_menu)
         orb_pill = QPushButton("MINI ORB")
         orb_pill.setFixedHeight(26)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, orb_pill):
+        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, self.windows_btn, orb_pill):
             center_pills.addWidget(btn)
         center_pills.addStretch()
         center_col.addLayout(center_pills)
@@ -1354,6 +1360,62 @@ class JarvisMainWindow(QMainWindow):
             self._voice_chat_pop_widget = w
             self._voice_chat_pop_win = FloatingModuleWindow("LIVE VOICE CHAT // 粵語 → EN", w)
         self._voice_chat_pop_win.show_animated()
+
+    def _open_web_results_window(self) -> None:
+        win = getattr(self, "_web_results_win", None)
+        if win is None:
+            from .web_results import WebResultsWindow
+
+            win = WebResultsWindow(get_browser=lambda: getattr(self.config, "preferred_browser", "default"))
+            self._web_results_win = win
+        win.show()
+        win.raise_()
+
+    def _open_all_floating_windows(self) -> None:
+        self._open_pc_spec_window()
+        self._open_weather_window()
+        self._open_voice_chat_window()
+        self._open_web_results_window()
+        screen = QApplication.primaryScreen()
+        if screen:
+            geo = screen.availableGeometry()
+            if self._spec_pop_win:
+                self._spec_pop_win.move(geo.left() + 24, geo.top() + 60)
+            if self._weather_pop_win:
+                self._weather_pop_win.move(geo.left() + 24, geo.top() + 340)
+            if self._voice_chat_pop_win:
+                self._voice_chat_pop_win.move(geo.right() - self._voice_chat_pop_win.width() - 24, geo.top() + 60)
+            if getattr(self, "_web_results_win", None):
+                self._web_results_win.move(geo.center().x() - self._web_results_win.width() // 2, geo.top() + 90)
+
+    def _get_window_actions(self):
+        return [
+            ("PC Spec & Usage Window", self._open_pc_spec_window),
+            ("5-Day Yuen Long Weather", self._open_weather_window),
+            ("Live Voice Chat (粵語 → EN)", self._open_voice_chat_window),
+            ("Web Research Window", self._open_web_results_window),
+            ("Quick Ask Floating Bar", self._toggle_quick_bar),
+            ("---", lambda: None),
+            ("Open All Floating Windows", self._open_all_floating_windows),
+        ]
+
+    def _open_windows_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        for label, cb in self._get_window_actions():
+            if label == "---":
+                menu.addSeparator()
+            else:
+                act = QAction(label, menu)
+                act.triggered.connect(cb)
+                menu.addAction(act)
+        menu.exec(self.windows_btn.mapToGlobal(self.windows_btn.rect().bottomLeft()))
 
     def _focus_prompt_and_chat(self) -> None:
         if not self.chat_overlay.isVisible():

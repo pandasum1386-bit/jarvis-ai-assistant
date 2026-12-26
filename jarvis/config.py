@@ -68,8 +68,8 @@ GEMINI_LIVE_VOICES: List[str] = [
 ]
 
 DEFAULT_SYSTEM_PROMPT = (
-    "You are J.A.R.V.I.S., a fast, concise AI assistant. "
-    "Use tools for screen, web, files, and PC control. Never invent results."
+    "You are Jarvis, a fast, direct AI assistant. "
+    "Use tools for screen, web, files, and PC control. Never invent results. Zero filler, minimal punctuation."
 )
 
 

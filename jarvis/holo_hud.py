@@ -440,7 +440,7 @@ class VoiceWaveWidget(QWidget):
         self.setFixedHeight(44)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._timer = QTimer(self)
-        self._timer.setInterval(45)
+        self._timer.setInterval(85)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -525,13 +525,13 @@ class HolographicCoreWidget(QWidget):
         self.setMinimumSize(260, 260)
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)
+        self._timer.setInterval(75)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
     def set_state(self, state: str) -> None:
         self._state = (state or "NOMINAL").upper()
-        target_ms = 33 if self._state == "NOMINAL" else 16
+        target_ms = 75 if self._state == "NOMINAL" else 33
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():
@@ -1552,11 +1552,11 @@ class StarfieldBackdrop(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         rng = random.Random(42)
         self._stars = [
-            [rng.random(), rng.random(), rng.uniform(0.8, 3.6), rng.uniform(0.0002, 0.0007), rng.randint(45, 165)]
-            for _ in range(58)
+            [rng.random(), rng.random(), rng.uniform(0.8, 3.6), rng.uniform(0.0004, 0.0012), rng.randint(45, 165)]
+            for _ in range(28)
         ]
         self._timer = QTimer(self)
-        self._timer.setInterval(55)
+        self._timer.setInterval(110)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 

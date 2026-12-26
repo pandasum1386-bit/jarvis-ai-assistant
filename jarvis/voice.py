@@ -81,19 +81,36 @@ _WHISPER_CACHE: Dict[str, object] = {}
 
 
 def strip_markdown_for_speech(text: str) -> str:
-    """Clean markdown, J.A.R.V.I.S. dots, URLs, brackets, and punctuation noise before sending text to TTS."""
+    """Clean markdown, J.A.R.V.I.S. dots, emojis, and excess punctuation so TTS speaks smoothly with only natural pauses."""
     s = re.sub(r"```.*?```", " ", text, flags=re.S)
     s = re.sub(r"`([^`]+)`", r"\1", s)
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
-    s = re.sub(r"https?://\S+", " ", s)
-    s = re.sub(r"\bJ\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?", "Jarvis", s, flags=re.I)
+    s = re.sub(r"(?:https?://|www\.)\S+", " ", s)
+    s = re.sub(r"\bJ\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?(?:'s)?(?=\s|$|[^A-Za-z0-9])", "Jarvis", s, flags=re.I)
+    # Remove emojis and pictographs that make TTS stutter or fail
+    s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]+", " ", s)
+    s = s.replace("&", " and ").replace("%", " percent ")
+    s = re.sub(r"(?:->|=>|→|<-|←)", " ", s)
     s = s.replace("_", " ")
-    s = re.sub(r"[#*>~•●▸|\[\](){}\"'“”‘’]+", " ", s)
-    s = re.sub(r"[—–/\\:;]+", ", ", s)
-    s = re.sub(r"\.{2,}", ".", s)
+    # Remove quotes, brackets, and formatting noise
+    s = re.sub(r"[#*>~•●▸|\[\](){}\"'“”‘’「」『』【】（）+=^\\]+", " ", s)
+    # Convert dashes/slashes/colons/semicolons to spaces so TTS does not insert awkward pauses
+    s = re.sub(r"[—–/:;：；、]+|\s+-\s+", " ", s)
+    # Normalize CJK sentence punctuation and collapse ellipsis / repeated marks
+    s = s.replace("。", ".").replace("！", "!").replace("？", "?").replace("，", ",")
+    s = re.sub(r"(?:\.{2,}|…+)", ".", s)
+    s = re.sub(r"!+", "!", s)
+    s = re.sub(r"\?+", "?", s)
     s = re.sub(r",\s*,+", ",", s)
+    s = re.sub(r"\.\s*\.+", ".", s)
     s = re.sub(r"\s+([,.!?])", r"\1", s)
+    s = re.sub(r"([,.!?])([^\s])", r"\1 \2", s)
     s = re.sub(r"\s+", " ", s).strip()
+    # Keep commas only in longer sentences where a breath pause is actually needed
+    if len(s) < 48:
+        s = s.replace(",", "")
+        s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^[\s,.!?-]+", "", s)
     return s[:900]
 
 
@@ -405,14 +422,14 @@ class VoiceEngine:
                     full_text = clean
                     use_auto = auto_lang
                     if translate_to_en and needs_english_translation(full_text):
-                        full_text = translate_to_english(full_text, config=config)
+                        full_text = strip_markdown_for_speech(translate_to_english(full_text, config=config))
                         use_auto = False
 
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [
                         s.strip()
                         for s in re.split(r"(?<=[。！？；\.\!\?\n])\s*", full_text)
-                        if s.strip()
+                        if s.strip() and re.search(r"[A-Za-z0-9\u4e00-\u9fff]", s)
                     ] or [full_text]
 
                     for sentence in raw_sentences:
@@ -432,6 +449,8 @@ class VoiceEngine:
                         for seg_voice, seg_text in segments:
                             if self._stop_event.is_set():
                                 break
+                            if not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", seg_text):
+                                continue
                             if eng == "kokoro":
                                 k_url = str(getattr(config, "kokoro_api_url", "http://localhost:8880/v1/audio/speech") or "http://localhost:8880/v1/audio/speech").strip() if config is not None else "http://localhost:8880/v1/audio/speech"
                                 k_voice = str(getattr(config, "kokoro_voice", "bm_george") or "bm_george").strip() if config is not None else "bm_george"
@@ -803,6 +822,7 @@ def _get_whisper_model(model_size: str = "base"):
     with _WHISPER_LOCK:
         model = _WHISPER_CACHE.get(key)
         if model is None:
+            _WHISPER_CACHE.clear()
             threads = min(4, max(2, os.cpu_count() or 2))
             model = WhisperModel(key, device="cpu", compute_type="int8", cpu_threads=threads)
             _WHISPER_CACHE[key] = model

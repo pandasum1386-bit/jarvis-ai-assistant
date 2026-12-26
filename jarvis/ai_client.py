@@ -176,7 +176,10 @@ class JarvisAIClient:
                 f"Scope: {scope} | Mode: {h_mode}/{s_policy}.{ptc_hint} "
                 f"Verify screen; confirm deletes/sends; use grep_search, edit_file, run_shell."
             )
-        style = "\nStyle: Reply in EXACTLY 1 short sentence ('I searched this for you, Sir — ...'). Never 2+ sentences."
+        style = (
+            "\nStyle: Reply in 1 short direct sentence only. Zero filler, zero fluff, no greetings, "
+            "and minimal punctuation (only pause where necessary)."
+        )
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"

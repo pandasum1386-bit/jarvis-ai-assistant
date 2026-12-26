@@ -41,33 +41,34 @@ QFrame#pillFrame {
     border-radius: 10px;
 }
 QLineEdit#quickInput {
-    background-color: rgba(8, 22, 38, 235);
-    color: #eefaff;
-    border: 1px solid #2f7db5;
+    background-color: rgba(8, 26, 46, 175);
+    color: #f4fcff;
+    border: 1.2px solid rgba(72, 184, 245, 0.75);
     border-radius: 6px;
     padding: 7px 10px;
     font-family: "Segoe UI", sans-serif;
     font-size: 13px;
 }
 QLineEdit#quickInput:focus {
-    border-color: #7ae2ff;
+    border-color: #8ee8ff;
+    background-color: rgba(10, 32, 56, 205);
 }
 QPushButton {
-    background-color: rgba(11, 30, 50, 228);
-    color: #c8ebfc;
-    border: 1px solid #3580b5;
+    background-color: rgba(12, 46, 76, 178);
+    color: #eefaff;
+    border: 1px solid rgba(72, 188, 245, 0.75);
     border-radius: 6px;
     padding: 5px 9px;
     font-size: 10px;
     font-weight: bold;
 }
 QPushButton:hover {
-    background-color: rgba(18, 54, 86, 240);
-    border-color: #7ae2ff;
+    background-color: rgba(20, 68, 108, 210);
+    border-color: #8ee8ff;
     color: #ffffff;
 }
 QPushButton:pressed {
-    background-color: rgba(34, 108, 166, 255);
+    background-color: rgba(34, 108, 166, 230);
     border-color: #bff2ff;
 }
 QPushButton#askBtn {
@@ -104,6 +105,7 @@ class QuickAskBar(QWidget):
         on_stop_and_listen: Optional[Callable[[], None]] = None,
         on_done_speaking: Optional[Callable[[], None]] = None,
         is_agent_mode_cb: Optional[Callable[[], bool]] = None,
+        window_actions: Optional[list] = None,
     ) -> None:
         super().__init__(None)
         self._on_submit = on_submit
@@ -115,6 +117,7 @@ class QuickAskBar(QWidget):
         self._on_stop_and_listen = on_stop_and_listen
         self._on_done_speaking = on_done_speaking
         self._is_agent_mode_cb = is_agent_mode_cb or (lambda: False)
+        self._window_actions = list(window_actions or [])
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -122,7 +125,7 @@ class QuickAskBar(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(560)
+        self.setFixedWidth(590)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -176,6 +179,12 @@ class QuickAskBar(QWidget):
         self.watch_btn.setFixedHeight(24)
         self.watch_btn.clicked.connect(self._on_toggle_watch)
         hdr.addWidget(self.watch_btn)
+
+        self.win_btn = QPushButton("WIN ▾")
+        self.win_btn.setFixedHeight(24)
+        self.win_btn.setToolTip("Open multiple floating windows (PC Spec, Weather, Voice Chat, Web)")
+        self.win_btn.clicked.connect(self._open_windows_menu)
+        hdr.addWidget(self.win_btn)
 
         hud_btn = QPushButton("HUD")
         hud_btn.setFixedHeight(24)
@@ -234,6 +243,25 @@ class QuickAskBar(QWidget):
         fl.addWidget(self.cantonese_bar)
 
         outer.addWidget(frame)
+
+    def _open_windows_menu(self) -> None:
+        if not self._window_actions:
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; border-radius: 6px; padding: 4px; }"
+            "QMenu::item { padding: 6px 16px; border-radius: 4px; }"
+            "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
+            "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
+        )
+        for label, cb in self._window_actions:
+            if label == "---":
+                menu.addSeparator()
+            else:
+                act = QAction(label, menu)
+                act.triggered.connect(cb)
+                menu.addAction(act)
+        menu.exec(self.win_btn.mapToGlobal(self.win_btn.rect().bottomLeft()))
 
     def _submit(self) -> None:
         text = self.input_edit.text().strip()
@@ -371,6 +399,7 @@ class FloatingOrbWindow(QWidget):
         on_orb_moved: Optional[Callable[[QPoint], None]] = None,
         on_stop_and_listen: Optional[Callable[[], None]] = None,
         on_done_speaking: Optional[Callable[[], None]] = None,
+        window_actions: Optional[list] = None,
     ) -> None:
         super().__init__(None)
         self._on_quick_ask = on_quick_ask
@@ -391,6 +420,7 @@ class FloatingOrbWindow(QWidget):
         self._on_orb_moved = on_orb_moved
         self._on_stop_and_listen = on_stop_and_listen
         self._on_done_speaking = on_done_speaking
+        self._window_actions = list(window_actions or [])
 
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
@@ -415,16 +445,16 @@ class FloatingOrbWindow(QWidget):
         self.reactor.move(42, 8)
 
         stop_btn_qss = (
-            "QPushButton { background: #0e5a8a; color: #ffffff; border: 1.2px solid #38d6ff; "
+            "QPushButton { background: rgba(14, 90, 138, 185); color: #ffffff; border: 1.2px solid #56dfff; "
             "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
-            "QPushButton:hover { background: #147ab8; color: #ffffff; }"
-            "QPushButton:pressed { background: #0a4266; }"
+            "QPushButton:hover { background: rgba(20, 122, 184, 215); color: #ffffff; }"
+            "QPushButton:pressed { background: rgba(10, 66, 102, 235); }"
         )
         done_btn_qss = (
-            "QPushButton { background: #0c6b4d; color: #ffffff; border: 1.2px solid #00f5a0; "
+            "QPushButton { background: rgba(12, 107, 77, 185); color: #ffffff; border: 1.2px solid #33ffb5; "
             "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
-            "QPushButton:hover { background: #118c65; color: #ffffff; }"
-            "QPushButton:pressed { background: #084d37; }"
+            "QPushButton:hover { background: rgba(17, 140, 101, 215); color: #ffffff; }"
+            "QPushButton:pressed { background: rgba(8, 77, 55, 235); }"
         )
         self.orb_stop_listen_btn = QPushButton("🛑 STOP+MIC", self)
         self.orb_stop_listen_btn.setStyleSheet(stop_btn_qss)
@@ -489,7 +519,7 @@ class FloatingOrbWindow(QWidget):
             return
         st = self.reactor.state()
         fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING") or self._hovered or bool(self._click_ripples)
-        target_ms = 16 if fast else 33
+        target_ms = 33 if fast else 80
         if self._orb_timer.interval() != target_ms:
             self._orb_timer.setInterval(target_ms)
         dt = target_ms / 33.0
@@ -704,6 +734,17 @@ class FloatingOrbWindow(QWidget):
         act_hud = QAction("Open Full HUD", menu)
         act_hud.triggered.connect(self._on_open_hud)
         menu.addAction(act_hud)
+
+        if self._window_actions:
+            win_menu = menu.addMenu("Open Windows")
+            win_menu.setStyleSheet(menu.styleSheet())
+            for label, cb in self._window_actions:
+                if label == "---":
+                    win_menu.addSeparator()
+                else:
+                    act = QAction(label, win_menu)
+                    act.triggered.connect(cb)
+                    win_menu.addAction(act)
 
         menu.addSeparator()
 
