@@ -166,7 +166,8 @@ class JarvisAIClient:
                 " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step of the user's request. "
                 "2) Loop SEE -> THINK -> WONDER -> DO: never stop at Windows Search/Spotlight—press Enter or click to open the app, "
                 "wait_seconds(1.5), capture_screen to verify, then finish all remaining steps (e.g. Ctrl+N, type_text, Ctrl+S save, F5 run). "
-                "3) Update update_task_plan until EVERY step is 'done'. NEVER output a progress report or ask the user to say 'go' or 'continue'—just finish everything yourself."
+                "3) If ANY bug, error, or traceback appears, diagnose and fix it yourself and re-test until it succeeds. "
+                "4) Update update_task_plan until EVERY step is 'done'. NEVER output a progress report or ask the user to say 'go' or 'continue'."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
@@ -667,6 +668,17 @@ class JarvisAIClient:
                 wd_hint = self.watchdog.observe(name, args, result)
                 if wd_hint:
                     result = f"{result}\n\n{wd_hint}"
+                if agent_on and any(
+                    k in (result or "").lower()
+                    for k in ("traceback", "syntaxerror", "nameerror", "typeerror", "exit code: 1", "exit code: 2", "error:")
+                ):
+                    if on_thinking:
+                        on_thinking(f"🔧 Bug detected in {name} — diagnosing & fixing...")
+                    result += (
+                        "\n\n[AUTO-DEBUG & FIX]\n"
+                        "An error/bug was detected above. Diagnose the root cause, fix the code/action yourself, "
+                        "and re-run/verify until it passes with zero errors."
+                    )
                 if executor.last_captured_image_b64:
                     cap_b64 = executor.last_captured_image_b64
                     executor.last_captured_image_b64 = None
