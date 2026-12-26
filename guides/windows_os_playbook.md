@@ -37,6 +37,47 @@ Whenever the user says *"Open XXX"* or asks to do something inside an applicatio
 
 ---
 
+## 2.5 IT-Pro Core Skills: Scroll, Drag, Move Windows, Search & Self-Test
+
+Think for the user like a senior IT engineer. **Never ask the user where a file is, what to scroll, or whether something worked—discover, navigate, and verify it yourself.**
+
+### A. How to Scroll (`scroll_at`)
+- Always place the cursor **inside the scrollable pane** (not on the title bar or desktop!) before scrolling:
+  - `scroll_at(x, y, clicks=-5)` → scrolls **DOWN** (negative `clicks`).
+  - `scroll_at(x, y, clicks=5)` → scrolls **UP** (positive `clicks`).
+- **Sidebars & Nested Panels**: If a Settings page or app has a left sidebar and a right content pane, move `(x, y)` over the specific pane you want to scroll.
+- **Fast Jumping**: Use `press_hotkey(["pagedown"])` / `["pageup"]` for big jumps, `["ctrl", "end"]` for bottom, `["ctrl", "home"]` for top.
+- **Always Verify**: Call `capture_screen` after scrolling to read the newly revealed items.
+
+### B. How to Drag, Move Windows, Resize & Uncover Hidden Content (`drag_at`)
+1. **Drag a Window Out of the Way (to see what is underneath)**:
+   - `capture_screen` → locate the window's **top title bar** (empty space between the title text and minimize/close buttons, e.g., `y ≈ window_top + 16`).
+   - Call `drag_at(start_x, start_y, end_x, end_y, label="Moving window aside")` to drag it to the left/right side of the screen.
+   - Or snap it cleanly with `press_hotkey(["win", "left"])` / `["win", "right"]`, or minimize with `["win", "down"]`.
+   - Then `capture_screen` again to inspect what was hidden behind it!
+2. **Resize a Window**:
+   - Drag any edge or bottom-right corner (`drag_at(right_edge, bottom_edge, new_x, new_y)`), or maximize with `press_hotkey(["win", "up"])`.
+3. **Drag Scrollbar Thumbs / Sliders / Files**:
+   - Locate the scrollbar thumb or slider handle via `capture_screen`, then `drag_at(thumb_x, thumb_y, target_x, target_y)`.
+   - To drag-and-drop a file into an app/folder, `drag_at(file_x, file_y, drop_x, drop_y)` and verify with `capture_screen`.
+
+### C. Self-Discovery & Self-Search (Don't Ask the User!)
+When you don't know a path, app location, error cause, or command:
+1. **Find Files**: Use `search_files`, `explorer_find_and_inspect`, or PowerShell:
+   `Get-ChildItem -Path $HOME -Filter "*keyword*" -Recurse -ErrorAction SilentlyContinue | Select -First 15 FullName`
+2. **Find Installed Apps / Commands**:
+   `Get-StartApps | Where-Object Name -like "*app*"` or `where.exe python` or `Get-Command <tool>`
+3. **Find Answers Online**: Call `search_web` + `fetch_webpage` for exact error codes, Windows settings URIs, or CLI syntax.
+
+### D. Self-Test Like an IT Pro Before Answering
+Never assume an action worked—**prove it**:
+- **After creating/editing a script or app**: Run syntax/unit checks (`python -m py_compile ...`, `python -m unittest ...`) via `run_powershell`.
+- **After creating a PDF/file**: Verify file exists, size > 1 KB, and readable text (`pypdf` / `Get-Content`), then `capture_screen` if opened visually.
+- **After changing a network/system setting**: Test it (`Test-NetConnection`, `Get-Process`, `Get-Service`, or `capture_screen`).
+- If a test fails, **diagnose the traceback/output, fix it, and re-test** until it passes.
+
+---
+
 ## 3. App-by-App Step-by-Step Procedures
 
 ### 3.1 File Explorer (`explorer.exe`)

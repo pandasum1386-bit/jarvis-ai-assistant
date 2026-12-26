@@ -710,6 +710,10 @@ class JarvisMainWindow(QMainWindow):
         self.skills_btn.setFixedHeight(28)
         self.skills_btn.setToolTip("Enable, disable, or install JARVIS skills")
         self.skills_btn.clicked.connect(self._open_skills_menu)
+        self.google_btn = QPushButton("GMAIL / CAL ▾")
+        self.google_btn.setFixedHeight(28)
+        self.google_btn.setToolTip("Connect or check Gmail & Google Calendar")
+        self.google_btn.clicked.connect(self._open_google_menu)
         spec_win_btn = QPushButton("PC SPEC")
         spec_win_btn.setFixedHeight(28)
         spec_win_btn.setToolTip("Open PC Spec & Usage Window")
@@ -721,7 +725,7 @@ class JarvisMainWindow(QMainWindow):
         orb_pill = QPushButton("MINI ORB")
         orb_pill.setFixedHeight(28)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, spec_win_btn, weather_win_btn, orb_pill):
+        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, orb_pill):
             center_pills.addWidget(btn)
         center_pills.addStretch()
         center_col.addLayout(center_pills)
@@ -1040,6 +1044,109 @@ class JarvisMainWindow(QMainWindow):
         shutil.copy2(src, dest)
         self._toggle_skill(src.stem, True)
         self._append_system_banner(f"Installed skill '{src.stem}' into {dest_dir}")
+
+    def _open_google_menu(self) -> None:
+        import webbrowser
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        g_ok = bool(getattr(self.config, "gmail_address", "") and getattr(self.config, "gmail_app_password", ""))
+        c_ok = bool(getattr(self.config, "gcal_ics_url", ""))
+
+        act_conn = QAction(f"Connect Gmail & Google Calendar... ({'Connected' if (g_ok or c_ok) else 'Setup'})", menu)
+        act_conn.triggered.connect(self._open_google_connect)
+        menu.addAction(act_conn)
+        menu.addSeparator()
+
+        act_chk_mail = QAction("Check Unread Gmail Now", menu)
+        act_chk_mail.triggered.connect(self._check_gmail_now)
+        menu.addAction(act_chk_mail)
+
+        act_chk_cal = QAction("Check Google Calendar (7 Days)", menu)
+        act_chk_cal.triggered.connect(self._check_gcal_now)
+        menu.addAction(act_chk_cal)
+        menu.addSeparator()
+
+        act_web_mail = QAction("Open Gmail in Browser", menu)
+        act_web_mail.triggered.connect(lambda: webbrowser.open("https://mail.google.com", new=2))
+        menu.addAction(act_web_mail)
+
+        act_web_cal = QAction("Open Google Calendar in Browser", menu)
+        act_web_cal.triggered.connect(lambda: webbrowser.open("https://calendar.google.com", new=2))
+        menu.addAction(act_web_cal)
+
+        menu.exec(self.google_btn.mapToGlobal(self.google_btn.rect().bottomLeft()))
+
+    def _open_google_connect(self) -> None:
+        from .google_connect import GoogleConnectDialog
+
+        dlg = GoogleConnectDialog(self.config, self)
+        if dlg.exec():
+            save_config(self.config)
+            self._append_system_banner("Saved Gmail / Google Calendar connection settings.")
+
+    def _check_gmail_now(self) -> None:
+        addr = getattr(self.config, "gmail_address", "").strip()
+        pw = getattr(self.config, "gmail_app_password", "").strip()
+        if not addr or not pw:
+            self._open_google_connect()
+            return
+
+        def _worker() -> None:
+            try:
+                from .google_connect import fetch_gmail_unread
+
+                items = fetch_gmail_unread(addr, pw, limit=8)
+                txt = "\n".join(f"• [{m['date']}] {m['from']} — {m['subject']}" for m in items) or "No unread emails."
+                self.web_results_ready.emit(
+                    {
+                        "kind": "page",
+                        "query": f"Gmail Inbox ({addr})",
+                        "url": "https://mail.google.com",
+                        "results": [{"title": m["subject"], "url": "https://mail.google.com", "snippet": f"{m['from']} ({m['date']})"} for m in items],
+                        "images": [],
+                        "text": txt,
+                    }
+                )
+            except Exception as exc:
+                self.assistant_failed.emit(f"Gmail check failed: {exc}")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _check_gcal_now(self) -> None:
+        ics = getattr(self.config, "gcal_ics_url", "").strip()
+        if not ics:
+            self._open_google_connect()
+            return
+
+        def _worker() -> None:
+            try:
+                from .google_connect import fetch_gcal_events
+
+                evs = fetch_gcal_events(ics, days=7)
+                txt = "\n".join(
+                    f"• {e['start']} — {e['summary']}" + (f" ({e['location']})" if e.get("location") else "")
+                    for e in evs
+                ) or "No upcoming events in the next 7 days."
+                self.web_results_ready.emit(
+                    {
+                        "kind": "page",
+                        "query": "Google Calendar (Next 7 Days)",
+                        "url": "https://calendar.google.com",
+                        "results": [{"title": e["summary"], "url": "https://calendar.google.com", "snippet": f"{e['start']} {e.get('location', '')}".strip()} for e in evs],
+                        "images": [],
+                        "text": txt,
+                    }
+                )
+            except Exception as exc:
+                self.assistant_failed.emit(f"Google Calendar check failed: {exc}")
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _open_pc_spec_window(self) -> None:
         if getattr(self, "_spec_pop_win", None) is None:

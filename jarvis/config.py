@@ -157,6 +157,9 @@ class JarvisConfig:
         ]
     )
     disabled_skills: list[str] = field(default_factory=list)
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+    gcal_ics_url: str = ""
 
     def has_security_password(self) -> bool:
         return bool(self.security_password_hash and self.security_password_salt)

@@ -80,6 +80,28 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "check_gmail",
+        "description": "Read the user's recent unread Gmail messages (requires Gmail connected in GMAIL / CAL button).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "description": "Max unread emails to return (default 8)."}
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "check_google_calendar",
+        "description": "Read the user's upcoming Google Calendar events (requires Calendar iCal connected in GMAIL / CAL button).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "description": "Number of days ahead to check (default 7)."}
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "list_files",
         "description": "List files and subfolders inside the user's currently selected (mounted) folder.",
         "parameters": {
@@ -609,6 +631,41 @@ class ToolExecutor:
         self.last_captured_image_b64 = b64_jpeg
         self.last_captured_summary = summary
         return f"{summary}. The screenshot image has been attached for your visual inspection."
+
+    def _tool_check_gmail(self, args: Dict[str, Any]) -> str:
+        if self.get_config is None:
+            return "Gmail is not configured."
+        cfg = self.get_config()
+        addr = getattr(cfg, "gmail_address", "").strip()
+        pw = getattr(cfg, "gmail_app_password", "").strip()
+        if not addr or not pw:
+            return "Gmail is not connected yet. Ask the user to click 'GMAIL / CAL ▾ -> Connect Gmail & Google Calendar...'."
+        from .google_connect import fetch_gmail_unread
+
+        items = fetch_gmail_unread(addr, pw, limit=int(args.get("limit", 8) or 8))
+        if not items:
+            return f"No unread emails in {addr}."
+        lines = [f"- [{m['date']}] From: {m['from']} | Subject: {m['subject']}" for m in items]
+        return f"Unread Gmail ({len(items)}):\n" + "\n".join(lines)
+
+    def _tool_check_google_calendar(self, args: Dict[str, Any]) -> str:
+        if self.get_config is None:
+            return "Google Calendar is not configured."
+        cfg = self.get_config()
+        ics = getattr(cfg, "gcal_ics_url", "").strip()
+        if not ics:
+            return "Google Calendar is not connected yet. Ask the user to click 'GMAIL / CAL ▾ -> Connect Gmail & Google Calendar...'."
+        from .google_connect import fetch_gcal_events
+
+        days = int(args.get("days", 7) or 7)
+        events = fetch_gcal_events(ics, days=days)
+        if not events:
+            return f"No upcoming Google Calendar events in the next {days} days."
+        lines = [
+            f"- {e['start']}: {e['summary']}" + (f" ({e['location']})" if e.get("location") else "")
+            for e in events
+        ]
+        return f"Upcoming Google Calendar ({len(events)} events, next {days}d):\n" + "\n".join(lines)
 
     def _check_web_allowed(self, url: str) -> Optional[str]:
         if self.get_config is None:
