@@ -173,15 +173,10 @@ class JarvisAIClient:
             )
             base = (
                 f"{self.config.system_prompt.strip()}{agent}\n"
-                f"Scope: {scope} | Harness: {h_mode} / Sandbox: {s_policy}.{ptc_hint} "
-                f"Verify screen before typing; confirm deletes/external sends; "
-                f"think ahead like an IT pro (grep_search, edit_file, run_shell, read_skill, self-test)."
+                f"Scope: {scope} | Mode: {h_mode}/{s_policy}.{ptc_hint} "
+                f"Verify screen; confirm deletes/sends; use grep_search, edit_file, run_shell."
             )
-        style = (
-            "\nStyle: Reply in EXACTLY ONE short sentence (under 22 words), executive butler tone "
-            "(e.g. 'I searched this for you, Sir — ...' or 'Sir, this is about ...'). "
-            "Never write 2+ sentences or bullet lists."
-        )
+        style = "\nStyle: Reply in EXACTLY 1 short sentence ('I searched this for you, Sir — ...'). Never 2+ sentences."
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"
