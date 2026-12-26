@@ -56,28 +56,33 @@ QLabel#webImg:hover { border: 1px solid #8ff3ff; }
 
 
 class _ClickableImage(QLabel):
-    def __init__(self, link: str, parent: QWidget | None = None) -> None:
+    def __init__(self, link: str, on_open=None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._link = link
+        self._on_open = on_open
         self.setObjectName("webImg")
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self._link:
-            QDesktopServices.openUrl(QUrl(self._link))
+            if self._on_open is not None:
+                self._on_open(self._link)
+            else:
+                QDesktopServices.openUrl(QUrl(self._link))
         super().mousePressEvent(event)
 
 
 class WebResultsWindow(QWidget):
-    """Frameless always-on-top HUD panel with image strip and browsed text."""
+    """Frameless always-on-top HUD panel with J.A.R.V.I.S. conclusion, graphs/images, and sources."""
 
-    def __init__(self) -> None:
+    def __init__(self, get_browser=None) -> None:
         super().__init__(None)
+        self._get_browser = get_browser
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet(WEB_QSS)
-        self.resize(620, 560)
+        self.resize(660, 620)
         self._drag_pos = None
         self._primary_url = ""
 
@@ -110,6 +115,22 @@ class WebResultsWindow(QWidget):
         self.query_lbl.setWordWrap(True)
         lay.addWidget(self.query_lbl)
 
+        self.conclusion_lbl = QLabel("🧠 J.A.R.V.I.S. CONCLUSION & EXPLANATION")
+        self.conclusion_lbl.setStyleSheet("color: #00f5a0; font: bold 10px 'Consolas'; letter-spacing: 1.4px;")
+        lay.addWidget(self.conclusion_lbl)
+
+        self.conclusion_box = QTextBrowser()
+        self.conclusion_box.setMaximumHeight(130)
+        self.conclusion_box.setStyleSheet(
+            "background: rgba(0, 42, 54, 190); border: 1px solid rgba(0, 245, 160, 110); "
+            "border-radius: 6px; color: #e8fff8; font: 12px 'Segoe UI'; padding: 6px;"
+        )
+        lay.addWidget(self.conclusion_box)
+
+        self.img_hdr = QLabel("📊 FOUND GRAPHS & IMAGES")
+        self.img_hdr.setStyleSheet("color: #7fe9ff; font: bold 10px 'Consolas'; letter-spacing: 1.4px;")
+        lay.addWidget(self.img_hdr)
+
         self.img_scroll = QScrollArea()
         self.img_scroll.setWidgetResizable(True)
         self.img_scroll.setFixedHeight(150)
@@ -121,6 +142,10 @@ class WebResultsWindow(QWidget):
         self.img_row.setSpacing(8)
         self.img_scroll.setWidget(self.img_host)
         lay.addWidget(self.img_scroll)
+
+        self.src_hdr = QLabel("🔎 SOURCES & REFERENCES")
+        self.src_hdr.setStyleSheet("color: #7aa9b8; font: bold 10px 'Consolas'; letter-spacing: 1.4px;")
+        lay.addWidget(self.src_hdr)
 
         self.text_view = QTextBrowser()
         self.text_view.setOpenExternalLinks(True)
@@ -141,9 +166,26 @@ class WebResultsWindow(QWidget):
         self._drag_pos = None
         super().mouseReleaseEvent(event)
 
+    def _open_url(self, url: str) -> None:
+        if not url:
+            return
+        choice = self._get_browser() if self._get_browser is not None else "default"
+        try:
+            from .tools import open_url_in_preferred_browser
+
+            open_url_in_preferred_browser(url, choice)
+        except Exception:
+            webbrowser.open(url, new=2)
+
     def _open_primary(self) -> None:
-        if self._primary_url:
-            webbrowser.open(self._primary_url, new=2)
+        self._open_url(self._primary_url)
+
+    def set_conclusion(self, text: str) -> None:
+        clean = (text or "").strip()
+        if clean:
+            self.conclusion_box.setHtml(
+                f"<p style='color:#e8fff8;margin:0'>{html.escape(clean).replace(chr(10), '<br>')}</p>"
+            )
 
     # -- content ----------------------------------------------------------
     def _clear_images(self) -> None:
@@ -160,6 +202,14 @@ class WebResultsWindow(QWidget):
         self.title_lbl.setText("WEB SEARCH // J.A.R.V.I.S." if kind == "search" else "WEB PAGE // J.A.R.V.I.S.")
         self.query_lbl.setText(f"▸ {query}")
 
+        conclusion = str(payload.get("conclusion", "")).strip()
+        if conclusion:
+            self.set_conclusion(conclusion)
+        else:
+            self.conclusion_box.setHtml(
+                "<p style='color:#8ff3ff;margin:0'><i>🧠 J.A.R.V.I.S. is synthesizing his conclusion &amp; explanation in his own words...</i></p>"
+            )
+
         self._clear_images()
         images: List[Dict[str, Any]] = list(payload.get("images") or [])
         shown = 0
@@ -170,12 +220,13 @@ class WebResultsWindow(QWidget):
             pix = QPixmap()
             if not pix.loadFromData(bytes(data)):
                 continue
-            lbl = _ClickableImage(str(img.get("link") or img.get("src") or ""))
+            lbl = _ClickableImage(str(img.get("link") or img.get("src") or ""), on_open=self._open_url)
             lbl.setFixedSize(190, 132)
             lbl.setPixmap(pix.scaled(186, 128, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             self.img_row.addWidget(lbl)
             shown += 1
         self.img_row.addStretch(1)
+        self.img_hdr.setVisible(shown > 0)
         self.img_scroll.setVisible(shown > 0)
 
         parts: List[str] = []

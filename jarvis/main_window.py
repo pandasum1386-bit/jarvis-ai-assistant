@@ -1333,14 +1333,15 @@ class JarvisMainWindow(QMainWindow):
         self.web_results_ready.connect(self._show_web_results)
 
     def _show_web_results(self, payload: object) -> None:
-        """Open the holographic Web Results window with photos + browsed text."""
+        """Open the holographic Web Results window with J.A.R.V.I.S. conclusion, graphs/images, and sources."""
         if not isinstance(payload, dict):
             return
+        self._web_used_in_turn = True
         win = getattr(self, "_web_results_win", None)
         if win is None:
             from .web_results import WebResultsWindow
 
-            win = WebResultsWindow()
+            win = WebResultsWindow(get_browser=lambda: getattr(self.config, "preferred_browser", "default"))
             self._web_results_win = win
         win.show_results(payload)
 
@@ -2212,6 +2213,7 @@ class JarvisMainWindow(QMainWindow):
     def _dispatch_user_prompt(self, text: str) -> None:
         if self._busy:
             return
+        self._web_used_in_turn = False
         if text.startswith("/") and self._handle_slash_command(text):
             return
         if getattr(self, "agent_task_bar", None) is not None and self.config.agent_mode:
@@ -2294,6 +2296,8 @@ class JarvisMainWindow(QMainWindow):
         self.scan_btn.setEnabled(True)
         self._set_status("NOMINAL")
         self._append_chat("J.A.R.V.I.S.", reply, "#00e5ff", "rgba(0,229,255,0.09)")
+        if getattr(self, "_web_used_in_turn", False) and getattr(self, "_web_results_win", None) is not None:
+            self._web_results_win.set_conclusion(reply)
         if self.config.memory_enabled:
             from .memory import save_chat_history
 

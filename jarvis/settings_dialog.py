@@ -230,6 +230,21 @@ class SettingsDialog(QDialog):
         self.auto_start_ollama_chk.setChecked(self._config.auto_start_ollama)
         form.addRow("", self.auto_start_ollama_chk)
 
+        self.browser_combo = QComboBox()
+        for bid, blbl in (
+            ("default", "System Default Browser"),
+            ("chrome", "Google Chrome"),
+            ("edge", "Microsoft Edge"),
+            ("firefox", "Mozilla Firefox"),
+            ("brave", "Brave Browser"),
+            ("opera", "Opera"),
+        ):
+            self.browser_combo.addItem(blbl, bid)
+        b_idx = self.browser_combo.findData(getattr(self._config, "preferred_browser", "default"))
+        if b_idx >= 0:
+            self.browser_combo.setCurrentIndex(b_idx)
+        form.addRow("Preferred Browser:", self.browser_combo)
+
         # JARVIS Local Voice (Piper TTS + faster-whisper STT)
         jarvis_v_lbl = QLabel("— JARVIS VOICE & MIC (PIPER TTS + FASTER-WHISPER) —")
         jarvis_v_lbl.setStyleSheet("color: #00f5a0; font-size: 11px; font-weight: bold; margin-top: 6px;")
@@ -730,6 +745,7 @@ class SettingsDialog(QDialog):
         self._config.fish_audio_reference_id = self.fish_ref_edit.text().strip()
         self._config.kokoro_api_url = self.kokoro_url_edit.text().strip() or "http://localhost:8880/v1/audio/speech"
         self._config.kokoro_voice = self.kokoro_voice_combo.currentText().strip() or "bm_george"
+        self._config.preferred_browser = str(self.browser_combo.currentData() or "default")
         self._config.piper_voice_en = str(self.piper_en_combo.currentData())
         self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
         self._config.whisper_model = str(self.whisper_model_combo.currentData())

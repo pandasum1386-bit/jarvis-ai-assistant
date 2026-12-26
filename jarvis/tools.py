@@ -637,6 +637,54 @@ def open_path_with_os(target: Path) -> None:
         subprocess.Popen(["xdg-open", str(target)])
 
 
+def open_url_in_preferred_browser(url: str, browser_choice: str = "default") -> None:
+    """Open a URL in the user's selected browser (Chrome, Edge, Firefox, Brave, Opera, or default)."""
+    import shutil
+
+    choice = (browser_choice or "default").strip().lower()
+    if choice in ("", "default", "system"):
+        webbrowser.open(url, new=2)
+        return
+
+    exe_candidates: Dict[str, List[str]] = {
+        "chrome": [
+            "chrome",
+            "google-chrome",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        ],
+        "edge": [
+            "msedge",
+            "microsoft-edge",
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        ],
+        "firefox": [
+            "firefox",
+            r"C:\Program Files\Mozilla Firefox\firefox.exe",
+            r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+        ],
+        "brave": [
+            "brave",
+            "brave-browser",
+            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+        ],
+        "opera": [
+            "opera",
+            os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera\opera.exe"),
+            r"C:\Program Files\Opera\opera.exe",
+        ],
+    }
+    for cand in exe_candidates.get(choice, []):
+        found = shutil.which(cand) or (cand if os.path.isfile(cand) else None)
+        if found:
+            subprocess.Popen([found, url])
+            return
+    webbrowser.open(url, new=2)
+
+
 class ToolExecutor:
     """Executes JARVIS tool calls safely with optional user confirmation callbacks."""
 
@@ -853,9 +901,11 @@ class ToolExecutor:
 
         sw, sh = get_screen_size()
         self._emit_cursor(int(sw * 0.45), int(sh * 0.12), f"正在打開網站：{url[:38]}", "left")
-        webbrowser.open(url, new=2)
+        cfg = self.get_config() if self.get_config else None
+        browser_choice = getattr(cfg, "preferred_browser", "default") if cfg else "default"
+        open_url_in_preferred_browser(url, browser_choice)
         return (
-            f"Opened website in default browser: {url}. "
+            f"Opened website in {browser_choice} browser: {url}. "
             "NEXT STEP: If you need to type or click something on that page (or if a Chrome profile/user picker appears), "
             "call capture_screen FIRST to inspect what is actually on screen before typing!"
         )
@@ -871,37 +921,81 @@ class ToolExecutor:
             try:
                 if not re.match(r"^https?://", src or "", flags=re.I):
                     continue
-                r = requests.get(src, timeout=4, headers={"User-Agent": self._UA})
+                if src.lower().endswith(".svg"):
+                    continue
+                r = requests.get(src, timeout=5, headers={"User-Agent": self._UA, "Accept": "image/*,*/*;q=0.8"})
                 ctype = r.headers.get("content-type", "").lower()
-                if r.ok and r.content and len(r.content) < 3_000_000 and ("image" in ctype or not ctype):
+                if r.ok and r.content and len(r.content) < 3_500_000 and ("image" in ctype or not ctype) and "svg" not in ctype:
                     out.append({"src": src, "data": r.content})
             except Exception:
                 continue
         return out
 
     def _search_image_urls(self, query: str, limit: int = 8) -> List[str]:
-        """Fetch image thumbnail URLs from Bing Images (no API key)."""
+        """Fetch reliable image/graph URLs from Wikimedia Commons, Wikipedia, and Bing Images."""
+        seen: List[str] = []
+        q_enc = urllib.parse.quote_plus(query)
+
+        def _add(u: str) -> None:
+            u = html.unescape((u or "").strip())
+            if u.startswith("http") and not u.lower().endswith(".svg") and u not in seen:
+                seen.append(u)
+
+        # 1) Wikimedia Commons API (reliable JSON, graphs/charts/diagrams/photos)
         try:
             r = requests.get(
-                f"https://www.bing.com/images/search?q={urllib.parse.quote_plus(query)}&form=HDRSC2",
+                f"https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
+                f"&gsrsearch={q_enc}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json",
                 timeout=5,
                 headers={"User-Agent": self._UA},
             )
-            if not r.ok:
-                return []
-            thumbs = re.findall(r"turl&quot;:&quot;(https?://[^&]+?)&quot;", r.text)
-            if not thumbs:
-                thumbs = re.findall(r'"turl":"(https?://[^"]+)"', r.text)
-            seen: List[str] = []
-            for t in thumbs:
-                t = html.unescape(t)
-                if t not in seen:
-                    seen.append(t)
-                if len(seen) >= limit:
-                    break
-            return seen
+            if r.ok:
+                for p in (r.json().get("query", {}).get("pages", {}) or {}).values():
+                    info = (p.get("imageinfo") or [{}])[0]
+                    mime = str(info.get("mime", "")).lower()
+                    if any(k in mime for k in ("jpeg", "png", "webp")):
+                        _add(info.get("thumburl") or info.get("url") or "")
         except Exception:
-            return []
+            pass
+
+        # 2) Wikipedia PageImages (en + zh)
+        for lang in ("en", "zh"):
+            if len(seen) >= limit:
+                break
+            try:
+                r = requests.get(
+                    f"https://{lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch={q_enc}"
+                    f"&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=640&format=json",
+                    timeout=4,
+                    headers={"User-Agent": self._UA},
+                )
+                if r.ok:
+                    for p in (r.json().get("query", {}).get("pages", {}) or {}).values():
+                        _add((p.get("thumbnail") or {}).get("source", ""))
+            except Exception:
+                pass
+
+        # 3) Bing Images fallback
+        if len(seen) < limit:
+            try:
+                r = requests.get(
+                    f"https://www.bing.com/images/search?q={q_enc}&form=HDRSC2",
+                    timeout=5,
+                    headers={"User-Agent": self._UA},
+                )
+                if r.ok:
+                    for pat in (
+                        r"turl&quot;:&quot;(https?://[^&]+?)&quot;",
+                        r'"turl":"(https?://[^"]+)"',
+                        r"murl&quot;:&quot;(https?://[^&]+?)&quot;",
+                    ):
+                        for t in re.findall(pat, r.text):
+                            _add(t)
+                            if len(seen) >= limit:
+                                break
+            except Exception:
+                pass
+        return seen[:limit]
 
     def _emit_web(self, payload: Dict[str, Any]) -> None:
         if self.on_web_results is not None:
