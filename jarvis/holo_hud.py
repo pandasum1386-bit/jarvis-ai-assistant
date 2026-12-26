@@ -817,7 +817,7 @@ class ReactorFrameWidget(QWidget):
         self._flow = 0.0
 
         self._timer = QTimer(self)
-        self._timer.setInterval(40)
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1355,7 +1355,7 @@ class BigCoreRingWidget(QWidget):
         self._label = "INTEGRITY"
         self._angle = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(45)
+        self._timer.setInterval(140)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1413,7 +1413,7 @@ class RadarWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._angle = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(36)
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1506,7 +1506,7 @@ class EcgWaveWidget(QWidget):
         self._phase = 0.0
         self._boost = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(40)
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 

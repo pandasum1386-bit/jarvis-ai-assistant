@@ -643,7 +643,7 @@ def open_url_in_preferred_browser(url: str, browser_choice: str = "default") -> 
 
     choice = (browser_choice or "default").strip().lower()
     if choice in ("", "default", "system"):
-        webbrowser.open(url, new=2)
+        webbrowser.open(url, new=0)
         return
 
     exe_candidates: Dict[str, List[str]] = {
@@ -682,7 +682,7 @@ def open_url_in_preferred_browser(url: str, browser_choice: str = "default") -> 
         if found:
             subprocess.Popen([found, url])
             return
-    webbrowser.open(url, new=2)
+    webbrowser.open(url, new=0)
 
 
 class ToolExecutor:
@@ -1116,7 +1116,7 @@ class ToolExecutor:
         self._emit_cursor(int(sw * 0.45), int(sh * 0.18), f"正在 {engine} 搜尋：{query[:28]}", "left")
         show_window = self.on_web_results is not None
         if not show_window:
-            webbrowser.open(url, new=2)
+            webbrowser.open(url, new=0)
 
         results = self._fetch_search_results(query, encoded)
         snippets = [

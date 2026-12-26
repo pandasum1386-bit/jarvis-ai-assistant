@@ -379,7 +379,7 @@ class JarvisMainWindow(QMainWindow):
             on_toggle_watch=self._toggle_screen_watch,
             on_toggle_listen=self._toggle_listen,
             on_toggle_sound=self._toggle_sound,
-            on_stop_and_listen=self._stop_and_listen,
+            on_stop_and_listen=self._cancel_current_operation,
             on_done_speaking=self._finish_speaking_now,
             is_agent_mode_cb=lambda: bool(self.config.agent_mode),
             window_actions=self._get_window_actions(),
@@ -403,7 +403,7 @@ class JarvisMainWindow(QMainWindow):
             on_toggle_typing_pet=self._toggle_typing_pet,
             is_typing_pet_cb=lambda: bool(getattr(self.config, "typing_pet_enabled", False)),
             on_orb_moved=lambda pos: self.typing_pet.anchor_below(pos) if self.typing_pet.isVisible() else None,
-            on_stop_and_listen=self._stop_and_listen,
+            on_stop_and_listen=self._cancel_current_operation,
             on_done_speaking=self._finish_speaking_now,
             window_actions=self._get_window_actions(),
         )
@@ -420,9 +420,8 @@ class JarvisMainWindow(QMainWindow):
         self._apply_typing_pet_state()
         self._sync_watch_ui()
 
-        # Start Windows global hotkey (Ctrl+Shift+J)
-        self._hotkey = GlobalHotkeyListener(callback=lambda: self.hotkey_triggered.emit())
-        self._hotkey.start()
+        # Ctrl+Shift+J Quick Ask typing window disabled per user request
+        self._hotkey = None
 
         greeting_name = f" {self.config.user_name}" if self.config.user_name.strip() else ""
         self._append_system_banner(
@@ -708,9 +707,9 @@ class JarvisMainWindow(QMainWindow):
 
         vc_ctrl_row = QHBoxLayout()
         vc_ctrl_row.setSpacing(4)
-        self.hud_stop_listen_btn = QPushButton("🛑 STOP & LISTEN")
-        self.hud_stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
-        self.hud_stop_listen_btn.clicked.connect(self._stop_and_listen)
+        self.hud_stop_listen_btn = QPushButton("🛑 CANCEL")
+        self.hud_stop_listen_btn.setToolTip("Cancel current JARVIS operation & stop talking")
+        self.hud_stop_listen_btn.clicked.connect(self._cancel_current_operation)
         self.hud_done_speak_btn = QPushButton("✓ DONE SPEAKING")
         self.hud_done_speak_btn.setToolTip("Remind JARVIS you finished speaking right now")
         self.hud_done_speak_btn.clicked.connect(self._finish_speaking_now)
@@ -1042,14 +1041,8 @@ class JarvisMainWindow(QMainWindow):
         self._fs_shortcut = QShortcut(QKeySequence("F11"), self)
         self._fs_shortcut.activated.connect(self._toggle_fullscreen)
 
-        # Holographic click ripple & window open/close scan-sweep overlay
-        self._click_overlay = ClickRippleOverlay(self)
-        self._click_overlay.setGeometry(self.rect())
-        self._click_overlay.raise_()
+        self._click_overlay = None
         self._collapsing = False
-        app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self)
 
     def _toggle_system_panels(self) -> None:
         self._sys_panel.set_panel_visible(not self._sys_panel.isVisible())
@@ -1355,7 +1348,7 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "_voice_chat_pop_win", None) is None:
             from .hud_modules import FloatingModuleWindow, VoiceChatHudWidget
 
-            w = VoiceChatHudWidget(on_toggle=self._toggle_live_chat)
+            w = VoiceChatHudWidget(on_toggle=self._toggle_live_chat, on_cancel=self._cancel_current_operation)
             w.set_live_active(self._live_chat_active)
             self._voice_chat_pop_widget = w
             self._voice_chat_pop_win = FloatingModuleWindow("LIVE VOICE CHAT // 粵語 → EN", w)
@@ -1394,7 +1387,6 @@ class JarvisMainWindow(QMainWindow):
             ("5-Day Yuen Long Weather", self._open_weather_window),
             ("Live Voice Chat (粵語 → EN)", self._open_voice_chat_window),
             ("Web Research Window", self._open_web_results_window),
-            ("Quick Ask Floating Bar", self._toggle_quick_bar),
             ("---", lambda: None),
             ("Open All Floating Windows", self._open_all_floating_windows),
         ]
@@ -1536,11 +1528,8 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.show_near(anchor)
 
     def _toggle_quick_bar(self) -> None:
-        if self.quick_bar.isVisible():
-            self.quick_bar.animate_hide()
-        else:
-            anchor = self.mini_orb.pos() if self.mini_orb.isVisible() else None
-            self.quick_bar.show_near(anchor)
+        self.quick_bar.hide()
+        self._restore_from_orb()
 
     def _toggle_screen_watch(self) -> None:
         if self.screen_watcher.is_watching():
@@ -2060,7 +2049,7 @@ class JarvisMainWindow(QMainWindow):
             return
         try:
             safe_url = validate_http_url(url.strip())
-            webbrowser.open(safe_url, new=2)
+            webbrowser.open(safe_url, new=0)
             self._append_tool_log("open_website", safe_url)
         except Exception as exc:
             QMessageBox.warning(self, "Invalid URL", str(exc))
@@ -2276,6 +2265,21 @@ class JarvisMainWindow(QMainWindow):
                 QTimer.singleShot(50, self._voice_listen)
 
         threading.Thread(target=_say_and_listen, name="JarvisStopAndListen", daemon=True).start()
+
+    def _cancel_current_operation(self) -> None:
+        """One-click cancel: stop current AI/agent operation, stop TTS, and stop listening."""
+        evt = getattr(self, "_turn_cancel_event", None)
+        if evt is not None:
+            evt.set()
+        self.voice.stop()
+        self._tts_done_event.set()
+        self._finish_speech_event.set()
+        self._busy = False
+        self.send_btn.setEnabled(True)
+        self.scan_btn.setEnabled(True)
+        self.interrupt_btn.setEnabled(False)
+        self._set_status("NOMINAL")
+        self._append_tool_log("cancel", "Cancelled current operation.")
 
     def _finish_speaking_now(self) -> None:
         """Remind JARVIS that the user finished speaking so recording stops & transcribes immediately."""
@@ -2493,6 +2497,11 @@ class JarvisMainWindow(QMainWindow):
         history_snapshot = list(self.history)
         cfg_snapshot = JarvisConfig.from_dict(self.config.to_dict())
 
+        if getattr(self, "_turn_cancel_event", None) is None:
+            self._turn_cancel_event = threading.Event()
+        self._turn_cancel_event.clear()
+        cancel_evt = self._turn_cancel_event
+
         def _worker() -> None:
             try:
                 active_img = img_b64
@@ -2508,7 +2517,7 @@ class JarvisMainWindow(QMainWindow):
                         include_latest_ocr=not cfg_snapshot.expects_image_vision()
                     )
 
-                client = JarvisAIClient(cfg_snapshot)
+                client = JarvisAIClient(cfg_snapshot, cancel_event=cancel_evt)
                 client.session_store = getattr(self, "session_store", None)
                 client.on_telemetry = lambda s: self.telemetry_updated.emit(s)
                 reply = client.run_turn(
@@ -2554,14 +2563,6 @@ class JarvisMainWindow(QMainWindow):
         short_reply, has_more = self._split_first_sentence(reply)
         if getattr(self, "_web_used_in_turn", False) and getattr(self, "_web_results_win", None) is not None:
             self._web_results_win.set_conclusion(reply)
-        elif has_more:
-            win = getattr(self, "_web_results_win", None)
-            if win is None:
-                from .web_results import WebResultsWindow
-
-                win = WebResultsWindow(get_browser=lambda: getattr(self.config, "preferred_browser", "default"))
-                self._web_results_win = win
-            win.show_conclusion_only(getattr(self, "_last_user_prompt", ""), reply)
 
         self._append_chat("J.A.R.V.I.S.", short_reply, "#00e5ff", "rgba(0,229,255,0.09)")
         if getattr(self, "voice_chat_widget", None) is not None:

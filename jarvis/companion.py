@@ -147,9 +147,9 @@ class QuickAskBar(QWidget):
         hdr.addWidget(self.badge)
         hdr.addStretch()
 
-        self.stop_listen_btn = QPushButton("🛑 STOP+LISTEN")
+        self.stop_listen_btn = QPushButton("🛑 CANCEL")
         self.stop_listen_btn.setFixedHeight(24)
-        self.stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
+        self.stop_listen_btn.setToolTip("Cancel current JARVIS operation & stop talking")
         if self._on_stop_and_listen:
             self.stop_listen_btn.clicked.connect(self._on_stop_and_listen)
         hdr.addWidget(self.stop_listen_btn)
@@ -437,51 +437,17 @@ class FloatingOrbWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(168, 176)
+        self.setFixedSize(168, 126)
 
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
         self.reactor = ArcReactorWidget(self, size=84, show_label=False)
         self.reactor.setFixedSize(84, 84)
         self.reactor.move(42, 8)
 
-        stop_btn_qss = (
-            "QPushButton { background: rgba(14, 90, 138, 185); color: #ffffff; border: 1.2px solid #56dfff; "
-            "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
-            "QPushButton:hover { background: rgba(20, 122, 184, 215); color: #ffffff; }"
-            "QPushButton:pressed { background: rgba(10, 66, 102, 235); }"
-        )
-        done_btn_qss = (
-            "QPushButton { background: rgba(12, 107, 77, 185); color: #ffffff; border: 1.2px solid #33ffb5; "
-            "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
-            "QPushButton:hover { background: rgba(17, 140, 101, 215); color: #ffffff; }"
-            "QPushButton:pressed { background: rgba(8, 77, 55, 235); }"
-        )
-        self.orb_stop_listen_btn = QPushButton("🛑 STOP+MIC", self)
-        self.orb_stop_listen_btn.setStyleSheet(stop_btn_qss)
-        self.orb_stop_listen_btn.setGeometry(6, 122, 82, 22)
-        self.orb_stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
-        if self._on_stop_and_listen:
-            self.orb_stop_listen_btn.clicked.connect(self._on_stop_and_listen)
-
-        self.orb_done_btn = QPushButton("✓ DONE", self)
-        self.orb_done_btn.setStyleSheet(done_btn_qss)
-        self.orb_done_btn.setGeometry(92, 122, 70, 22)
-        self.orb_done_btn.setToolTip("Remind JARVIS you finished speaking")
-        if self._on_done_speaking:
-            self.orb_done_btn.clicked.connect(self._on_done_speaking)
-
-        self.caption_lbl = QLabel("🎤 廣東話: Ready", self)
-        self.caption_lbl.setGeometry(4, 147, 160, 24)
-        self.caption_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.caption_lbl.setStyleSheet(
-            "color: #ffe399; background: rgba(24,18,6,215); border: 1px solid rgba(255,184,0,120); "
-            "border-radius: 5px; font: 9px 'Microsoft YaHei UI', 'Segoe UI'; padding: 1px 4px;"
-        )
-
         self.update_tooltip()
 
         self._orb_timer = QTimer(self)
-        self._orb_timer.setInterval(33)
+        self._orb_timer.setInterval(80)
         self._orb_timer.timeout.connect(self._tick_orb)
         self._orb_timer.start()
 
@@ -489,16 +455,11 @@ class FloatingOrbWindow(QWidget):
         screen = QApplication.primaryScreen()
         if screen:
             geo = screen.availableGeometry()
-            self.move(geo.right() - 186, geo.bottom() - 196)
+            self.move(geo.right() - 186, geo.bottom() - 146)
 
     def set_cantonese_caption(self, text: str) -> None:
-        clean = (text or "").strip()
-        if not clean:
-            self.caption_lbl.setText("🎤 廣東話: Ready")
-            return
-        if len(clean) > 22:
-            clean = "..." + clean[-20:]
-        self.caption_lbl.setText(f"🎤 {clean}")
+        # Caption & buttons are kept in the separate floating Voice Chat window, not below Small Orb
+        return
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

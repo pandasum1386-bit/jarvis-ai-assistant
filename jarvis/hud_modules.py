@@ -474,10 +474,11 @@ class ChronoTimerWidget(QWidget):
 class VoiceChatHudWidget(QWidget):
     """Modular HUD widget displaying live Cantonese speech transcription & J.A.R.V.I.S. English reply."""
 
-    def __init__(self, on_toggle=None, on_popout=None, parent: QWidget | None = None) -> None:
+    def __init__(self, on_toggle=None, on_popout=None, on_cancel=None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._on_toggle = on_toggle
         self._on_popout = on_popout
+        self._on_cancel = on_cancel
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
@@ -488,6 +489,13 @@ class VoiceChatHudWidget(QWidget):
         self.status_lbl = QLabel("● IDLE • 粵語 / EN")
         self.status_lbl.setStyleSheet("color: #7ccbe6; font: bold 9px 'Consolas';")
         top.addWidget(self.status_lbl, 1)
+
+        self.cancel_btn = QPushButton("🛑 CANCEL")
+        self.cancel_btn.setFixedHeight(22)
+        self.cancel_btn.setToolTip("Cancel current JARVIS operation & stop talking")
+        if on_cancel is not None:
+            self.cancel_btn.clicked.connect(on_cancel)
+        top.addWidget(self.cancel_btn)
 
         self.toggle_btn = QPushButton("START")
         self.toggle_btn.setFixedHeight(22)

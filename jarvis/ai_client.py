@@ -129,7 +129,7 @@ def _extract_error_message(resp: requests.Response) -> str:
 class JarvisAIClient:
     """Unified chat + vision + tool-calling client."""
 
-    def __init__(self, config: JarvisConfig) -> None:
+    def __init__(self, config: JarvisConfig, cancel_event: Any = None) -> None:
         from .harness import HarnessTelemetry, HarnessWatchdog
 
         self.config = config
@@ -138,6 +138,7 @@ class JarvisAIClient:
         self.watchdog = HarnessWatchdog()
         self.session_store: Any = None
         self.on_telemetry: Optional[Callable[[str], None]] = None
+        self._cancel_event = cancel_event
 
     MAX_TOOL_RESULT_CHARS = 2200
 
@@ -438,6 +439,8 @@ class JarvisAIClient:
         executed_log: List[str] = []
 
         for _step in range(max(1, int(step_limit))):
+            if self._cancel_event is not None and self._cancel_event.is_set():
+                return "Cancelled."
             if on_status:
                 on_status("THINKING")
             messages = self._prune_openai_messages(messages, max_chars=char_budget)
@@ -814,6 +817,8 @@ class JarvisAIClient:
 
         tools = _anthropic_tools()
         for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
+            if self._cancel_event is not None and self._cancel_event.is_set():
+                return "Cancelled."
             if on_status:
                 on_status("THINKING")
             payload = {
@@ -938,6 +943,8 @@ class JarvisAIClient:
 
         tools = _gemini_tools()
         for _step in range(self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps):
+            if self._cancel_event is not None and self._cancel_event.is_set():
+                return "Cancelled."
             if on_status:
                 on_status("THINKING")
             payload = {

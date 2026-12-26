@@ -175,7 +175,7 @@ class WebResultsWindow(QWidget):
 
             open_url_in_preferred_browser(url, choice)
         except Exception:
-            webbrowser.open(url, new=2)
+            webbrowser.open(url, new=0)
 
     def _open_primary(self) -> None:
         self._open_url(self._primary_url)

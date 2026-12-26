@@ -12,6 +12,7 @@ def _resource_path(relative: str) -> Path:
 
 
 def main() -> int:
+    from PySide6.QtCore import QLockFile
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
@@ -19,6 +20,24 @@ def main() -> int:
 
     # Must run before QApplication so Windows lets the user pin JARVIS to the taskbar
     set_app_user_model_id()
+
+    # Single-instance guard: never allow two JARVIS processes to run, talk, or consume double RAM
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+
+            _mutex = ctypes.windll.kernel32.CreateMutexW(None, True, "Global\\JARVIS_AI_SINGLE_INSTANCE_MUTEX")
+            if _mutex and ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                return 0
+        except Exception:
+            pass
+
+    _lock_path = Path.home() / ".jarvis_ai" / "jarvis.lock"
+    _lock_path.parent.mkdir(parents=True, exist_ok=True)
+    _instance_lock = QLockFile(str(_lock_path))
+    _instance_lock.setStaleLockTime(0)
+    if not _instance_lock.tryLock(100):
+        return 0
 
     app = QApplication(sys.argv)
     app.setApplicationName("J.A.R.V.I.S.")
