@@ -1574,9 +1574,9 @@ class StarfieldBackdrop(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = float(self.width()), float(self.height())
         bg = QLinearGradient(0, 0, 0, h)
-        bg.setColorAt(0.0, QColor(2, 9, 17, 236))
-        bg.setColorAt(0.5, QColor(3, 15, 26, 232))
-        bg.setColorAt(1.0, QColor(2, 8, 16, 240))
+        bg.setColorAt(0.0, QColor(0, 120, 210, 26))
+        bg.setColorAt(0.5, QColor(0, 140, 230, 34))
+        bg.setColorAt(1.0, QColor(0, 100, 195, 38))
         p.fillRect(QRectF(0, 0, w, h), bg)
 
         p.setPen(Qt.PenStyle.NoPen)

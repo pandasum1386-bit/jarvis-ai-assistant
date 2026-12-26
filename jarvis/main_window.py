@@ -73,31 +73,31 @@ QWidget#rootFrame {
     border-radius: 4px;
 }
 QWidget#topBezel {
-    background-color: rgba(3, 12, 22, 165);
-    border-bottom: 1px solid rgba(0, 212, 255, 0.25);
+    background-color: rgba(0, 125, 215, 36);
+    border-bottom: 1px solid rgba(0, 212, 255, 0.35);
 }
 QFrame#clockCard {
     background-color: transparent;
     border: none;
 }
 QFrame#statusPill {
-    background-color: rgba(4, 15, 26, 180);
+    background-color: rgba(0, 135, 225, 38);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#promptBar {
-    background-color: rgba(3, 13, 24, 215);
+    background-color: rgba(0, 125, 215, 42);
     border: 1.2px solid rgba(0, 216, 255, 0.55);
     border-radius: 4px;
 }
 QFrame#chatOverlay {
-    background-color: rgba(3, 12, 22, 205);
+    background-color: rgba(0, 120, 210, 38);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#card {
-    background-color: rgba(4, 16, 28, 175);
-    border: 1px solid rgba(0, 200, 245, 0.32);
+    background-color: rgba(0, 130, 220, 36);
+    border: 1px solid rgba(0, 200, 245, 0.35);
     border-radius: 4px;
 }
 QLabel {
@@ -132,45 +132,45 @@ QLabel#sectionTitle {
     letter-spacing: 1.4px;
 }
 QPushButton {
-    background-color: rgba(11, 28, 48, 214);
-    color: #cceeff;
-    border: 1px solid rgba(64, 158, 222, 0.48);
+    background-color: #0e4a78;
+    color: #ffffff;
+    border: 1px solid #38c6ff;
     border-radius: 5px;
     padding: 5px 8px;
     font-size: 10px;
     font-weight: 600;
 }
 QPushButton:hover {
-    background-color: rgba(18, 52, 84, 238);
+    background-color: #1566a3;
     border-color: #7ae2ff;
     color: #ffffff;
 }
 QPushButton:pressed {
-    background-color: rgba(32, 98, 152, 255);
+    background-color: #1f7fc4;
     border-color: #c2f2ff;
 }
 QPushButton:disabled {
-    color: #4f7285;
-    border-color: rgba(40, 72, 96, 0.45);
-    background-color: rgba(7, 17, 28, 150);
+    color: #6b8fa3;
+    border-color: #284860;
+    background-color: #0b2236;
 }
 QPushButton#pillBtn {
-    background-color: rgba(7, 19, 34, 218);
-    color: #cdeeff;
-    border: 1px solid rgba(72, 168, 232, 0.58);
+    background-color: #0c446e;
+    color: #ffffff;
+    border: 1px solid #48a8e8;
     border-radius: 5px;
     padding: 5px 12px;
     font-size: 11px;
     font-weight: 600;
 }
 QPushButton#pillBtn:hover {
-    background-color: rgba(16, 48, 78, 240);
+    background-color: #14639c;
     border-color: #7ae2ff;
 }
 QPushButton#dockBtn {
-    background-color: rgba(10, 26, 44, 225);
-    color: #d6f1ff;
-    border: 1.2px solid rgba(82, 182, 242, 0.62);
+    background-color: #0d4b7a;
+    color: #ffffff;
+    border: 1.2px solid #52b6f2;
     border-radius: 17px;
     min-width: 34px;
     min-height: 34px;

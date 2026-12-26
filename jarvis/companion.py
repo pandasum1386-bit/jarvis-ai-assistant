@@ -414,20 +414,27 @@ class FloatingOrbWindow(QWidget):
         self.reactor.setFixedSize(84, 84)
         self.reactor.move(42, 8)
 
-        btn_qss = (
-            "QPushButton { background: rgba(7,22,38,225); color: #cdeeff; border: 1px solid rgba(0,229,255,140); "
+        stop_btn_qss = (
+            "QPushButton { background: #0e5a8a; color: #ffffff; border: 1.2px solid #38d6ff; "
             "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
-            "QPushButton:hover { background: rgba(0,180,240,180); color: #fff; }"
+            "QPushButton:hover { background: #147ab8; color: #ffffff; }"
+            "QPushButton:pressed { background: #0a4266; }"
+        )
+        done_btn_qss = (
+            "QPushButton { background: #0c6b4d; color: #ffffff; border: 1.2px solid #00f5a0; "
+            "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
+            "QPushButton:hover { background: #118c65; color: #ffffff; }"
+            "QPushButton:pressed { background: #084d37; }"
         )
         self.orb_stop_listen_btn = QPushButton("🛑 STOP+MIC", self)
-        self.orb_stop_listen_btn.setStyleSheet(btn_qss)
+        self.orb_stop_listen_btn.setStyleSheet(stop_btn_qss)
         self.orb_stop_listen_btn.setGeometry(6, 122, 82, 22)
         self.orb_stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
         if self._on_stop_and_listen:
             self.orb_stop_listen_btn.clicked.connect(self._on_stop_and_listen)
 
         self.orb_done_btn = QPushButton("✓ DONE", self)
-        self.orb_done_btn.setStyleSheet(btn_qss)
+        self.orb_done_btn.setStyleSheet(done_btn_qss)
         self.orb_done_btn.setGeometry(92, 122, 70, 22)
         self.orb_done_btn.setToolTip("Remind JARVIS you finished speaking")
         if self._on_done_speaking:
@@ -518,27 +525,27 @@ class FloatingOrbWindow(QWidget):
         cx, cy = 84.0, 50.0
         outer_r = 45.0 + self._hover_t * 2.2 + mic_lvl * 3.5
 
-        # Subtle outer holographic aura (pulses when talking or hovered)
+        # Subtle outer holographic aura (almost transparent blue)
         aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.24)
-        aura.setColorAt(0.0, QColor(base.red(), base.green(), base.blue(), int(52 + pulse * 30 + self._hover_t * 32 + mic_lvl * 80)))
-        aura.setColorAt(0.68, QColor(base.red(), base.green(), base.blue(), int(24 + self._hover_t * 26 + mic_lvl * 32)))
+        aura.setColorAt(0.0, QColor(0, 195, 255, int(18 + pulse * 10 + self._hover_t * 18 + mic_lvl * 32)))
+        aura.setColorAt(0.68, QColor(0, 165, 255, int(8 + self._hover_t * 12 + mic_lvl * 16)))
         aura.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(aura)
         p.drawEllipse(QPointF(cx, cy), outer_r * 1.24, outer_r * 1.24)
 
-        # Circular dark-teal glass housing behind the J.A.R.V.I.S. core
+        # Circular almost-transparent blue glass housing behind the J.A.R.V.I.S. core
         glass = QRadialGradient(QPointF(cx, cy), outer_r)
-        glass.setColorAt(0.0, QColor(7, 26, 40, 232))
-        glass.setColorAt(1.0, QColor(4, 12, 22, 240))
+        glass.setColorAt(0.0, QColor(0, 160, 255, 28))
+        glass.setColorAt(1.0, QColor(0, 110, 210, 44))
         p.setBrush(glass)
-        rim_alpha = int(175 + self._hover_t * 65 + mic_lvl * 40)
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), min(255, rim_alpha)), 1.1 + self._hover_t * 0.4))
+        rim_alpha = int(90 + self._hover_t * 50 + mic_lvl * 30)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), min(160, rim_alpha)), 1.0 + self._hover_t * 0.35))
         p.drawEllipse(QPointF(cx, cy), outer_r, outer_r)
 
         # Crisp micro corner brackets framing the orb
-        b_col = QColor(150, 230, 255, int(135 + self._hover_t * 95))
-        p.setPen(QPen(b_col, 1.2))
+        b_col = QColor(150, 230, 255, int(85 + self._hover_t * 65))
+        p.setPen(QPen(b_col, 1.1))
         bx, by, bl = 48.0, 44.0, 8.0
         for sx in (-1, 1):
             for sy in (-1, 1):
@@ -560,8 +567,8 @@ class FloatingOrbWindow(QWidget):
         pp.lineTo(pill.left(), pill.top() + c)
         pp.closeSubpath()
 
-        p.fillPath(pp, QColor(6, 17, 30, 232))
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 190 if self._hovered else 145), 1.1))
+        p.fillPath(pp, QColor(0, 140, 220, 46))
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 135 if self._hovered else 95), 1.0))
         p.drawPath(pp)
 
         # Tiny vertical connector from orb to pill
