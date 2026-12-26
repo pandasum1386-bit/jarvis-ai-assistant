@@ -1387,6 +1387,7 @@ class JarvisMainWindow(QMainWindow):
             ("5-Day Yuen Long Weather", self._open_weather_window),
             ("Live Voice Chat (粵語 → EN)", self._open_voice_chat_window),
             ("Web Research Window", self._open_web_results_window),
+            ("Quick Ask Floating Bar", self._toggle_quick_bar),
             ("---", lambda: None),
             ("Open All Floating Windows", self._open_all_floating_windows),
         ]
@@ -1528,8 +1529,11 @@ class JarvisMainWindow(QMainWindow):
         self.quick_bar.show_near(anchor)
 
     def _toggle_quick_bar(self) -> None:
-        self.quick_bar.hide()
-        self._restore_from_orb()
+        if self.quick_bar.isVisible():
+            self.quick_bar.animate_hide()
+        else:
+            anchor = self.mini_orb.pos() if self.mini_orb.isVisible() else None
+            self.quick_bar.show_near(anchor)
 
     def _toggle_screen_watch(self) -> None:
         if self.screen_watcher.is_watching():
