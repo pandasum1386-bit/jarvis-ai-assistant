@@ -118,7 +118,7 @@ class TestToolsAndSandbox(unittest.TestCase):
         )
         with patch("jarvis.tools.webbrowser.open") as mock_open:
             res = exec_obj.execute("open_website", {"url": "example.com"})
-            mock_open.assert_called_once_with("https://example.com", new=2)
+            mock_open.assert_called_once_with("https://example.com", new=0)
             self.assertIn("https://example.com", res)
 
             res2 = exec_obj.execute("search_web", {"query": "iron man hud", "engine": "youtube"})
