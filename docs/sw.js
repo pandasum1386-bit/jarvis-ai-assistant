@@ -1,4 +1,4 @@
-const CACHE = "jarvis-iphone-v1";
+const CACHE = "jarvis-iphone-v3";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["./", "./index.html", "./manifest.json"])));
   self.skipWaiting();

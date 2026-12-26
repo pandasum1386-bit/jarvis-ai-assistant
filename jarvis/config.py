@@ -161,6 +161,14 @@ class JarvisConfig:
     gmail_app_password: str = ""
     gcal_ics_url: str = ""
 
+    # DeepSeek Harness (dsh) Runtime Configuration
+    harness_mode: str = "standard"  # "standard", "ptc", "minimal", "creator"
+    sandbox_policy: str = "workspace_write"  # "read_only", "workspace_write", "full_access"
+    approval_policy: str = "elicit"  # "elicit" (ask for risky ops), "allow" (auto-approve), "deny"
+    disabled_plugins: list[str] = field(default_factory=list)
+    mcp_servers: list[dict] = field(default_factory=list)
+    active_session_id: str = ""
+
     def has_security_password(self) -> bool:
         return bool(self.security_password_hash and self.security_password_salt)
 

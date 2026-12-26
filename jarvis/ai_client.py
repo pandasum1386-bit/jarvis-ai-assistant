@@ -28,7 +28,21 @@ def _compact_schema_params(params: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _openai_tools(compact: bool = False) -> List[Dict[str, Any]]:
+def _filtered_schemas(
+    harness_mode: str = "standard",
+    disabled_plugins: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    from .harness import is_tool_enabled
+
+    return [t for t in TOOL_SCHEMAS if is_tool_enabled(t["name"], harness_mode, disabled_plugins)]
+
+
+def _openai_tools(
+    compact: bool = False,
+    harness_mode: str = "standard",
+    disabled_plugins: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    schemas = _filtered_schemas(harness_mode, disabled_plugins)
     if not compact:
         return [
             {
@@ -39,10 +53,10 @@ def _openai_tools(compact: bool = False) -> List[Dict[str, Any]]:
                     "parameters": t["parameters"],
                 },
             }
-            for t in TOOL_SCHEMAS
+            for t in schemas
         ]
     slim = []
-    for t in TOOL_SCHEMAS:
+    for t in schemas:
         desc = str(t["description"]).split(".")[0].strip()[:75]
         slim.append(
             {
@@ -57,18 +71,24 @@ def _openai_tools(compact: bool = False) -> List[Dict[str, Any]]:
     return slim
 
 
-def _anthropic_tools() -> List[Dict[str, Any]]:
+def _anthropic_tools(
+    harness_mode: str = "standard",
+    disabled_plugins: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     return [
         {
             "name": t["name"],
             "description": t["description"],
             "input_schema": t["parameters"],
         }
-        for t in TOOL_SCHEMAS
+        for t in _filtered_schemas(harness_mode, disabled_plugins)
     ]
 
 
-def _gemini_tools() -> List[Dict[str, Any]]:
+def _gemini_tools(
+    harness_mode: str = "standard",
+    disabled_plugins: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     return [
         {
             "function_declarations": [
@@ -77,7 +97,7 @@ def _gemini_tools() -> List[Dict[str, Any]]:
                     "description": t["description"],
                     "parameters": t["parameters"],
                 }
-                for t in TOOL_SCHEMAS
+                for t in _filtered_schemas(harness_mode, disabled_plugins)
             ]
         }
     ]
@@ -110,8 +130,14 @@ class JarvisAIClient:
     """Unified chat + vision + tool-calling client."""
 
     def __init__(self, config: JarvisConfig) -> None:
+        from .harness import HarnessTelemetry, HarnessWatchdog
+
         self.config = config
         self._http = requests.Session()
+        self.telemetry = HarnessTelemetry()
+        self.watchdog = HarnessWatchdog()
+        self.session_store: Any = None
+        self.on_telemetry: Optional[Callable[[str], None]] = None
 
     MAX_TOOL_RESULT_CHARS = 2200
 
@@ -129,9 +155,12 @@ class JarvisAIClient:
         context_block = build_context_block(self.config, compact=is_local)
         watch_block = f"\n{ctx_extra.strip()}" if ctx_extra and ctx_extra.strip() else ""
         scope = "FULL PC" if getattr(self.config, "full_pc_access", False) else "workspace"
+        h_mode = getattr(self.config, "harness_mode", "standard")
+        s_policy = getattr(self.config, "sandbox_policy", "workspace_write")
+        ptc_hint = " Use run_python_ptc to batch multiple file/grep/shell steps in one call." if h_mode == "ptc" else ""
         if is_local:
             agent = " | AGENT: SEE->THINK->WONDER->DO in a loop until ALL steps are done; never stop early." if getattr(self.config, "agent_mode", False) else ""
-            base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope}."
+            base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope} | Mode: {h_mode} ({s_policy}).{ptc_hint}"
         else:
             agent = (
                 " | AGENT MODE: 1) Call update_task_plan FIRST. "
@@ -142,8 +171,9 @@ class JarvisAIClient:
             )
             base = (
                 f"{self.config.system_prompt.strip()}{agent}\n"
-                f"Scope: {scope}. Verify screen before typing; confirm deletes/external sends; "
-                f"think ahead like an IT pro (search, scroll, drag, read_skill, self-test)."
+                f"Scope: {scope} | Harness: {h_mode} / Sandbox: {s_policy}.{ptc_hint} "
+                f"Verify screen before typing; confirm deletes/external sends; "
+                f"think ahead like an IT pro (grep_search, edit_file, run_shell, read_skill, self-test)."
             )
         style = "\nStyle: 1-2 short sentences, butler tone ('Sir, here is X — brief note')."
         return (
@@ -384,7 +414,10 @@ class JarvisAIClient:
             user_content = user_text
         messages.append({"role": "user", "content": user_content})
 
-        tools = _openai_tools(compact=is_local)
+        h_mode = getattr(self.config, "harness_mode", "standard")
+        disabled_plugins = getattr(self.config, "disabled_plugins", [])
+        tools = _openai_tools(compact=is_local, harness_mode=h_mode, disabled_plugins=disabled_plugins)
+        self.watchdog.reset()
         is_reasoner = "reasoner" in self.config.model.lower()
         is_deepseek = (self.config.provider == "deepseek") or ("deepseek.com" in url)
         is_ollama = (self.config.provider == "ollama") or (":11434" in url)
@@ -413,7 +446,10 @@ class JarvisAIClient:
                 payload["tools"] = tools
                 payload["tool_choice"] = "auto"
 
-            resp = requests.post(url, headers=headers, json=payload, timeout=120)
+            import time as _time
+
+            t0 = _time.perf_counter()
+            resp = self._http.post(url, headers=headers, json=payload, timeout=120)
             # Auto-recover from local model context-length HTTP 400 by pruning harder and retrying!
             if not resp.ok and self._is_context_length_error(resp):
                 if on_tool_log:
@@ -421,7 +457,7 @@ class JarvisAIClient:
                 char_budget = max(3_500, int(char_budget * 0.55))
                 messages = self._prune_openai_messages(messages, max_chars=char_budget)
                 payload["messages"] = messages
-                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
@@ -429,7 +465,7 @@ class JarvisAIClient:
                 if ("tool" in err_low or "reasoner" in err_low) and "tools" in payload:
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
                 # Fallback 2: endpoint rejected image_url (text-only model) -> retry via OCR
                 if not resp.ok and use_image_vision and image_b64_jpeg and any(
                     k in resp.text.lower() for k in ("image", "vision", "multimodal", "content")
@@ -443,12 +479,27 @@ class JarvisAIClient:
                         "content": f"{user_text}\n\n[Screen OCR]\n{ocr_text[:1400]}",
                     }
                     payload["messages"] = messages
-                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok:
                 raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error_message(resp)}")
 
+            dt = max(0.01, _time.perf_counter() - t0)
             data = resp.json()
+            usage = data.get("usage") or {}
+            p_tok = int(usage.get("prompt_tokens") or 0)
+            c_tok = int(usage.get("completion_tokens") or 0)
+            cached = int(
+                usage.get("prompt_cache_hit_tokens")
+                or (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                or 0
+            )
+            self.telemetry.record(p_tok, c_tok, cached, dt)
+            if self.on_telemetry is not None:
+                try:
+                    self.on_telemetry(self.telemetry.format_summary())
+                except Exception:
+                    pass
             msg = dict(data["choices"][0]["message"])
             if msg.get("content") is None:
                 msg["content"] = ""
@@ -512,10 +563,29 @@ class JarvisAIClient:
                 if on_status:
                     on_status("SCANNING" if name == "capture_screen" else "EXECUTING")
                 executor.last_captured_image_b64 = None
+                _t_tool = _time.perf_counter()
                 result = executor.execute(name, args)
+                _tool_ms = int((_time.perf_counter() - _t_tool) * 1000)
                 executed_log.append(f"{name}: {result[:140]}")
                 if on_tool_log:
                     on_tool_log(name, result[:220])
+                if self.session_store is not None and getattr(self.config, "active_session_id", ""):
+                    try:
+                        self.session_store.append_event(
+                            self.config.active_session_id,
+                            "tool",
+                            "tool",
+                            f"{name} ({_tool_ms}ms)",
+                            tool_name=name,
+                            tool_args=args,
+                            tool_result=result,
+                            duration_ms=_tool_ms,
+                        )
+                    except Exception:
+                        pass
+                wd_hint = self.watchdog.observe(name, args, result)
+                if wd_hint:
+                    result = f"{result}\n\n{wd_hint}"
                 if executor.last_captured_image_b64:
                     cap_b64 = executor.last_captured_image_b64
                     executor.last_captured_image_b64 = None

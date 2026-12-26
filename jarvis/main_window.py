@@ -315,6 +315,8 @@ class JarvisMainWindow(QMainWindow):
     task_plan_updated = Signal(str, object)
     mic_level_changed = Signal(float)
     web_results_ready = Signal(object)
+    telemetry_updated = Signal(str)
+    schedule_triggered = Signal(str, str)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -430,6 +432,20 @@ class JarvisMainWindow(QMainWindow):
         self._clock_timer.start()
         self._update_telemetry()
 
+        from .harness import SessionStore, TaskScheduler
+
+        self.session_store = SessionStore()
+        self.config.active_session_id = self.session_store.ensure_session(
+            getattr(self.config, "active_session_id", ""),
+            mode=getattr(self.config, "harness_mode", "standard"),
+            workspace=self.config.workspace_dir,
+        )
+        self.scheduler = TaskScheduler(
+            on_trigger=lambda job: self.schedule_triggered.emit(job.name, job.prompt)
+        )
+        self.telemetry_updated.connect(self._on_telemetry_updated)
+        self.schedule_triggered.connect(self._on_schedule_triggered)
+
         self.executor = ToolExecutor(
             get_workspace_dir=lambda: self.config.workspace_dir,
             capture_screen_cb=self._capture_from_worker,
@@ -441,6 +457,8 @@ class JarvisMainWindow(QMainWindow):
             password_cb=self._password_from_worker,
             on_task_plan=lambda g, s: self.task_plan_updated.emit(g, s),
             on_web_results=lambda payload: self.web_results_ready.emit(payload),
+            on_schedule_action=self._handle_schedule_action,
+            on_subagent_run=self._run_subagent_sync,
         )
 
         # Auto-start Ollama server & preload selected model if configured
@@ -689,41 +707,96 @@ class JarvisMainWindow(QMainWindow):
         self.reactor = self.holo_core
         center_col.addWidget(self.holo_core, stretch=3)
 
-        # Quick center pills (OPEN FILE | SYSTEM LOG | HUD MODULES | PC SPEC | WEATHER | MINI ORB)
+        # Row 1: DeepSeek Harness Runtime Bar (Mode | Sandbox | Sessions | Trajectory | Plugins | MCP | Telemetry)
+        harness_bar = QHBoxLayout()
+        harness_bar.setSpacing(5)
+        harness_bar.addStretch()
+
+        self.harness_mode_btn = QPushButton(f"MODE: {getattr(self.config, 'harness_mode', 'standard').upper()} ▾")
+        self.harness_mode_btn.setFixedHeight(26)
+        self.harness_mode_btn.setToolTip("Switch DeepSeek Harness preset: Standard, PTC (Code), Minimal, Creator")
+        self.harness_mode_btn.clicked.connect(self._open_harness_mode_menu)
+
+        self.sandbox_btn = QPushButton(f"SANDBOX: {getattr(self.config, 'sandbox_policy', 'workspace_write').replace('_write', '').upper()} ▾")
+        self.sandbox_btn.setFixedHeight(26)
+        self.sandbox_btn.setToolTip("Set session sandbox access policy: Read Only, Workspace Write, Full Access")
+        self.sandbox_btn.clicked.connect(self._open_sandbox_menu)
+
+        self.sessions_btn = QPushButton("SESSIONS ▾")
+        self.sessions_btn.setFixedHeight(26)
+        self.sessions_btn.setToolTip("New, Resume, Fork, Search, Export, or Compact session")
+        self.sessions_btn.clicked.connect(self._open_sessions_menu)
+
+        self.trajectory_btn = QPushButton("TRAJECTORY")
+        self.trajectory_btn.setFixedHeight(26)
+        self.trajectory_btn.setToolTip("Inspect step-by-step tool calls, arguments, results, and timings")
+        self.trajectory_btn.clicked.connect(self._open_trajectory_dialog)
+
+        self.plugins_btn = QPushButton("PLUGINS ▾")
+        self.plugins_btn.setFixedHeight(26)
+        self.plugins_btn.setToolTip("Enable or disable modular Harness plugin groups")
+        self.plugins_btn.clicked.connect(self._open_plugins_menu)
+
+        self.mcp_btn = QPushButton("MCP ▾")
+        self.mcp_btn.setFixedHeight(26)
+        self.mcp_btn.setToolTip("Configure & inspect external MCP servers (HTTP / stdio)")
+        self.mcp_btn.clicked.connect(self._open_mcp_menu)
+
+        self.telemetry_pill = QLabel("TURN 0 • 0.0 tok/s • CACHE 0%")
+        self.telemetry_pill.setStyleSheet(
+            "color: #7ee8ff; background: rgba(4,16,28,190); border: 1px solid rgba(0,229,255,0.35); "
+            "border-radius: 4px; padding: 3px 8px; font-family: Consolas; font-size: 9px;"
+        )
+
+        for btn in (
+            self.harness_mode_btn,
+            self.sandbox_btn,
+            self.sessions_btn,
+            self.trajectory_btn,
+            self.plugins_btn,
+            self.mcp_btn,
+        ):
+            harness_bar.addWidget(btn)
+        harness_bar.addWidget(self.telemetry_pill)
+        harness_bar.addStretch()
+        center_col.addLayout(harness_bar)
+
+        # Row 2: Quick Workspace & HUD Dock
         center_pills = QHBoxLayout()
+        center_pills.setSpacing(5)
         center_pills.addStretch()
         open_file_pill = QPushButton("OPEN FILE")
-        open_file_pill.setFixedHeight(28)
+        open_file_pill.setFixedHeight(26)
         open_file_pill.clicked.connect(self._choose_workspace)
         watch_doc_btn = QPushButton("WATCH PDF/IMG")
-        watch_doc_btn.setFixedHeight(28)
+        watch_doc_btn.setFixedHeight(26)
         watch_doc_btn.setToolTip("Open & let JARVIS watch any PDF, PNG, or JPG file")
         watch_doc_btn.clicked.connect(self._attach_image_file)
-        self.chat_toggle_btn = QPushButton("SYSTEM LOG")
-        self.chat_toggle_btn.setFixedHeight(28)
+        self.chat_toggle_btn = QPushButton("HIDE LOG")
+        self.chat_toggle_btn.setFixedHeight(26)
         self.chat_toggle_btn.clicked.connect(self._toggle_chat_overlay)
         self.modules_btn = QPushButton("HUD MODULES ▾")
-        self.modules_btn.setFixedHeight(28)
+        self.modules_btn.setFixedHeight(26)
         self.modules_btn.setToolTip("Show / hide / swap HUD modules")
         self.modules_btn.clicked.connect(self._open_modules_menu)
         self.skills_btn = QPushButton("SKILLS ▾")
-        self.skills_btn.setFixedHeight(28)
+        self.skills_btn.setFixedHeight(26)
         self.skills_btn.setToolTip("Enable, disable, or install JARVIS skills")
         self.skills_btn.clicked.connect(self._open_skills_menu)
         self.google_btn = QPushButton("GMAIL / CAL ▾")
-        self.google_btn.setFixedHeight(28)
+        self.google_btn.setFixedHeight(26)
         self.google_btn.setToolTip("Connect or check Gmail & Google Calendar")
         self.google_btn.clicked.connect(self._open_google_menu)
         spec_win_btn = QPushButton("PC SPEC")
-        spec_win_btn.setFixedHeight(28)
+        spec_win_btn.setFixedHeight(26)
         spec_win_btn.setToolTip("Open PC Spec & Usage Window")
         spec_win_btn.clicked.connect(self._open_pc_spec_window)
         weather_win_btn = QPushButton("YL WEATHER")
-        weather_win_btn.setFixedHeight(28)
+        weather_win_btn.setFixedHeight(26)
         weather_win_btn.setToolTip("Open 5-Day Yuen Long Weather Window")
         weather_win_btn.clicked.connect(self._open_weather_window)
         orb_pill = QPushButton("MINI ORB")
-        orb_pill.setFixedHeight(28)
+        orb_pill.setFixedHeight(26)
         orb_pill.clicked.connect(self._collapse_to_orb)
         for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, orb_pill):
             center_pills.addWidget(btn)
@@ -2137,6 +2210,8 @@ class JarvisMainWindow(QMainWindow):
     def _dispatch_user_prompt(self, text: str) -> None:
         if self._busy:
             return
+        if text.startswith("/") and self._handle_slash_command(text):
+            return
         if getattr(self, "agent_task_bar", None) is not None and self.config.agent_mode:
             self.agent_task_bar.reset_idle(planning=True)
             if not self.agent_task_bar.isVisible():
@@ -2160,6 +2235,8 @@ class JarvisMainWindow(QMainWindow):
         badge = f"\n[Attached: {img_desc}]" if img_b64 else (f"\n[Attached PDF: {doc_name}]" if doc_text else "")
         display_user = text + badge
         self._append_chat("YOU", display_user, "#ffb800", "rgba(255,184,0,0.08)", align="right")
+        if getattr(self, "session_store", None) is not None and getattr(self.config, "active_session_id", ""):
+            self.session_store.append_event(self.config.active_session_id, "message", "user", display_user)
 
         prompt_for_ai = f"[Attached PDF: {doc_name}]\n{doc_text}\n\nUser request: {text}" if doc_text else text
 
@@ -2187,6 +2264,8 @@ class JarvisMainWindow(QMainWindow):
                     )
 
                 client = JarvisAIClient(cfg_snapshot)
+                client.session_store = getattr(self, "session_store", None)
+                client.on_telemetry = lambda s: self.telemetry_updated.emit(s)
                 reply = client.run_turn(
                     history=history_snapshot,
                     user_text=prompt_for_ai,
@@ -2198,6 +2277,8 @@ class JarvisMainWindow(QMainWindow):
                 )
                 self.history.append({"role": "user", "content": text})
                 self.history.append({"role": "assistant", "content": reply})
+                if getattr(self, "session_store", None) is not None and getattr(self.config, "active_session_id", ""):
+                    self.session_store.append_event(self.config.active_session_id, "message", "assistant", reply)
                 self.assistant_replied.emit(reply)
             except Exception as exc:
                 self.assistant_failed.emit(str(exc))
@@ -2264,6 +2345,8 @@ class JarvisMainWindow(QMainWindow):
         self._hotkey.stop()
         self._key_pet_listener.stop()
         self.screen_watcher.stop()
+        if getattr(self, "scheduler", None) is not None:
+            self.scheduler.stop()
         self.ai_cursor.close()
         self.quick_bar.close()
         self.typing_pet.close()
@@ -2271,3 +2354,301 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "tray_icon", None) is not None:
             self.tray_icon.hide()
         super().closeEvent(event)
+
+    # ------------------------------------------------------------------
+    # DeepSeek Harness (dsh) UI Controls, Sessions, Trajectory, Plugins, MCP, Slash Commands
+    # ------------------------------------------------------------------
+
+    def _on_telemetry_updated(self, summary: str) -> None:
+        if getattr(self, "telemetry_pill", None) is not None:
+            self.telemetry_pill.setText(summary)
+
+    def _on_schedule_triggered(self, name: str, prompt: str) -> None:
+        self._append_system_banner(f"Scheduled job '{name}' triggered: {prompt}")
+        if not self._busy:
+            self._dispatch_user_prompt(prompt)
+
+    def _handle_schedule_action(self, action: str, args: Dict[str, Any]) -> str:
+        if action == "add":
+            job = self.scheduler.add_job(
+                name=str(args.get("name", "Scheduled Task")),
+                prompt=str(args.get("prompt", "")),
+                interval_sec=int(args.get("interval_sec", 300) or 300),
+            )
+            return f"Scheduled job '{job.name}' (id={job.id}) every {job.interval_sec}s."
+        if action == "list":
+            jobs = self.scheduler.list_jobs()
+            if not jobs:
+                return "No active scheduled jobs."
+            return "\n".join(f"- [{j.id}] {j.name} (every {j.interval_sec}s, runs={j.runs}): {j.prompt}" for j in jobs)
+        if action == "cancel":
+            ok = self.scheduler.cancel_job(str(args.get("job_id", "")))
+            return "Cancelled scheduled job." if ok else "Scheduled job ID not found."
+        return "Unknown schedule action."
+
+    def _run_subagent_sync(self, task: str, mode: str = "minimal") -> str:
+        sub_cfg = JarvisConfig.from_dict(self.config.to_dict())
+        sub_cfg.harness_mode = mode if mode in ("minimal", "standard") else "minimal"
+        sub_cfg.agent_mode = True
+        sub_cfg.active_session_id = ""
+        sub_client = JarvisAIClient(sub_cfg)
+        return sub_client.run_turn(
+            history=[],
+            user_text=task,
+            image_b64_jpeg=None,
+            executor=self.executor,
+            on_tool_log=lambda n, r: self.tool_logged.emit(f"sub:{n}", r),
+        )
+
+    def _handle_slash_command(self, raw: str) -> bool:
+        parts = raw.strip().split(None, 1)
+        cmd = parts[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if cmd == "/compact":
+            self._compact_current_session()
+            return True
+        if cmd == "/fork":
+            self._fork_current_session()
+            return True
+        if cmd == "/export":
+            self._export_current_session(arg or "markdown")
+            return True
+        if cmd == "/trajectory":
+            self._open_trajectory_dialog()
+            return True
+        if cmd == "/clear":
+            self._clear_chat()
+            return True
+        if cmd == "/mode" and arg.lower() in ("standard", "ptc", "minimal", "creator"):
+            self._set_harness_mode(arg.lower())
+            return True
+        if cmd == "/sandbox" and arg.lower() in ("read_only", "workspace_write", "full_access"):
+            self._set_sandbox_policy(arg.lower())
+            return True
+        if cmd == "/goal" and arg:
+            self.config.agent_mode = True
+            self.agent_mode_btn.setText("AGENT: ON")
+            self.agent_task_bar.setVisible(True)
+            save_config(self.config)
+            self._dispatch_user_prompt(arg)
+            return True
+        return False
+
+    def _set_harness_mode(self, mode: str) -> None:
+        self.config.harness_mode = mode
+        save_config(self.config)
+        self.harness_mode_btn.setText(f"MODE: {mode.upper()} ▾")
+        self._append_system_banner(f"Harness mode switched to {mode.upper()}.")
+
+    def _set_sandbox_policy(self, policy: str) -> None:
+        self.config.sandbox_policy = policy
+        if policy == "full_access":
+            self.config.full_pc_access = True
+        elif policy == "workspace_write":
+            self.config.full_pc_access = False
+        save_config(self.config)
+        self.sandbox_btn.setText(f"SANDBOX: {policy.replace('_write', '').upper()} ▾")
+        self._append_system_banner(f"Sandbox policy set to {policy}.")
+
+    def _open_harness_mode_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+        from .harness import HARNESS_MODES
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        cur = getattr(self.config, "harness_mode", "standard")
+        for mid, meta in HARNESS_MODES.items():
+            act = QAction(f"{'✓ ' if cur == mid else ''}{meta['label']} — {meta['desc'][:44]}", self)
+            act.triggered.connect(lambda _=False, m=mid: self._set_harness_mode(m))
+            menu.addAction(act)
+        menu.exec(self.harness_mode_btn.mapToGlobal(self.harness_mode_btn.rect().bottomLeft()))
+
+    def _open_sandbox_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+        from .harness import SANDBOX_POLICIES
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        cur = getattr(self.config, "sandbox_policy", "workspace_write")
+        for pid, meta in SANDBOX_POLICIES.items():
+            act = QAction(f"{'✓ ' if cur == pid else ''}{meta['label']}", self)
+            act.triggered.connect(lambda _=False, p=pid: self._set_sandbox_policy(p))
+            menu.addAction(act)
+        menu.exec(self.sandbox_btn.mapToGlobal(self.sandbox_btn.rect().bottomLeft()))
+
+    def _open_plugins_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+        from .harness import HARNESS_PLUGINS
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        disabled = set(getattr(self.config, "disabled_plugins", []) or [])
+        for pid, meta in HARNESS_PLUGINS.items():
+            act = QAction(f"{meta['label']} ({len(meta['tools'])} tools)", self)
+            act.setCheckable(True)
+            act.setChecked(pid not in disabled)
+            act.triggered.connect(lambda checked, p=pid: self._toggle_harness_plugin(p, checked))
+            menu.addAction(act)
+        menu.exec(self.plugins_btn.mapToGlobal(self.plugins_btn.rect().bottomLeft()))
+
+    def _toggle_harness_plugin(self, plugin_id: str, enabled: bool) -> None:
+        disabled = list(getattr(self.config, "disabled_plugins", []) or [])
+        if enabled and plugin_id in disabled:
+            disabled.remove(plugin_id)
+        elif not enabled and plugin_id not in disabled:
+            disabled.append(plugin_id)
+        self.config.disabled_plugins = disabled
+        save_config(self.config)
+
+    def _open_sessions_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        act_new = QAction("+ New Session", self)
+        act_new.triggered.connect(self._new_harness_session)
+        act_fork = QAction("⑂ Fork Current Session (/fork)", self)
+        act_fork.triggered.connect(self._fork_current_session)
+        act_cmp = QAction("🗜 Compact Context (/compact)", self)
+        act_cmp.triggered.connect(self._compact_current_session)
+        act_exp = QAction("📤 Export Markdown (/export)", self)
+        act_exp.triggered.connect(lambda: self._export_current_session("markdown"))
+        for a in (act_new, act_fork, act_cmp, act_exp):
+            menu.addAction(a)
+        menu.addSeparator()
+        for sess in self.session_store.list_sessions(limit=10):
+            sid = sess["id"]
+            mark = "● " if sid == self.config.active_session_id else ""
+            a = QAction(f"{mark}{sess['title'][:36]} ({sess.get('event_count', 0)} ev)", self)
+            a.triggered.connect(lambda _=False, s=sid: self._resume_harness_session(s))
+            menu.addAction(a)
+        menu.exec(self.sessions_btn.mapToGlobal(self.sessions_btn.rect().bottomLeft()))
+
+    def _new_harness_session(self) -> None:
+        sid = self.session_store.create_session(
+            mode=getattr(self.config, "harness_mode", "standard"),
+            workspace=self.config.workspace_dir,
+        )
+        self.config.active_session_id = sid
+        save_config(self.config)
+        self.history.clear()
+        self.chat_view.clear()
+        self._append_system_banner(f"Started new Harness session: {sid}")
+
+    def _resume_harness_session(self, sid: str) -> None:
+        self.config.active_session_id = sid
+        save_config(self.config)
+        self.history = self.session_store.to_chat_history(sid)
+        self.chat_view.clear()
+        for m in self.history:
+            who = "YOU" if m["role"] == "user" else "J.A.R.V.I.S."
+            col = "#ffb800" if m["role"] == "user" else "#00e5ff"
+            bg = "rgba(255,184,0,0.08)" if m["role"] == "user" else "rgba(0,229,255,0.09)"
+            self._append_chat(who, m["content"], col, bg, align="right" if m["role"] == "user" else "left")
+        self._append_system_banner(f"Resumed session {sid} ({len(self.history)} messages).")
+
+    def _fork_current_session(self) -> None:
+        new_id = self.session_store.fork_session(self.config.active_session_id)
+        self.config.active_session_id = new_id
+        save_config(self.config)
+        self._append_system_banner(f"Forked into new session {new_id}.")
+
+    def _compact_current_session(self) -> None:
+        if len(self.history) <= 4:
+            self._append_system_banner("Context is already compact.")
+            return
+        summary = " | ".join(f"{m['role']}: {m['content'][:90]}" for m in self.history[:-2])[:1500]
+        self.session_store.compact_session(self.config.active_session_id, summary)
+        self.history = [{"role": "assistant", "content": f"[COMPACTED CONTEXT]\n{summary}"}] + self.history[-2:]
+        self._append_system_banner("Session context compacted (/compact).")
+
+    def _export_current_session(self, fmt: str = "markdown") -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        ext = "json" if fmt == "json" else "md"
+        path, _ = QFileDialog.getSaveFileName(self, "Export Harness Session", f"jarvis_session_{self.config.active_session_id}.{ext}")
+        if not path:
+            return
+        content = self.session_store.export_session(self.config.active_session_id, fmt=fmt)
+        Path(path).write_text(content, encoding="utf-8")
+        self._append_system_banner(f"Exported session to {path}.")
+
+    def _open_trajectory_dialog(self) -> None:
+        from PySide6.QtWidgets import QDialog, QTextBrowser, QVBoxLayout
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Harness Trajectory — {self.config.active_session_id}")
+        dlg.resize(740, 520)
+        dlg.setStyleSheet("background: #061422; color: #dff6ff;")
+        lay = QVBoxLayout(dlg)
+        view = QTextBrowser()
+        view.setStyleSheet("background: #030b14; color: #bceeff; font-family: Consolas; font-size: 11px; border: 1px solid #00e5ff;")
+        events = self.session_store.get_events(self.config.active_session_id)
+        lines = []
+        for ev in events:
+            ts = time.strftime("%H:%M:%S", time.localtime(ev["ts"]))
+            if ev["event_type"] == "tool":
+                lines.append(
+                    f"[{ts}] TOOL {ev['tool_name']} ({ev['duration_ms']}ms)\n"
+                    f"  args: {ev['tool_args'][:300]}\n"
+                    f"  result: {ev['tool_result'][:400]}\n"
+                )
+            else:
+                lines.append(f"[{ts}] {ev['role'].upper()} ({ev['event_type']}): {ev['content'][:500]}\n")
+        view.setPlainText("\n".join(lines) if lines else "No trajectory events recorded in this session yet.")
+        lay.addWidget(view)
+        dlg.exec()
+
+    def _open_mcp_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QInputDialog, QMenu
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        act_add = QAction("+ Add Streamable HTTP MCP Server...", self)
+        def _add_http() -> None:
+            name, ok1 = QInputDialog.getText(self, "Add MCP Server", "Server name (e.g. demo):")
+            if not ok1 or not name.strip():
+                return
+            url, ok2 = QInputDialog.getText(self, "Add MCP Server", "Streamable HTTP endpoint URL:")
+            if not ok2 or not url.strip():
+                return
+            servers = list(getattr(self.config, "mcp_servers", []) or [])
+            servers.append({"name": name.strip(), "transport": "streamable-http", "url": url.strip()})
+            self.config.mcp_servers = servers
+            save_config(self.config)
+            self._append_system_banner(f"Added MCP server '{name.strip()}' ({url.strip()}).")
+        act_add.triggered.connect(_add_http)
+        menu.addAction(act_add)
+        servers = getattr(self.config, "mcp_servers", []) or []
+        if servers:
+            menu.addSeparator()
+            for srv in servers:
+                sname = str(srv.get("name", "unnamed"))
+                a = QAction(f"Remove '{sname}' ({srv.get('url', srv.get('command', ''))})", self)
+                def _rm(_=False, target=sname) -> None:
+                    self.config.mcp_servers = [s for s in self.config.mcp_servers if s.get("name") != target]
+                    save_config(self.config)
+                a.triggered.connect(_rm)
+                menu.addAction(a)
+        menu.exec(self.mcp_btn.mapToGlobal(self.mcp_btn.rect().bottomLeft()))
+

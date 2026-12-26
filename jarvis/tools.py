@@ -416,6 +416,147 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": ["goal", "steps"],
         },
     },
+    {
+        "name": "run_shell",
+        "description": "Execute a shell/terminal command in the workspace and return stdout/stderr.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "Shell command to execute."},
+                "cwd": {"type": "string", "description": "Optional working directory (defaults to workspace)."},
+                "timeout": {"type": "integer", "description": "Timeout in seconds (default 30, max 120)."},
+            },
+            "required": ["command"],
+        },
+    },
+    {
+        "name": "edit_file",
+        "description": "Surgical search-and-replace edit inside a file (preferred over rewriting the whole file).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path relative to workspace (or absolute if Full Access)."},
+                "old_string": {"type": "string", "description": "Exact existing text to replace."},
+                "new_string": {"type": "string", "description": "Replacement text."},
+                "replace_all": {"type": "boolean", "description": "Replace all occurrences instead of requiring unique match."},
+            },
+            "required": ["path", "old_string", "new_string"],
+        },
+    },
+    {
+        "name": "grep_search",
+        "description": "Search for a regex or substring pattern across files in the workspace.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Regex or text pattern to search for."},
+                "subpath": {"type": "string", "description": "Optional subfolder to search in."},
+                "max_results": {"type": "integer", "description": "Max matching lines (default 40)."},
+            },
+            "required": ["pattern"],
+        },
+    },
+    {
+        "name": "glob_files",
+        "description": "Find files matching a glob pattern (e.g. '**/*.py', '*.md') in the workspace.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Glob pattern such as '**/*.py'."},
+            },
+            "required": ["pattern"],
+        },
+    },
+    {
+        "name": "run_python_ptc",
+        "description": "Programmatic Tool Calling (PTC): run a Python script that batches read_file/write_file/edit_file/list_files/grep/glob/shell calls and prints concise output.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "Python code to execute using built-in PTC helpers."},
+            },
+            "required": ["code"],
+        },
+    },
+    {
+        "name": "spawn_subagent",
+        "description": "Delegate an isolated subtask to a sub-agent and return its final summary.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task": {"type": "string", "description": "Clear task description for the sub-agent."},
+                "mode": {"type": "string", "enum": ["minimal", "standard"], "description": "Harness mode for the sub-agent."},
+            },
+            "required": ["task"],
+        },
+    },
+    {
+        "name": "schedule_task",
+        "description": "Schedule a recurring background prompt/task at a fixed interval (seconds).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Short job name."},
+                "prompt": {"type": "string", "description": "Prompt to execute on schedule."},
+                "interval_sec": {"type": "integer", "description": "Interval in seconds (minimum 10)."},
+            },
+            "required": ["name", "prompt", "interval_sec"],
+        },
+    },
+    {
+        "name": "list_schedules",
+        "description": "List all active scheduled background tasks.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "cancel_schedule",
+        "description": "Cancel a scheduled background task by its job ID.",
+        "parameters": {
+            "type": "object",
+            "properties": {"job_id": {"type": "string", "description": "Scheduled job ID."}},
+            "required": ["job_id"],
+        },
+    },
+    {
+        "name": "mcp_list_tools",
+        "description": "List tools exposed by configured MCP servers.",
+        "parameters": {
+            "type": "object",
+            "properties": {"server_name": {"type": "string", "description": "Optional MCP server name filter."}},
+            "required": [],
+        },
+    },
+    {
+        "name": "mcp_call",
+        "description": "Invoke a tool on a configured MCP server.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "server_name": {"type": "string", "description": "Configured MCP server name."},
+                "tool_name": {"type": "string", "description": "MCP tool name to call."},
+                "arguments": {"type": "object", "description": "JSON arguments for the MCP tool."},
+            },
+            "required": ["server_name", "tool_name"],
+        },
+    },
+    {
+        "name": "create_skill_plugin",
+        "description": "Creator mode: create a new reusable SKILL.md plugin in JARVIS's skills directory.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Skill folder name (lowercase, hyphens/underscores)."},
+                "description": {"type": "string", "description": "Short 1-line skill description."},
+                "instructions": {"type": "string", "description": "Markdown instructions for the skill."},
+            },
+            "required": ["name", "description", "instructions"],
+        },
+    },
+    {
+        "name": "inspect_harness_runtime",
+        "description": "Creator mode: inspect active Harness mode, sandbox policy, plugins, MCP servers, and session stats.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    },
 ]
 
 
@@ -500,6 +641,8 @@ class ToolExecutor:
         password_cb: Optional[Callable[[str, str], str]] = None,
         on_task_plan: Optional[Callable[[str, List[Dict[str, str]]], None]] = None,
         on_web_results: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_schedule_action: Optional[Callable[[str, Dict[str, Any]], str]] = None,
+        on_subagent_run: Optional[Callable[[str, str], str]] = None,
     ) -> None:
         self.get_workspace_dir = get_workspace_dir
         self.capture_screen_cb = capture_screen_cb
@@ -511,6 +654,8 @@ class ToolExecutor:
         self.password_cb = password_cb
         self.on_task_plan = on_task_plan
         self.on_web_results = on_web_results
+        self.on_schedule_action = on_schedule_action
+        self.on_subagent_run = on_subagent_run
         # Stores the most recent captured screenshot data URL for the AI loop to attach
         self.last_captured_image_b64: Optional[str] = None
         self.last_captured_summary: Optional[str] = None
@@ -616,6 +761,14 @@ class ToolExecutor:
     def execute(self, name: str, args: Dict[str, Any]) -> str:
         """Dispatch a tool call and return a text result string."""
         try:
+            if self.get_config is not None:
+                from .harness import check_sandbox_permission
+
+                cfg = self.get_config()
+                policy = getattr(cfg, "sandbox_policy", "workspace_write")
+                ok, reason = check_sandbox_permission(name, args or {}, policy)
+                if not ok:
+                    return reason
             handler = getattr(self, f"_tool_{name}", None)
             if handler is None:
                 return f"ERROR: Unknown tool '{name}'."
@@ -1461,4 +1614,238 @@ class ToolExecutor:
             f"- Found file: {best}\n"
             f"- Result: {action_note}{extra}"
         )
+
+    # ------------------------------------------------------------------
+    # DeepSeek Harness (dsh) Tools: Shell, Edit, Grep, Glob, PTC, Subagent, Scheduler, MCP, Creator
+    # ------------------------------------------------------------------
+
+    def _tool_run_shell(self, args: Dict[str, Any]) -> str:
+        cmd = str(args.get("command", "")).strip()
+        if not cmd:
+            return "ERROR: command cannot be empty."
+        timeout = max(5, min(120, int(args.get("timeout", 30) or 30)))
+        cwd_raw = str(args.get("cwd", "")).strip()
+        if cwd_raw:
+            cwd = str(self._resolve_target(cwd_raw))
+        else:
+            ws = self.get_workspace_dir()
+            cwd = ws if ws and os.path.isdir(ws) else os.getcwd()
+
+        cfg = self.get_config() if self.get_config else None
+        approval = getattr(cfg, "approval_policy", "elicit") if cfg else "elicit"
+        if approval == "deny":
+            return "Shell execution denied by approval_policy='deny'."
+        if approval == "elicit" and self.confirm_cb is not None:
+            if not self.confirm_cb("Run Shell Command?", f"CWD: {cwd}\nCommand: {cmd}"):
+                return "User declined shell command."
+
+        proc = subprocess.run(
+            cmd,
+            shell=True,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out = (proc.stdout or "") + ("\n[stderr]\n" + proc.stderr if proc.stderr else "")
+        out = out.strip() or "(no output)"
+        if len(out) > 12000:
+            out = out[:12000] + "\n... [truncated]"
+        return f"Exit code: {proc.returncode}\n{out}"
+
+    def _tool_edit_file(self, args: Dict[str, Any]) -> str:
+        rel = str(args.get("path", "")).strip()
+        old_s = str(args.get("old_string", ""))
+        new_s = str(args.get("new_string", ""))
+        replace_all = bool(args.get("replace_all", False))
+        if not rel or not old_s:
+            return "ERROR: path and old_string are required."
+        target = self._resolve_target(rel)
+        if not target.exists() or not target.is_file():
+            return f"File not found: {rel}"
+        text = target.read_text(encoding="utf-8", errors="replace")
+        count = text.count(old_s)
+        if count == 0:
+            return f"old_string not found in {rel}."
+        if count > 1 and not replace_all:
+            return f"old_string matched {count} times in {rel}. Provide more context or set replace_all=true."
+        if self.confirm_writes() and self.confirm_cb is not None:
+            if not self.confirm_cb("Edit File?", f"Apply surgical edit to:\n{target}"):
+                return "User declined file edit."
+        updated = text.replace(old_s, new_s) if replace_all else text.replace(old_s, new_s, 1)
+        target.write_text(updated, encoding="utf-8")
+        return f"Edited {target.name} ({count if replace_all else 1} replacement)."
+
+    def _tool_grep_search(self, args: Dict[str, Any]) -> str:
+        pattern = str(args.get("pattern", "")).strip()
+        if not pattern:
+            return "ERROR: pattern is required."
+        sub = str(args.get("subpath", ".")).strip() or "."
+        max_res = max(5, min(100, int(args.get("max_results", 40) or 40)))
+        root = self._resolve_target(sub)
+        if not root.exists():
+            return f"Path not found: {sub}"
+        try:
+            rx = re.compile(pattern, re.IGNORECASE)
+        except re.error:
+            rx = re.compile(re.escape(pattern), re.IGNORECASE)
+
+        skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "dist", "build"}
+        hits: List[str] = []
+        files = [root] if root.is_file() else root.rglob("*")
+        for fp in files:
+            if len(hits) >= max_res:
+                break
+            if any(part in skip_dirs for part in fp.parts) or not fp.is_file():
+                continue
+            if fp.stat().st_size > 512_000:
+                continue
+            try:
+                for lineno, line in enumerate(fp.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                    if rx.search(line):
+                        rel = str(fp.relative_to(root)) if root.is_dir() else fp.name
+                        hits.append(f"{rel}:{lineno}: {line.strip()[:160]}")
+                        if len(hits) >= max_res:
+                            break
+            except Exception:
+                continue
+        return "\n".join(hits) if hits else f"No matches for '{pattern}'."
+
+    def _tool_glob_files(self, args: Dict[str, Any]) -> str:
+        pat = str(args.get("pattern", "*")).strip() or "*"
+        root = self._resolve_target(".")
+        skip_dirs = {".git", "node_modules", "__pycache__", ".venv"}
+        matches: List[str] = []
+        for fp in root.glob(pat):
+            if any(part in skip_dirs for part in fp.parts):
+                continue
+            matches.append(str(fp.relative_to(root)))
+            if len(matches) >= 120:
+                break
+        return "\n".join(matches) if matches else f"No files matched '{pat}'."
+
+    def _tool_run_python_ptc(self, args: Dict[str, Any]) -> str:
+        import contextlib
+        import io
+
+        code = str(args.get("code", "")).strip()
+        if not code:
+            return "ERROR: code is required."
+
+        buf = io.StringIO()
+        env: Dict[str, Any] = {
+            "read_file": lambda p: self._tool_read_file({"path": p}),
+            "write_file": lambda p, c: self._tool_write_file({"path": p, "content": c}),
+            "edit_file": lambda p, o, n, r=False: self._tool_edit_file({"path": p, "old_string": o, "new_string": n, "replace_all": r}),
+            "list_files": lambda s=".": self._tool_list_files({"subpath": s}),
+            "grep": lambda pat, s=".": self._tool_grep_search({"pattern": pat, "subpath": s}),
+            "glob": lambda pat: self._tool_glob_files({"pattern": pat}),
+            "shell": lambda cmd: self._tool_run_shell({"command": cmd}),
+            "json": __import__("json"),
+            "re": re,
+            "os": os,
+            "Path": Path,
+        }
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            exec(compile(code, "<ptc>", "exec"), env, env)
+        out = buf.getvalue().strip() or "(PTC script completed with no printed output)"
+        return out[:12000]
+
+    def _tool_spawn_subagent(self, args: Dict[str, Any]) -> str:
+        task = str(args.get("task", "")).strip()
+        mode = str(args.get("mode", "minimal")).strip() or "minimal"
+        if not task:
+            return "ERROR: task is required."
+        if self.on_subagent_run is None:
+            return "Subagent runner is not attached in this session."
+        return self.on_subagent_run(task, mode)
+
+    def _tool_schedule_task(self, args: Dict[str, Any]) -> str:
+        if self.on_schedule_action is None:
+            return "Scheduler is not attached."
+        return self.on_schedule_action("add", args)
+
+    def _tool_list_schedules(self, args: Dict[str, Any]) -> str:
+        if self.on_schedule_action is None:
+            return "Scheduler is not attached."
+        return self.on_schedule_action("list", args)
+
+    def _tool_cancel_schedule(self, args: Dict[str, Any]) -> str:
+        if self.on_schedule_action is None:
+            return "Scheduler is not attached."
+        return self.on_schedule_action("cancel", args)
+
+    def _tool_mcp_list_tools(self, args: Dict[str, Any]) -> str:
+        cfg = self.get_config() if self.get_config else None
+        servers = getattr(cfg, "mcp_servers", []) if cfg else []
+        if not servers:
+            return "No MCP servers configured. Add one in Harness -> MCP Servers."
+        filt = str(args.get("server_name", "")).strip().lower()
+        from .harness import mcp_request
+
+        lines: List[str] = []
+        for srv in servers:
+            sname = str(srv.get("name", "unnamed"))
+            if filt and sname.lower() != filt:
+                continue
+            try:
+                res = mcp_request(srv, "tools/list", {})
+                tools = (res or {}).get("tools", [])
+                lines.append(f"[{sname}] ({len(tools)} tools): " + ", ".join(t.get("name", "?") for t in tools))
+            except Exception as exc:
+                lines.append(f"[{sname}] ERROR: {exc}")
+        return "\n".join(lines) if lines else f"No MCP server matching '{filt}'."
+
+    def _tool_mcp_call(self, args: Dict[str, Any]) -> str:
+        sname = str(args.get("server_name", "")).strip()
+        tname = str(args.get("tool_name", "")).strip()
+        targs = args.get("arguments") or {}
+        cfg = self.get_config() if self.get_config else None
+        servers = getattr(cfg, "mcp_servers", []) if cfg else []
+        srv = next((s for s in servers if str(s.get("name", "")).lower() == sname.lower()), None)
+        if not srv:
+            return f"MCP server '{sname}' not found."
+        from .harness import mcp_request
+
+        res = mcp_request(srv, "tools/call", {"name": tname, "arguments": targs})
+        return __import__("json").dumps(res, ensure_ascii=False)[:8000]
+
+    def _tool_create_skill_plugin(self, args: Dict[str, Any]) -> str:
+        name = re.sub(r"[^a-z0-9_-]", "-", str(args.get("name", "")).strip().lower()).strip("-")
+        desc = str(args.get("description", "")).strip()
+        inst = str(args.get("instructions", "")).strip()
+        if not name or not inst:
+            return "ERROR: name and instructions are required."
+        cfg = self.get_config() if self.get_config else None
+        base_dir = Path(getattr(cfg, "brain_skills_dir", "") or (Path.home() / ".jarvis_ai" / "skills"))
+        skill_dir = base_dir / name
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        md = f"---\nname: {name}\ndescription: {desc or name}\n---\n\n{inst}\n"
+        skill_file = skill_dir / "SKILL.md"
+        skill_file.write_text(md, encoding="utf-8")
+        return f"Created skill plugin '{name}' at {skill_file}"
+
+    def _tool_inspect_harness_runtime(self, args: Dict[str, Any]) -> str:
+        cfg = self.get_config() if self.get_config else None
+        if cfg is None:
+            return "Config unavailable."
+        from .harness import HARNESS_PLUGINS, is_tool_enabled
+
+        mode = getattr(cfg, "harness_mode", "standard")
+        policy = getattr(cfg, "sandbox_policy", "workspace_write")
+        disabled = getattr(cfg, "disabled_plugins", [])
+        enabled_tools = [s["name"] for s in TOOL_SCHEMAS if is_tool_enabled(s["name"], mode, disabled)]
+        return (
+            f"Harness Mode: {mode}\n"
+            f"Sandbox Policy: {policy}\n"
+            f"Approval Policy: {getattr(cfg, 'approval_policy', 'elicit')}\n"
+            f"Active Session: {getattr(cfg, 'active_session_id', '') or '(ephemeral)'}\n"
+            f"Disabled Plugins: {disabled}\n"
+            f"Available Plugins: {list(HARNESS_PLUGINS.keys())}\n"
+            f"Active Tools ({len(enabled_tools)}): {', '.join(enabled_tools)}\n"
+            f"MCP Servers: {[s.get('name') for s in getattr(cfg, 'mcp_servers', [])]}"
+        )
+
 
