@@ -165,8 +165,8 @@ class JarvisAIClient:
             agent = (
                 " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step of the user's request. "
                 "2) Loop SEE -> THINK -> WONDER -> DO: never stop at Windows Search/Spotlight—press Enter or click to open the app, "
-                "wait_seconds(1.5), capture_screen to verify, then finish all remaining steps (e.g. Ctrl+N, type_text). "
-                "3) Update update_task_plan until EVERY step is 'done'. Never stop early or ask user to continue."
+                "wait_seconds(1.5), capture_screen to verify, then finish all remaining steps (e.g. Ctrl+N, type_text, Ctrl+S save, F5 run). "
+                "3) Update update_task_plan until EVERY step is 'done'. NEVER output a progress report or ask the user to say 'go' or 'continue'—just finish everything yourself."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
@@ -348,6 +348,7 @@ class JarvisAIClient:
         on_status: Optional[Callable[[str], None]] = None,
         on_tool_log: Optional[Callable[[str, str], None]] = None,
         extra_context: str = "",
+        on_thinking: Optional[Callable[[str], None]] = None,
     ) -> str:
         """Run a full assistant turn including optional tool calls."""
         mode = self.config.effective_provider_mode()
@@ -362,7 +363,7 @@ class JarvisAIClient:
             executor.reset_task_plan()
         try:
             if mode == "openai":
-                return self._run_openai(history, user_text, image_b64_jpeg, executor, on_status, on_tool_log)
+                return self._run_openai(history, user_text, image_b64_jpeg, executor, on_status, on_tool_log, on_thinking)
             if mode == "anthropic":
                 return self._run_anthropic(history, user_text, image_b64_jpeg, executor, on_status, on_tool_log)
             return self._run_gemini(history, user_text, image_b64_jpeg, executor, on_status, on_tool_log)
@@ -380,6 +381,7 @@ class JarvisAIClient:
         executor: ToolExecutor,
         on_status: Optional[Callable[[str], None]],
         on_tool_log: Optional[Callable[[str, str], None]],
+        on_thinking: Optional[Callable[[str], None]] = None,
     ) -> str:
         from .screen_capture import extract_text_from_jpeg_b64
 
@@ -508,6 +510,19 @@ class JarvisAIClient:
             if msg.get("content") is None:
                 msg["content"] = ""
             tool_calls = msg.get("tool_calls") or []
+            if on_thinking is not None:
+                thought_raw = str(msg.get("reasoning_content") or "").strip()
+                if not thought_raw:
+                    m_th = re.search(r"(?is)<think>(.*?)</think>", str(msg.get("content") or ""))
+                    if m_th:
+                        thought_raw = m_th.group(1).strip()
+                    elif tool_calls and msg.get("content"):
+                        thought_raw = str(msg.get("content") or "").strip()
+                if thought_raw:
+                    try:
+                        on_thinking(f"🧠 {thought_raw[:180]}")
+                    except Exception:
+                        pass
             if not tool_calls:
                 raw_reply = str(msg.get("content") or "").strip()
                 clean_reply = re.sub(r"(?is)<think>.*?</think>", "", raw_reply).strip() or raw_reply
@@ -525,10 +540,27 @@ class JarvisAIClient:
                         "next step",
                         "let me know if you want",
                         "do you want me to",
+                        "say go",
+                        "ready when you",
+                        "未完成",
+                        "下一步",
+                        "你話一聲",
+                        "話一聲",
+                        "進度報告",
+                        "收尾",
+                        "待完成",
+                        "尚未",
+                        "要我繼續",
+                        "繼續嗎",
+                        "是否繼續",
+                        "「go」",
+                        "'go'",
                     )
                 )
-                if agent_on and not has_plan and agent_nudges < 14:
+                if agent_on and not has_plan and agent_nudges < 20:
                     agent_nudges += 1
+                    if on_thinking:
+                        on_thinking("🧠 Planning all steps & inspecting screen...")
                     messages.append(msg)
                     messages.append(
                         {
@@ -542,8 +574,10 @@ class JarvisAIClient:
                         }
                     )
                     continue
-                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 14:
+                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 20:
                     agent_nudges += 1
+                    if on_thinking:
+                        on_thinking("🧠 Continuing unfinished steps autonomously...")
                     reminder = executor.format_task_reminder()
                     messages.append(msg)
                     messages.append(
@@ -552,17 +586,18 @@ class JarvisAIClient:
                             "content": (
                                 "[AGENT LOOP — SEE, THINK, WONDER, DO]\n"
                                 f"{reminder}\n"
+                                "Do NOT give a progress report or ask the user to say 'go'!\n"
                                 "1) SEE: Call capture_screen to inspect current screen/state.\n"
-                                "2) THINK & WONDER: If an app is only in Start/Spotlight search, press Enter or click it and wait_seconds(1.5). "
-                                "Figure out what is still unfinished (new file, typing code, etc.).\n"
-                                "3) DO: Execute the next tools right now and update update_task_plan until ALL steps are 'done'.\n"
-                                "Do NOT stop after one step and do NOT ask the user for permission to continue."
+                                "2) THINK & WONDER: If a Save As dialog is open, type the filename and press Enter. If an app is in search, press Enter and wait_seconds(1.5).\n"
+                                "3) DO: Execute the remaining tools right now and update update_task_plan until ALL steps are 'done'."
                             ),
                         }
                     )
                     continue
                 if agent_on and ui_actions_done > 0 and last_tool_name != "capture_screen" and verify_nudges < 2:
                     verify_nudges += 1
+                    if on_thinking:
+                        on_thinking("🧠 Verifying final result on screen...")
                     messages.append(msg)
                     messages.append(
                         {
@@ -571,7 +606,7 @@ class JarvisAIClient:
                                 "[SELF-VERIFICATION CHECK]\n"
                                 f"Original goal: {user_text}\n"
                                 "Call capture_screen right now to SEE the screen and verify EVERY part of the goal is actually completed "
-                                "(e.g. app actually opened—not stuck in search—new file opened, and code typed/pasted). "
+                                "(e.g. app actually opened—not stuck in search—new file opened, code typed/pasted, saved/run if requested). "
                                 "If anything is missing, finish it now before giving your final reply."
                             ),
                         }
@@ -599,6 +634,12 @@ class JarvisAIClient:
 
                 if on_status:
                     on_status("SCANNING" if name == "capture_screen" else "EXECUTING")
+                if on_thinking is not None:
+                    try:
+                        brief = ", ".join(f"{k}={str(v)[:32]}" for k, v in list(args.items())[:2])
+                        on_thinking(f"⚡ Doing: {name}({brief})")
+                    except Exception:
+                        pass
                 executor.last_captured_image_b64 = None
                 _t_tool = _time.perf_counter()
                 result = executor.execute(name, args)

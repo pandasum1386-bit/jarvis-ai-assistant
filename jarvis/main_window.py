@@ -317,6 +317,7 @@ class JarvisMainWindow(QMainWindow):
     web_results_ready = Signal(object)
     telemetry_updated = Signal(str)
     schedule_triggered = Signal(str, str)
+    thinking_updated = Signal(str)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -445,6 +446,7 @@ class JarvisMainWindow(QMainWindow):
         )
         self.telemetry_updated.connect(self._on_telemetry_updated)
         self.schedule_triggered.connect(self._on_schedule_triggered)
+        self.thinking_updated.connect(self._on_thinking_updated)
 
         self.executor = ToolExecutor(
             get_workspace_dir=lambda: self.config.workspace_dir,
@@ -2274,6 +2276,7 @@ class JarvisMainWindow(QMainWindow):
                     on_status=lambda s: self.status_changed.emit(s),
                     on_tool_log=lambda n, r: self.tool_logged.emit(n, r),
                     extra_context=watch_context,
+                    on_thinking=lambda t: self.thinking_updated.emit(t),
                 )
                 self.history.append({"role": "user", "content": text})
                 self.history.append({"role": "assistant", "content": reply})
@@ -2362,6 +2365,12 @@ class JarvisMainWindow(QMainWindow):
     def _on_telemetry_updated(self, summary: str) -> None:
         if getattr(self, "telemetry_pill", None) is not None:
             self.telemetry_pill.setText(summary)
+
+    def _on_thinking_updated(self, text: str) -> None:
+        if getattr(self, "agent_task_bar", None) is not None:
+            self.agent_task_bar.set_thinking(text)
+        if getattr(self, "quick_bar", None) is not None:
+            self.quick_bar.set_thinking(text)
 
     def _on_schedule_triggered(self, name: str, prompt: str) -> None:
         self._append_system_banner(f"Scheduled job '{name}' triggered: {prompt}")

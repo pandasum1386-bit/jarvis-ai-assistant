@@ -184,6 +184,17 @@ class QuickAskBar(QWidget):
         row.addWidget(ask_btn)
         fl.addLayout(row)
 
+        # Live Agent Thinking & Doing Bar (visible while JARVIS thinks/acts in Orb mode)
+        self.mind_bar = QLabel("")
+        self.mind_bar.setWordWrap(True)
+        self.mind_bar.setVisible(False)
+        self.mind_bar.setStyleSheet(
+            "color: #9ff5d4; background-color: rgba(4, 24, 36, 220); "
+            "border: 1px solid rgba(0, 245, 160, 0.45); border-radius: 6px; "
+            "padding: 5px 8px; font-family: Consolas, 'Microsoft YaHei UI'; font-size: 11px;"
+        )
+        fl.addWidget(self.mind_bar)
+
         # Compact inline reply popup (shown when JARVIS replies while in orb mode)
         self.reply_view = QTextBrowser()
         self.reply_view.setObjectName("replyPopup")
@@ -198,8 +209,20 @@ class QuickAskBar(QWidget):
         if not text:
             return
         self.input_edit.clear()
+        self.set_thinking("🧠 Planning & inspecting screen...")
         self.show_reply("Thinking...")
         self._on_submit(text)
+
+    def set_thinking(self, text: str) -> None:
+        clean = (text or "").strip().replace("\n", " ")
+        if not clean:
+            self.mind_bar.setVisible(False)
+            return
+        if len(clean) > 200:
+            clean = clean[:197] + "..."
+        self.mind_bar.setText(clean)
+        self.mind_bar.setVisible(True)
+        self.adjustSize()
 
     def set_status(
         self,

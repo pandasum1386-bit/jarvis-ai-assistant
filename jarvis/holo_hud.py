@@ -1115,8 +1115,17 @@ class AgentTaskBarWidget(ChamferPanel):
     """Live holographic Agent Mode Task Bar showing the goal, progress, and step checklist."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__("AGENT TASK BAR", "READY", parent=parent, cut=10.0, accent=COL_EMERALD, closable=True)
-        self._goal_label = QLabel("Agent Mode active — JARVIS will plan, remind itself, and loop until done.")
+        super().__init__("AGENT MIND & TASK BAR", "READY", parent=parent, cut=10.0, accent=COL_EMERALD, closable=True)
+        self._mind_label = QLabel("🧠 Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
+        self._mind_label.setWordWrap(True)
+        self._mind_label.setStyleSheet(
+            "color: #a8f5ff; background: rgba(0, 42, 64, 150); "
+            "border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 4px; "
+            "padding: 4px 7px; font-family: Consolas, 'Microsoft YaHei UI'; font-size: 10px;"
+        )
+        self.body_layout.addWidget(self._mind_label)
+
+        self._goal_label = QLabel("Agent Mode active — JARVIS will plan, think, and loop until done.")
         self._goal_label.setWordWrap(True)
         self._goal_label.setStyleSheet("color: #cceeff; font-size: 10px; font-weight: 600;")
         self.body_layout.addWidget(self._goal_label)
@@ -1130,15 +1139,23 @@ class AgentTaskBarWidget(ChamferPanel):
         self._steps_label.setStyleSheet("color: #9ad0ec; font-size: 10px; line-height: 1.35;")
         self.body_layout.addWidget(self._steps_label)
 
+    def set_thinking(self, text: str) -> None:
+        clean = (text or "").strip().replace("\n", " ")
+        if len(clean) > 220:
+            clean = clean[:217] + "..."
+        self._mind_label.setText(clean or "🧠 Thinking...")
+
     def reset_idle(self, planning: bool = False) -> None:
         if planning:
-            self.set_right_text("PLANNING...")
+            self.set_right_text("THINKING...")
+            self._mind_label.setText("🧠 Planning how to complete your goal autonomously...")
             self._goal_label.setText("Analyzing request & building task checklist...")
             self._progress_bar.set_value(8.0, "PLAN")
             self._steps_label.setText("<span style='color:#7ae2ff;'>▶ Planning steps...</span>")
         else:
             self.set_right_text("READY")
-            self._goal_label.setText("Agent Mode active — JARVIS will plan, remind itself, and loop until done.")
+            self._mind_label.setText("🧠 Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
+            self._goal_label.setText("Agent Mode active — JARVIS will plan, think, and loop until done.")
             self._progress_bar.set_value(0.0, "0%")
             self._steps_label.setText("<span style='color:#7eb8d6;'>Waiting for task...</span>")
 
