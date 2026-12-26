@@ -2372,6 +2372,25 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "quick_bar", None) is not None:
             self.quick_bar.set_thinking(text)
 
+    def _speak_any_text(self, text: str) -> None:
+        self._set_status("SPEAKING")
+        self.interrupt_btn.setEnabled(True)
+        pref_cn = "zh" if ("mandarin" in self.config.preferred_language.lower() or self.config.voice_chat_lang.startswith("zh-")) else "yue"
+        self.voice.speak_async(
+            text,
+            voice_name=self.config.jarvis_voice,
+            engine=self.config.tts_engine,
+            auto_lang=self.config.voice_auto_lang,
+            cantonese_voice=self.config.jarvis_voice_zh_hk,
+            mandarin_voice=self.config.jarvis_voice_zh_cn,
+            preferred_chinese=pref_cn,
+            piper_voice_en=getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
+            piper_voice_zh=getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium"),
+            translate_to_en=bool(getattr(self.config, "speak_english_translate", True)),
+            config=self.config,
+            on_done=lambda: self.tts_finished.emit(),
+        )
+
     def _on_schedule_triggered(self, name: str, prompt: str) -> None:
         self._append_system_banner(f"Scheduled job '{name}' triggered: {prompt}")
         if not self._busy:
@@ -2433,6 +2452,10 @@ class JarvisMainWindow(QMainWindow):
             return True
         if cmd == "/sandbox" and arg.lower() in ("read_only", "workspace_write", "full_access"):
             self._set_sandbox_policy(arg.lower())
+            return True
+        if cmd == "/say" and arg:
+            self._append_system_banner(f"Speaking: {arg}")
+            self._speak_any_text(arg)
             return True
         if cmd == "/goal" and arg:
             self.config.agent_mode = True

@@ -237,12 +237,23 @@ class SettingsDialog(QDialog):
 
         self.tts_engine_combo = QComboBox()
         self.tts_engine_combo.addItem("Piper Local Neural TTS (Fast Offline JARVIS Voice)", "piper")
+        self.tts_engine_combo.addItem("Fish Audio API (Cloud Custom/Clone Voice)", "fish")
         self.tts_engine_combo.addItem("Edge Neural TTS (Online Natural Voice)", "edge")
         self.tts_engine_combo.addItem("Offline Windows Voice (pyttsx3 / SAPI5)", "pyttsx3")
         te_idx = self.tts_engine_combo.findData(self._config.tts_engine)
         if te_idx >= 0:
             self.tts_engine_combo.setCurrentIndex(te_idx)
         form.addRow("Voice Engine:", self.tts_engine_combo)
+
+        fish_row = QHBoxLayout()
+        self.fish_key_edit = QLineEdit(getattr(self._config, "fish_audio_api_key", ""))
+        self.fish_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.fish_key_edit.setPlaceholderText("Fish Audio API Key")
+        self.fish_ref_edit = QLineEdit(getattr(self._config, "fish_audio_reference_id", ""))
+        self.fish_ref_edit.setPlaceholderText("Reference / Voice ID (optional)")
+        fish_row.addWidget(self.fish_key_edit, stretch=1)
+        fish_row.addWidget(self.fish_ref_edit, stretch=1)
+        form.addRow("Fish Audio API:", fish_row)
 
         piper_row = QHBoxLayout()
         self.piper_en_combo = QComboBox()
@@ -702,6 +713,8 @@ class SettingsDialog(QDialog):
         self._config.vision_mode = str(self.vision_mode_combo.currentData())
         self._config.auto_start_ollama = self.auto_start_ollama_chk.isChecked()
         self._config.tts_engine = str(self.tts_engine_combo.currentData())
+        self._config.fish_audio_api_key = self.fish_key_edit.text().strip()
+        self._config.fish_audio_reference_id = self.fish_ref_edit.text().strip()
         self._config.piper_voice_en = str(self.piper_en_combo.currentData())
         self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
         self._config.whisper_model = str(self.whisper_model_combo.currentData())
@@ -804,6 +817,7 @@ class SettingsDialog(QDialog):
             auto_lang=False,
             piper_voice_en=cfg.piper_voice_en,
             piper_voice_zh=cfg.piper_voice_zh,
+            config=cfg,
         )
 
     def _test_uplink(self) -> None:

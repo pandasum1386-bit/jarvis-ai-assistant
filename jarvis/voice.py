@@ -423,6 +423,12 @@ class VoiceEngine:
                         for seg_voice, seg_text in segments:
                             if self._stop_event.is_set():
                                 break
+                            if eng == "fish":
+                                f_key = str(getattr(config, "fish_audio_api_key", "") or "").strip() if config is not None else ""
+                                f_ref = str(getattr(config, "fish_audio_reference_id", "") or "").strip() if config is not None else ""
+                                if f_key and self._speak_fish_audio(seg_text, f_key, f_ref):
+                                    any_ok = True
+                                    continue
                             if eng == "piper" and self.is_piper_available():
                                 if seg_voice.startswith("zh-HK") and self.is_edge_available():
                                     if self._speak_edge_neural(seg_text, seg_voice):
@@ -432,7 +438,7 @@ class VoiceEngine:
                                 if self._speak_piper(seg_text, pv):
                                     any_ok = True
                                     continue
-                            if eng in ("piper", "edge") and self.is_edge_available():
+                            if eng in ("fish", "piper", "edge") and self.is_edge_available():
                                 if self._speak_edge_neural(seg_text, seg_voice):
                                     any_ok = True
                                     continue
@@ -533,6 +539,48 @@ class VoiceEngine:
             if self._stop_event.is_set() or not os.path.exists(tmp_path) or os.path.getsize(tmp_path) <= 44:
                 return False
             return self._play_audio_file_mci(tmp_path, "waveaudio")
+        except Exception:
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    def _speak_fish_audio(self, text: str, api_key: str, reference_id: str = "") -> bool:
+        import requests
+
+        key = (api_key or "").strip()
+        if not key or not (text or "").strip():
+            return False
+        tmp_path = ""
+        try:
+            payload: Dict[str, object] = {
+                "text": text,
+                "format": "mp3",
+                "latency": "balanced",
+            }
+            if (reference_id or "").strip():
+                payload["reference_id"] = reference_id.strip()
+            resp = requests.post(
+                "https://api.fish.audio/v1/tts",
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=30,
+            )
+            if not resp.ok or not resp.content:
+                return False
+            fd, tmp_path = tempfile.mkstemp(prefix="jarvis_fish_", suffix=".mp3")
+            os.close(fd)
+            with open(tmp_path, "wb") as f:
+                f.write(resp.content)
+            if self._stop_event.is_set():
+                return False
+            return self._play_audio_file_mci(tmp_path, "mpegvideo")
         except Exception:
             return False
         finally:

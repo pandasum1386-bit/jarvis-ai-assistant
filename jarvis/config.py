@@ -168,6 +168,8 @@ class JarvisConfig:
     disabled_plugins: list[str] = field(default_factory=list)
     mcp_servers: list[dict] = field(default_factory=list)
     active_session_id: str = ""
+    fish_audio_api_key: str = ""
+    fish_audio_reference_id: str = ""
 
     # Antigravity Edition UI & Multi-API Profile Preferences
     surface_layout: str = "engineering"  # "knowledge" or "engineering"
