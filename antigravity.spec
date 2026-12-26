@@ -1,0 +1,78 @@
+# -*- mode: python ; coding: utf-8 -*-
+# PyInstaller spec for building Google Antigravity DeepSeek Edition (Antigravity.exe)
+
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_all
+
+block_cipher = None
+icon_file = Path("assets/jarvis.ico")
+datas = [("assets", "assets")] if Path("assets").exists() else []
+if Path("guides").exists():
+    datas.append(("guides", "guides"))
+binaries = []
+hiddenimports = [
+    "pyttsx3.drivers",
+    "pyttsx3.drivers.sapi5",
+    "edge_tts",
+    "sounddevice",
+    "numpy",
+    "faster_whisper",
+    "ctranslate2",
+    "piper",
+    "onnxruntime",
+    "sqlite3",
+    "mss",
+    "PIL.Image",
+    "PIL.ImageGrab",
+    "pypdf",
+]
+
+for pkg in ("rapidocr_onnxruntime", "_sounddevice_data", "faster_whisper", "ctranslate2", "piper"):
+    try:
+        pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+        datas += pkg_datas
+        binaries += pkg_binaries
+        hiddenimports += pkg_hidden
+    except Exception:
+        pass
+
+a = Analysis(
+    ["antigravity_main.py"],
+    pathex=["."],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=["tkinter", "matplotlib", "scipy", "pandas"],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.zipfiles,
+    a.datas,
+    [],
+    name="Antigravity",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=str(icon_file) if icon_file.exists() else None,
+)

@@ -15,7 +15,6 @@ def main() -> int:
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
-    from jarvis.main_window import JarvisMainWindow
     from jarvis.windows_integration import set_app_user_model_id
 
     # Must run before QApplication so Windows lets the user pin JARVIS to the taskbar
@@ -32,6 +31,15 @@ def main() -> int:
 
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
+
+    if "--antigravity" in sys.argv:
+        from jarvis.antigravity_window import AntigravityMainWindow
+
+        window = AntigravityMainWindow(icon_path=icon_path if icon_path.exists() else None)
+        window.show()
+        return app.exec()
+
+    from jarvis.main_window import JarvisMainWindow
 
     window = JarvisMainWindow(icon_path=icon_path if icon_path.exists() else None)
     if "--orb" in sys.argv or window.config.start_as_floating_orb:

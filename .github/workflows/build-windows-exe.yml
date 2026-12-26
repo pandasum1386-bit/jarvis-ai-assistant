@@ -31,17 +31,27 @@ jobs:
       - name: Build JARVIS.exe
         run: pyinstaller --clean --noconfirm jarvis.spec
 
+      - name: Build Antigravity.exe (Google Antigravity DeepSeek Edition)
+        run: pyinstaller --clean --noconfirm antigravity.spec
+
       - name: Upload JARVIS.exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Windows-EXE
           path: dist/JARVIS.exe
 
-      - name: Stage complete package (EXE + iPhone PWA + Guides)
+      - name: Upload Antigravity.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Antigravity-Windows-EXE
+          path: dist/Antigravity.exe
+
+      - name: Stage complete package (EXEs + iPhone PWA + Guides)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path package/iPhone_PWA | Out-Null
           Copy-Item dist/JARVIS.exe package/JARVIS.exe
+          Copy-Item dist/Antigravity.exe package/Antigravity.exe
           Copy-Item -Recurse docs/* package/iPhone_PWA/
           Copy-Item -Recurse guides package/guides
 

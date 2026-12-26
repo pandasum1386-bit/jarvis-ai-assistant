@@ -169,6 +169,17 @@ class JarvisConfig:
     mcp_servers: list[dict] = field(default_factory=list)
     active_session_id: str = ""
 
+    # Antigravity Edition UI & Multi-API Profile Preferences
+    surface_layout: str = "engineering"  # "knowledge" or "engineering"
+    queue_messages: bool = True  # True = queue follow-ups, False = send immediately
+    send_with_ctrl_enter: bool = False  # False = Enter sends, True = Ctrl+Enter sends
+    prevent_sleep: bool = False
+    auto_check_updates: bool = True
+    ui_language: str = "zh-TW"  # "zh-TW" (matching screenshots) or "en"
+    user_email: str = ""
+    sidebar_collapsed: bool = False
+    api_profiles: dict[str, dict] = field(default_factory=dict)
+
     def has_security_password(self) -> bool:
         return bool(self.security_password_hash and self.security_password_salt)
 
@@ -265,6 +276,31 @@ class JarvisConfig:
         norm = os.path.abspath(folder)
         self.recent_folders = [norm] + [f for f in self.recent_folders if f != norm]
         self.recent_folders = self.recent_folders[:6]
+
+    def save_provider_profile(self) -> None:
+        """Snapshot current provider's api_key, base_url, and model into api_profiles."""
+        if not isinstance(self.api_profiles, dict):
+            self.api_profiles = {}
+        self.api_profiles[self.provider] = {
+            "api_key": self.api_key,
+            "base_url": self.base_url,
+            "model": self.model,
+        }
+
+    def switch_provider_profile(self, new_provider: str) -> None:
+        """Save current provider settings and load saved profile (or preset) for new_provider."""
+        self.save_provider_profile()
+        self.provider = new_provider
+        saved = self.api_profiles.get(new_provider) if isinstance(self.api_profiles, dict) else None
+        preset = PROVIDER_PRESETS.get(new_provider, {})
+        if isinstance(saved, dict) and (saved.get("base_url") or saved.get("model") or saved.get("api_key")):
+            self.api_key = str(saved.get("api_key", ""))
+            self.base_url = str(saved.get("base_url") or preset.get("base_url", ""))
+            self.model = str(saved.get("model") or preset.get("model", ""))
+        else:
+            self.api_key = ""
+            self.base_url = str(preset.get("base_url", ""))
+            self.model = str(preset.get("model", ""))
 
     def to_dict(self) -> dict:
         return asdict(self)
