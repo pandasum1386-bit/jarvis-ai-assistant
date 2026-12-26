@@ -237,6 +237,7 @@ class SettingsDialog(QDialog):
 
         self.tts_engine_combo = QComboBox()
         self.tts_engine_combo.addItem("Piper Local Neural TTS (Fast Offline JARVIS Voice)", "piper")
+        self.tts_engine_combo.addItem("Kokoro TTS (Local Neural / FastAPI)", "kokoro")
         self.tts_engine_combo.addItem("Fish Audio API (Cloud Custom/Clone Voice)", "fish")
         self.tts_engine_combo.addItem("Edge Neural TTS (Online Natural Voice)", "edge")
         self.tts_engine_combo.addItem("Offline Windows Voice (pyttsx3 / SAPI5)", "pyttsx3")
@@ -254,6 +255,18 @@ class SettingsDialog(QDialog):
         fish_row.addWidget(self.fish_key_edit, stretch=1)
         fish_row.addWidget(self.fish_ref_edit, stretch=1)
         form.addRow("Fish Audio API:", fish_row)
+
+        kokoro_row = QHBoxLayout()
+        self.kokoro_url_edit = QLineEdit(getattr(self._config, "kokoro_api_url", "http://localhost:8880/v1/audio/speech"))
+        self.kokoro_url_edit.setPlaceholderText("http://localhost:8880/v1/audio/speech")
+        self.kokoro_voice_combo = QComboBox()
+        self.kokoro_voice_combo.setEditable(True)
+        for kv in ("bm_george", "bm_lewis", "bf_emma", "af_heart", "af_bella", "am_adam", "am_michael", "zf_xiaobei", "zm_yunjian"):
+            self.kokoro_voice_combo.addItem(kv, kv)
+        self.kokoro_voice_combo.setCurrentText(getattr(self._config, "kokoro_voice", "bm_george"))
+        kokoro_row.addWidget(self.kokoro_url_edit, stretch=2)
+        kokoro_row.addWidget(self.kokoro_voice_combo, stretch=1)
+        form.addRow("Kokoro TTS:", kokoro_row)
 
         piper_row = QHBoxLayout()
         self.piper_en_combo = QComboBox()
@@ -715,6 +728,8 @@ class SettingsDialog(QDialog):
         self._config.tts_engine = str(self.tts_engine_combo.currentData())
         self._config.fish_audio_api_key = self.fish_key_edit.text().strip()
         self._config.fish_audio_reference_id = self.fish_ref_edit.text().strip()
+        self._config.kokoro_api_url = self.kokoro_url_edit.text().strip() or "http://localhost:8880/v1/audio/speech"
+        self._config.kokoro_voice = self.kokoro_voice_combo.currentText().strip() or "bm_george"
         self._config.piper_voice_en = str(self.piper_en_combo.currentData())
         self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
         self._config.whisper_model = str(self.whisper_model_combo.currentData())

@@ -170,6 +170,8 @@ class JarvisConfig:
     active_session_id: str = ""
     fish_audio_api_key: str = ""
     fish_audio_reference_id: str = ""
+    kokoro_api_url: str = "http://localhost:8880/v1/audio/speech"
+    kokoro_voice: str = "bm_george"
 
     # Antigravity Edition UI & Multi-API Profile Preferences
     surface_layout: str = "engineering"  # "knowledge" or "engineering"

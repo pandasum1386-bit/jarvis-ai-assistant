@@ -423,6 +423,14 @@ class VoiceEngine:
                         for seg_voice, seg_text in segments:
                             if self._stop_event.is_set():
                                 break
+                            if eng == "kokoro":
+                                k_url = str(getattr(config, "kokoro_api_url", "http://localhost:8880/v1/audio/speech") or "http://localhost:8880/v1/audio/speech").strip() if config is not None else "http://localhost:8880/v1/audio/speech"
+                                k_voice = str(getattr(config, "kokoro_voice", "bm_george") or "bm_george").strip() if config is not None else "bm_george"
+                                if seg_voice.startswith("zh-") and not k_voice.startswith(("z", "zf_", "zm_")):
+                                    k_voice = "zm_yunjian"
+                                if self._speak_kokoro(seg_text, k_url, k_voice):
+                                    any_ok = True
+                                    continue
                             if eng == "fish":
                                 f_key = str(getattr(config, "fish_audio_api_key", "") or "").strip() if config is not None else ""
                                 f_ref = str(getattr(config, "fish_audio_reference_id", "") or "").strip() if config is not None else ""
@@ -438,7 +446,7 @@ class VoiceEngine:
                                 if self._speak_piper(seg_text, pv):
                                     any_ok = True
                                     continue
-                            if eng in ("fish", "piper", "edge") and self.is_edge_available():
+                            if eng in ("kokoro", "fish", "piper", "edge") and self.is_edge_available():
                                 if self._speak_edge_neural(seg_text, seg_voice):
                                     any_ok = True
                                     continue
@@ -539,6 +547,48 @@ class VoiceEngine:
             if self._stop_event.is_set() or not os.path.exists(tmp_path) or os.path.getsize(tmp_path) <= 44:
                 return False
             return self._play_audio_file_mci(tmp_path, "waveaudio")
+        except Exception:
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    def _speak_kokoro(
+        self,
+        text: str,
+        api_url: str = "http://localhost:8880/v1/audio/speech",
+        voice: str = "bm_george",
+    ) -> bool:
+        import requests
+
+        url = (api_url or "").strip()
+        if not url or not (text or "").strip():
+            return False
+        tmp_path = ""
+        try:
+            resp = requests.post(
+                url,
+                headers={"Content-Type": "application/json"},
+                json={
+                    "model": "kokoro",
+                    "input": text,
+                    "voice": (voice or "bm_george").strip(),
+                    "response_format": "mp3",
+                },
+                timeout=25,
+            )
+            if not resp.ok or not resp.content:
+                return False
+            fd, tmp_path = tempfile.mkstemp(prefix="jarvis_kokoro_", suffix=".mp3")
+            os.close(fd)
+            with open(tmp_path, "wb") as f:
+                f.write(resp.content)
+            if self._stop_event.is_set():
+                return False
+            return self._play_audio_file_mci(tmp_path, "mpegvideo")
         except Exception:
             return False
         finally:
