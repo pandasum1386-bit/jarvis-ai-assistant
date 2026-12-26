@@ -347,17 +347,21 @@ def _builtin_guides_dir() -> Path:
     return base / "guides"
 
 
-def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
-    """Discover SKILL.md or *.md skill files inside brain_skills_dir and built-in guides/."""
+def discover_skills(cfg: JarvisConfig, include_disabled: bool = False) -> List[Tuple[str, str, Path]]:
+    """Discover SKILL.md or *.md skill files inside brain_skills_dir, APP_DIR/skills, and built-in guides/."""
     roots: List[Path] = []
     if cfg.brain_skills_dir:
         r = Path(cfg.brain_skills_dir)
         if r.exists() and r.is_dir():
             roots.append(r)
+    user_skills = APP_DIR / "skills"
+    if user_skills.exists() and user_skills.is_dir() and user_skills not in roots:
+        roots.append(user_skills)
     builtin = _builtin_guides_dir()
     if builtin.exists() and builtin.is_dir() and builtin not in roots:
         roots.append(builtin)
 
+    disabled = {s.lower() for s in (getattr(cfg, "disabled_skills", None) or [])}
     found: List[Tuple[str, str, Path]] = []
     seen_names: set[str] = set()
     for root in roots:
@@ -365,14 +369,16 @@ def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
             name, desc = _parse_skill_header(skill_md, fallback_name=skill_md.parent.name)
             if name not in seen_names:
                 seen_names.add(name)
-                found.append((name, desc, skill_md))
+                if include_disabled or name.lower() not in disabled:
+                    found.append((name, desc, skill_md))
         for md_file in sorted(root.glob("*.md")):
             if md_file.name.upper() == "README.MD":
                 continue
             name, desc = _parse_skill_header(md_file, fallback_name=md_file.stem)
             if name not in seen_names:
                 seen_names.add(name)
-                found.append((name, desc, md_file))
+                if include_disabled or name.lower() not in disabled:
+                    found.append((name, desc, md_file))
     return found[:40]
 
 

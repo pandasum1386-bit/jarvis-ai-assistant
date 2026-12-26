@@ -156,6 +156,7 @@ class JarvisConfig:
             "controls_ecg",
         ]
     )
+    disabled_skills: list[str] = field(default_factory=list)
 
     def has_security_password(self) -> bool:
         return bool(self.security_password_hash and self.security_password_salt)

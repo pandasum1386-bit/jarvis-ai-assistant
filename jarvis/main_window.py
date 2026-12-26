@@ -706,6 +706,10 @@ class JarvisMainWindow(QMainWindow):
         self.modules_btn.setFixedHeight(28)
         self.modules_btn.setToolTip("Show / hide / swap HUD modules")
         self.modules_btn.clicked.connect(self._open_modules_menu)
+        self.skills_btn = QPushButton("SKILLS ▾")
+        self.skills_btn.setFixedHeight(28)
+        self.skills_btn.setToolTip("Enable, disable, or install JARVIS skills")
+        self.skills_btn.clicked.connect(self._open_skills_menu)
         spec_win_btn = QPushButton("PC SPEC")
         spec_win_btn.setFixedHeight(28)
         spec_win_btn.setToolTip("Open PC Spec & Usage Window")
@@ -717,7 +721,7 @@ class JarvisMainWindow(QMainWindow):
         orb_pill = QPushButton("MINI ORB")
         orb_pill.setFixedHeight(28)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, spec_win_btn, weather_win_btn, orb_pill):
+        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, spec_win_btn, weather_win_btn, orb_pill):
             center_pills.addWidget(btn)
         center_pills.addStretch()
         center_col.addLayout(center_pills)
@@ -979,6 +983,63 @@ class JarvisMainWindow(QMainWindow):
         act_weather.triggered.connect(self._open_weather_window)
         menu.addAction(act_weather)
         menu.exec(self.modules_btn.mapToGlobal(self.modules_btn.rect().bottomLeft()))
+
+    def _open_skills_menu(self) -> None:
+        from PySide6.QtGui import QAction
+        from PySide6.QtWidgets import QMenu
+        from .memory import discover_skills
+
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background: #071828; color: #d8f6ff; border: 1px solid #00e5ff; font: 11px 'Segoe UI'; }"
+            "QMenu::item:selected { background: rgba(0, 229, 255, 65); }"
+        )
+        disabled = {s.lower() for s in (getattr(self.config, "disabled_skills", None) or [])}
+        skills = discover_skills(self.config, include_disabled=True)
+        for sname, sdesc, _spath in skills:
+            act = QAction(f"{sname}", menu)
+            act.setToolTip(sdesc)
+            act.setCheckable(True)
+            act.setChecked(sname.lower() not in disabled)
+            act.triggered.connect(lambda checked, nm=sname: self._toggle_skill(nm, checked))
+            menu.addAction(act)
+        if not skills:
+            empty_act = QAction("(No skills installed)", menu)
+            empty_act.setEnabled(False)
+            menu.addAction(empty_act)
+        menu.addSeparator()
+        inst_act = QAction("+ Install Skill (.md)...", menu)
+        inst_act.triggered.connect(self._install_skill_file)
+        menu.addAction(inst_act)
+        menu.exec(self.skills_btn.mapToGlobal(self.skills_btn.rect().bottomLeft()))
+
+    def _toggle_skill(self, skill_name: str, enabled: bool) -> None:
+        disabled = [s for s in (getattr(self.config, "disabled_skills", None) or []) if s.lower() != skill_name.lower()]
+        if not enabled:
+            disabled.append(skill_name)
+        self.config.disabled_skills = disabled
+        save_config(self.config)
+        self._append_tool_log("skills", f"{'Enabled' if enabled else 'Disabled'} skill: {skill_name}")
+
+    def _install_skill_file(self) -> None:
+        import shutil
+        from .config import APP_DIR
+
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Install JARVIS Skill Markdown",
+            self.config.workspace_dir or str(Path.home()),
+            "Markdown Skills (*.md)",
+        )
+        if not path:
+            return
+        dest_dir = Path(self.config.brain_skills_dir) if self.config.brain_skills_dir else (APP_DIR / "skills")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        src = Path(path)
+        dest = dest_dir / src.name
+        shutil.copy2(src, dest)
+        self._toggle_skill(src.stem, True)
+        self._append_system_banner(f"Installed skill '{src.stem}' into {dest_dir}")
 
     def _open_pc_spec_window(self) -> None:
         if getattr(self, "_spec_pop_win", None) is None:
