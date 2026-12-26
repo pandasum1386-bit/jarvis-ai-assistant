@@ -449,7 +449,7 @@ class JarvisAIClient:
             import time as _time
 
             t0 = _time.perf_counter()
-            resp = self._http.post(url, headers=headers, json=payload, timeout=120)
+            resp = requests.post(url, headers=headers, json=payload, timeout=120)
             # Auto-recover from local model context-length HTTP 400 by pruning harder and retrying!
             if not resp.ok and self._is_context_length_error(resp):
                 if on_tool_log:
@@ -457,7 +457,7 @@ class JarvisAIClient:
                 char_budget = max(3_500, int(char_budget * 0.55))
                 messages = self._prune_openai_messages(messages, max_chars=char_budget)
                 payload["messages"] = messages
-                resp = self._http.post(url, headers=headers, json=payload, timeout=120)
+                resp = requests.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
@@ -465,7 +465,7 @@ class JarvisAIClient:
                 if ("tool" in err_low or "reasoner" in err_low) and "tools" in payload:
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
-                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
+                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
                 # Fallback 2: endpoint rejected image_url (text-only model) -> retry via OCR
                 if not resp.ok and use_image_vision and image_b64_jpeg and any(
                     k in resp.text.lower() for k in ("image", "vision", "multimodal", "content")
@@ -479,7 +479,7 @@ class JarvisAIClient:
                         "content": f"{user_text}\n\n[Screen OCR]\n{ocr_text[:1400]}",
                     }
                     payload["messages"] = messages
-                    resp = self._http.post(url, headers=headers, json=payload, timeout=120)
+                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok:
                 raise RuntimeError(f"HTTP {resp.status_code}: {_extract_error_message(resp)}")
@@ -663,7 +663,7 @@ class JarvisAIClient:
                 wrap_payload["keep_alive"] = "20m"
             if not is_reasoner:
                 wrap_payload["temperature"] = self.config.temperature
-            wresp = self._http.post(url, headers=headers, json=wrap_payload, timeout=90)
+            wresp = requests.post(url, headers=headers, json=wrap_payload, timeout=90)
             if wresp.ok:
                 wtext = str(wresp.json()["choices"][0]["message"].get("content") or "").strip()
                 if wtext:

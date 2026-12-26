@@ -13,6 +13,7 @@ Provides modular DeepSeek Harness parity:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sqlite3
 import subprocess
@@ -325,41 +326,45 @@ class SessionStore:
         return conn
 
     def _init_db(self) -> None:
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS sessions (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    mode TEXT NOT NULL DEFAULT 'standard',
-                    workspace TEXT NOT NULL DEFAULT '',
-                    parent_session_id TEXT NOT NULL DEFAULT '',
-                    created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS sessions (
+                        id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        mode TEXT NOT NULL DEFAULT 'standard',
+                        workspace TEXT NOT NULL DEFAULT '',
+                        parent_session_id TEXT NOT NULL DEFAULT '',
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS events (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id TEXT NOT NULL,
-                    ts REAL NOT NULL,
-                    event_type TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    tool_name TEXT NOT NULL DEFAULT '',
-                    tool_args TEXT NOT NULL DEFAULT '',
-                    tool_result TEXT NOT NULL DEFAULT '',
-                    duration_ms INTEGER NOT NULL DEFAULT 0,
-                    tokens_in INTEGER NOT NULL DEFAULT 0,
-                    tokens_out INTEGER NOT NULL DEFAULT 0,
-                    cached_tokens INTEGER NOT NULL DEFAULT 0
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id TEXT NOT NULL,
+                        ts REAL NOT NULL,
+                        event_type TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        tool_name TEXT NOT NULL DEFAULT '',
+                        tool_args TEXT NOT NULL DEFAULT '',
+                        tool_result TEXT NOT NULL DEFAULT '',
+                        duration_ms INTEGER NOT NULL DEFAULT 0,
+                        tokens_in INTEGER NOT NULL DEFAULT 0,
+                        tokens_out INTEGER NOT NULL DEFAULT 0,
+                        cached_tokens INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
                 )
-                """
-            )
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_events_sess ON events(session_id, id)")
-            conn.commit()
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_sess ON events(session_id, id)")
+                conn.commit()
+            finally:
+                conn.close()
 
     def create_session(
         self,
@@ -370,7 +375,7 @@ class SessionStore:
     ) -> str:
         sid = uuid.uuid4().hex[:12]
         now = time.time()
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             conn.execute(
                 "INSERT INTO sessions(id, title, mode, workspace, parent_session_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
                 (sid, title[:120] or "New Session", mode, workspace, parent_session_id, now, now),
@@ -380,7 +385,7 @@ class SessionStore:
 
     def ensure_session(self, session_id: str = "", mode: str = "standard", workspace: str = "") -> str:
         if session_id:
-            with self._lock, self._connect() as conn:
+            with self._lock, contextlib.closing(self._connect()) as conn:
                 row = conn.execute("SELECT id FROM sessions WHERE id=?", (session_id,)).fetchone()
                 if row:
                     return str(row["id"])
@@ -402,7 +407,7 @@ class SessionStore:
     ) -> int:
         now = time.time()
         args_str = json.dumps(tool_args, ensure_ascii=False) if tool_args else ""
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             cur = conn.execute(
                 """
                 INSERT INTO events(
@@ -437,7 +442,7 @@ class SessionStore:
             return int(cur.lastrowid or 0)
 
     def list_sessions(self, limit: int = 30) -> List[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT s.*, COUNT(e.id) AS event_count
@@ -452,7 +457,7 @@ class SessionStore:
 
     def search_sessions(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
         q = f"%{query.strip()}%"
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             rows = conn.execute(
                 """
                 SELECT DISTINCT s.*
@@ -467,7 +472,7 @@ class SessionStore:
             return [dict(r) for r in rows]
 
     def get_events(self, session_id: str, limit: int = 500) -> List[Dict[str, Any]]:
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             rows = conn.execute(
                 "SELECT * FROM events WHERE session_id=? ORDER BY id ASC LIMIT ?",
                 (session_id, limit),
@@ -492,7 +497,7 @@ class SessionStore:
             title=new_title or f"Fork of {session_id[:6]}",
             parent_session_id=session_id,
         )
-        with self._lock, self._connect() as conn:
+        with self._lock, contextlib.closing(self._connect()) as conn:
             for e in events:
                 conn.execute(
                     """
