@@ -146,7 +146,7 @@ class JarvisAIClient:
                 f"delete always confirms; never send files/messages to humans/bots without send_external_action; "
                 f"use short `label` on mouse/type actions."
             )
-        style = "\nStyle: 1-2 short sentences, butler tone, e.g. 'Sir, here is X I found — brief note.' No lists unless asked."
+        style = "\nStyle: 1-2 short sentences, butler tone ('Sir, here is X — brief note')."
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"
