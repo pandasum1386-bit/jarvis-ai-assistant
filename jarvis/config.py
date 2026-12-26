@@ -134,6 +134,7 @@ class JarvisConfig:
     piper_voice_en: str = "en_GB-alan-medium"  # Piper English voice model
     piper_voice_zh: str = "zh_CN-huayan-medium"  # Piper Mandarin voice model
     whisper_model: str = "tiny"  # faster-whisper fallback model size: tiny (low RAM), base, small
+    stt_engine: str = "sensevoice"  # "sensevoice" (sherpa-onnx 粵/普/EN), "google", or "whisper"
     jarvis_voice: str = "en-GB-RyanNeural"  # Edge English fallback/Cantonese companion voice
     jarvis_voice_zh_hk: str = "zh-HK-WanLungNeural"  # Cantonese (廣東話) voice
     jarvis_voice_zh_cn: str = "zh-CN-YunxiNeural"  # Mandarin (普通話/國語) voice

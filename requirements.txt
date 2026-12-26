@@ -12,3 +12,4 @@ pyttsx3>=2.90
 edge-tts>=6.1.12
 pypdf>=4.0.0
 SpeechRecognition>=3.10.0
+sherpa-onnx>=1.10.0

@@ -81,14 +81,15 @@ _WHISPER_CACHE: Dict[str, object] = {}
 
 
 def strip_markdown_for_speech(text: str) -> str:
-    """Clean markdown, J.A.R.V.I.S. dots, URLs, and stray punctuation before sending text to TTS."""
+    """Clean markdown, J.A.R.V.I.S. dots, URLs, brackets, and punctuation noise before sending text to TTS."""
     s = re.sub(r"```.*?```", " ", text, flags=re.S)
     s = re.sub(r"`([^`]+)`", r"\1", s)
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
     s = re.sub(r"https?://\S+", " ", s)
     s = re.sub(r"\bJ\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?", "Jarvis", s, flags=re.I)
-    s = re.sub(r"[#*_>~•●▸|]+", " ", s)
-    s = re.sub(r"[—–/\\]+", ", ", s)
+    s = s.replace("_", " ")
+    s = re.sub(r"[#*>~•●▸|\[\](){}\"'“”‘’]+", " ", s)
+    s = re.sub(r"[—–/\\:;]+", ", ", s)
     s = re.sub(r"\.{2,}", ".", s)
     s = re.sub(r",\s*,+", ",", s)
     s = re.sub(r"\s+([,.!?])", r"\1", s)
@@ -657,7 +658,7 @@ class VoiceEngine:
             os.close(fd)
 
             async def _synth() -> None:
-                communicate = edge_tts.Communicate(text=text, voice=voice_name, rate="+4%")
+                communicate = edge_tts.Communicate(text=text, voice=voice_name, rate="+0%")
                 await communicate.save(tmp_path)
 
             asyncio.run(_synth())
@@ -767,6 +768,95 @@ def _recognize_google_audio(audio_f32, sample_rate: int = 16000, language: str =
         return ""
 
 
+SENSEVOICE_DIR = APP_DIR / "sensevoice"
+_SENSEVOICE_LOCK = threading.Lock()
+_SENSEVOICE_REC = None
+
+
+def _ensure_sensevoice_files() -> Tuple[Path, Path]:
+    """Ensure SenseVoice int8 ONNX model and tokens.txt exist locally."""
+    import requests
+
+    SENSEVOICE_DIR.mkdir(parents=True, exist_ok=True)
+    model_path = SENSEVOICE_DIR / "model.int8.onnx"
+    tokens_path = SENSEVOICE_DIR / "tokens.txt"
+    base = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main"
+    for fname, dest in (("model.int8.onnx", model_path), ("tokens.txt", tokens_path)):
+        if not dest.exists() or dest.stat().st_size == 0:
+            r = requests.get(f"{base}/{fname}", stream=True, timeout=60)
+            r.raise_for_status()
+            tmp = dest.with_suffix(".tmp")
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_content(chunk_size=131072):
+                    if chunk:
+                        f.write(chunk)
+            tmp.replace(dest)
+    return model_path, tokens_path
+
+
+def _get_sensevoice_recognizer():
+    global _SENSEVOICE_REC
+    import sherpa_onnx  # type: ignore
+
+    with _SENSEVOICE_LOCK:
+        if _SENSEVOICE_REC is None:
+            model_path, tokens_path = _ensure_sensevoice_files()
+            _SENSEVOICE_REC = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+                model=str(model_path),
+                tokens=str(tokens_path),
+                num_threads=min(4, max(2, os.cpu_count() or 2)),
+                use_itn=True,
+                language="auto",
+            )
+        return _SENSEVOICE_REC
+
+
+def _transcribe_sensevoice(audio_f32, sample_rate: int = 16000) -> str:
+    """Transcribe Cantonese, Mandarin, or English via sherpa-onnx SenseVoice."""
+    rec = _get_sensevoice_recognizer()
+    stream = rec.create_stream()
+    stream.accept_waveform(sample_rate, audio_f32)
+    rec.decode_stream(stream)
+    raw = str(getattr(stream.result, "text", "") or "").strip()
+    return re.sub(r"<\|[^|>]+\|>", "", raw).strip()
+
+
+def wait_with_barge_in(
+    stop_event: threading.Event,
+    is_speaking_cb: Callable[[], bool],
+    on_barge_in: Callable[[], None],
+    threshold: float = 0.032,
+) -> None:
+    """Monitor microphone while JARVIS is speaking; if user talks, immediately stop JARVIS."""
+    try:
+        import numpy as np  # type: ignore
+        import sounddevice as sd  # type: ignore
+    except Exception:
+        while is_speaking_cb() and not stop_event.is_set():
+            stop_event.wait(0.1)
+        return
+
+    sample_rate = 16000
+    chunk_samples = int(sample_rate * 0.06)
+    loud_frames = 0
+    try:
+        with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
+            while is_speaking_cb() and not stop_event.is_set():
+                data, _ = stream.read(chunk_samples)
+                mono = data[:, 0]
+                rms = float(np.sqrt(np.mean(mono * mono))) if len(mono) else 0.0
+                if rms >= threshold:
+                    loud_frames += 1
+                    if loud_frames >= 2:
+                        on_barge_in()
+                        break
+                else:
+                    loud_frames = 0
+    except Exception:
+        while is_speaking_cb() and not stop_event.is_set():
+            stop_event.wait(0.1)
+
+
 def listen_once(
     timeout: int = 6,
     phrase_time_limit: int = 14,
@@ -775,8 +865,10 @@ def listen_once(
     on_level: Optional[Callable[[float], None]] = None,
     stop_event: Optional[threading.Event] = None,
     prefer_google: bool = True,
+    finish_speech_event: Optional[threading.Event] = None,
+    stt_engine: str = "sensevoice",
 ) -> str:
-    """Capture microphone audio with live RMS talking level and transcribe (Google Cantonese/EN first, faster-whisper fallback)."""
+    """Capture microphone audio and transcribe via SenseVoice (sherpa-onnx), Google Speech, or faster-whisper."""
     try:
         from collections import deque
         import numpy as np  # type: ignore
@@ -800,6 +892,9 @@ def listen_once(
         while True:
             if stop_event is not None and stop_event.is_set():
                 return ""
+            if finish_speech_event is not None and finish_speech_event.is_set():
+                finish_speech_event.clear()
+                break
             elapsed = time.monotonic() - start_ts
             if not speech_started and elapsed > timeout:
                 break
@@ -840,7 +935,15 @@ def listen_once(
         return ""
 
     audio = np.concatenate(chunks).astype("float32")
-    if prefer_google:
+    eng = (stt_engine or "sensevoice").strip().lower()
+    if eng == "sensevoice":
+        try:
+            sv_txt = _transcribe_sensevoice(audio, sample_rate=sample_rate)
+            if sv_txt:
+                return sv_txt
+        except Exception:
+            pass
+    if eng in ("sensevoice", "google") and prefer_google:
         try:
             text = _recognize_google_audio(audio, sample_rate=sample_rate, language=language or "yue-Hant-HK")
             if text:

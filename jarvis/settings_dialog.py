@@ -345,6 +345,15 @@ class SettingsDialog(QDialog):
         zh_row.addWidget(test_zh_btn)
         form.addRow("Mandarin (普通話):", zh_row)
 
+        self.stt_engine_combo = QComboBox()
+        self.stt_engine_combo.addItem("SenseVoice (sherpa-onnx — 粵語 / 普通話 / EN)", "sensevoice")
+        self.stt_engine_combo.addItem("Google Speech (Online Cantonese / EN)", "google")
+        self.stt_engine_combo.addItem("faster-whisper (Offline fallback)", "whisper")
+        se_idx = self.stt_engine_combo.findData(getattr(self._config, "stt_engine", "sensevoice"))
+        if se_idx >= 0:
+            self.stt_engine_combo.setCurrentIndex(se_idx)
+        form.addRow("Speech Engine (STT):", self.stt_engine_combo)
+
         stt_row = QHBoxLayout()
         self.whisper_model_combo = QComboBox()
         for mid, mlbl in WHISPER_MODELS:
@@ -749,6 +758,7 @@ class SettingsDialog(QDialog):
         self._config.piper_voice_en = str(self.piper_en_combo.currentData())
         self._config.piper_voice_zh = str(self.piper_zh_combo.currentData())
         self._config.whisper_model = str(self.whisper_model_combo.currentData())
+        self._config.stt_engine = str(self.stt_engine_combo.currentData() or "sensevoice")
         self._config.jarvis_voice = str(self.jarvis_voice_combo.currentData())
         self._config.jarvis_voice_zh_hk = str(self.jarvis_voice_hk_combo.currentData())
         self._config.jarvis_voice_zh_cn = str(self.jarvis_voice_zh_combo.currentData())

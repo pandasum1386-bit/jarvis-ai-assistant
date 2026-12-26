@@ -101,6 +101,9 @@ class QuickAskBar(QWidget):
         on_toggle_voice_chat: Optional[Callable[[], None]] = None,
         on_toggle_listen: Optional[Callable[[], None]] = None,
         on_toggle_sound: Optional[Callable[[], None]] = None,
+        on_stop_and_listen: Optional[Callable[[], None]] = None,
+        on_done_speaking: Optional[Callable[[], None]] = None,
+        is_agent_mode_cb: Optional[Callable[[], bool]] = None,
     ) -> None:
         super().__init__(None)
         self._on_submit = on_submit
@@ -109,6 +112,9 @@ class QuickAskBar(QWidget):
         self._on_toggle_voice_chat = on_toggle_voice_chat or (lambda: None)
         self._on_toggle_listen = on_toggle_listen
         self._on_toggle_sound = on_toggle_sound
+        self._on_stop_and_listen = on_stop_and_listen
+        self._on_done_speaking = on_done_speaking
+        self._is_agent_mode_cb = is_agent_mode_cb or (lambda: False)
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -137,6 +143,20 @@ class QuickAskBar(QWidget):
         )
         hdr.addWidget(self.badge)
         hdr.addStretch()
+
+        self.stop_listen_btn = QPushButton("🛑 STOP+LISTEN")
+        self.stop_listen_btn.setFixedHeight(24)
+        self.stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
+        if self._on_stop_and_listen:
+            self.stop_listen_btn.clicked.connect(self._on_stop_and_listen)
+        hdr.addWidget(self.stop_listen_btn)
+
+        self.done_speak_btn = QPushButton("✓ DONE")
+        self.done_speak_btn.setFixedHeight(24)
+        self.done_speak_btn.setToolTip("Remind JARVIS you finished speaking right now")
+        if self._on_done_speaking:
+            self.done_speak_btn.clicked.connect(self._on_done_speaking)
+        hdr.addWidget(self.done_speak_btn)
 
         self.listen_btn = QPushButton("MIC: ON")
         self.listen_btn.setFixedHeight(24)
@@ -184,7 +204,7 @@ class QuickAskBar(QWidget):
         row.addWidget(ask_btn)
         fl.addLayout(row)
 
-        # Live Agent Thinking & Doing Bar (visible while JARVIS thinks/acts in Orb mode)
+        # Live Agent Thinking & Doing Bar (ONLY shown when Agent Mode is ON)
         self.mind_bar = QLabel("")
         self.mind_bar.setWordWrap(True)
         self.mind_bar.setVisible(False)
@@ -202,6 +222,17 @@ class QuickAskBar(QWidget):
         self.reply_view.setVisible(False)
         fl.addWidget(self.reply_view)
 
+        # Bottom Live Cantonese Caption Bar
+        self.cantonese_bar = QLabel("🎤 廣東話: Waiting for voice...")
+        self.cantonese_bar.setWordWrap(True)
+        self.cantonese_bar.setVisible(False)
+        self.cantonese_bar.setStyleSheet(
+            "color: #ffe399; background-color: rgba(42, 28, 6, 215); "
+            "border: 1px solid rgba(255, 184, 0, 110); border-radius: 6px; "
+            "padding: 4px 8px; font-family: 'Microsoft YaHei UI', 'Segoe UI'; font-size: 11px;"
+        )
+        fl.addWidget(self.cantonese_bar)
+
         outer.addWidget(frame)
 
     def _submit(self) -> None:
@@ -209,11 +240,17 @@ class QuickAskBar(QWidget):
         if not text:
             return
         self.input_edit.clear()
-        self.set_thinking("🧠 Planning & inspecting screen...")
+        if self._is_agent_mode_cb():
+            self.set_thinking("🧠 Planning & inspecting screen...")
+        else:
+            self.set_thinking("")
         self.show_reply("Thinking...")
         self._on_submit(text)
 
     def set_thinking(self, text: str) -> None:
+        if not self._is_agent_mode_cb():
+            self.mind_bar.setVisible(False)
+            return
         clean = (text or "").strip().replace("\n", " ")
         if not clean:
             self.mind_bar.setVisible(False)
@@ -222,6 +259,15 @@ class QuickAskBar(QWidget):
             clean = clean[:197] + "..."
         self.mind_bar.setText(clean)
         self.mind_bar.setVisible(True)
+        self.adjustSize()
+
+    def set_cantonese_caption(self, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            self.cantonese_bar.setVisible(False)
+            return
+        self.cantonese_bar.setText(f"🎤 廣東話: {clean}")
+        self.cantonese_bar.setVisible(True)
         self.adjustSize()
 
     def set_status(
@@ -323,6 +369,8 @@ class FloatingOrbWindow(QWidget):
         on_toggle_typing_pet: Optional[Callable[[], None]] = None,
         is_typing_pet_cb: Optional[Callable[[], bool]] = None,
         on_orb_moved: Optional[Callable[[QPoint], None]] = None,
+        on_stop_and_listen: Optional[Callable[[], None]] = None,
+        on_done_speaking: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(None)
         self._on_quick_ask = on_quick_ask
@@ -341,6 +389,8 @@ class FloatingOrbWindow(QWidget):
         self._on_toggle_typing_pet = on_toggle_typing_pet
         self._is_typing_pet_cb = is_typing_pet_cb or (lambda: False)
         self._on_orb_moved = on_orb_moved
+        self._on_stop_and_listen = on_stop_and_listen
+        self._on_done_speaking = on_done_speaking
 
         self._drag_pos: Optional[QPoint] = None
         self._moved = False
@@ -357,12 +407,40 @@ class FloatingOrbWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(112, 124)
+        self.setFixedSize(168, 176)
 
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
         self.reactor = ArcReactorWidget(self, size=84, show_label=False)
         self.reactor.setFixedSize(84, 84)
-        self.reactor.move(14, 8)
+        self.reactor.move(42, 8)
+
+        btn_qss = (
+            "QPushButton { background: rgba(7,22,38,225); color: #cdeeff; border: 1px solid rgba(0,229,255,140); "
+            "border-radius: 5px; font: bold 9px 'Segoe UI'; padding: 2px 4px; }"
+            "QPushButton:hover { background: rgba(0,180,240,180); color: #fff; }"
+        )
+        self.orb_stop_listen_btn = QPushButton("🛑 STOP+MIC", self)
+        self.orb_stop_listen_btn.setStyleSheet(btn_qss)
+        self.orb_stop_listen_btn.setGeometry(6, 122, 82, 22)
+        self.orb_stop_listen_btn.setToolTip("Stop JARVIS talking, say 'At your service, Sir', and listen")
+        if self._on_stop_and_listen:
+            self.orb_stop_listen_btn.clicked.connect(self._on_stop_and_listen)
+
+        self.orb_done_btn = QPushButton("✓ DONE", self)
+        self.orb_done_btn.setStyleSheet(btn_qss)
+        self.orb_done_btn.setGeometry(92, 122, 70, 22)
+        self.orb_done_btn.setToolTip("Remind JARVIS you finished speaking")
+        if self._on_done_speaking:
+            self.orb_done_btn.clicked.connect(self._on_done_speaking)
+
+        self.caption_lbl = QLabel("🎤 廣東話: Ready", self)
+        self.caption_lbl.setGeometry(4, 147, 160, 24)
+        self.caption_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.caption_lbl.setStyleSheet(
+            "color: #ffe399; background: rgba(24,18,6,215); border: 1px solid rgba(255,184,0,120); "
+            "border-radius: 5px; font: 9px 'Microsoft YaHei UI', 'Segoe UI'; padding: 1px 4px;"
+        )
+
         self.update_tooltip()
 
         self._orb_timer = QTimer(self)
@@ -374,7 +452,16 @@ class FloatingOrbWindow(QWidget):
         screen = QApplication.primaryScreen()
         if screen:
             geo = screen.availableGeometry()
-            self.move(geo.right() - 132, geo.bottom() - 148)
+            self.move(geo.right() - 186, geo.bottom() - 196)
+
+    def set_cantonese_caption(self, text: str) -> None:
+        clean = (text or "").strip()
+        if not clean:
+            self.caption_lbl.setText("🎤 廣東話: Ready")
+            return
+        if len(clean) > 22:
+            clean = "..." + clean[-20:]
+        self.caption_lbl.setText(f"🎤 {clean}")
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -428,7 +515,7 @@ class FloatingOrbWindow(QWidget):
         pulse = (math.sin(self._pulse) + 1.0) * 0.5
         mic_lvl = getattr(self.reactor, "_smooth_lvl", 0.0)
 
-        cx, cy = 56.0, 50.0
+        cx, cy = 84.0, 50.0
         outer_r = 45.0 + self._hover_t * 2.2 + mic_lvl * 3.5
 
         # Subtle outer holographic aura (pulses when talking or hovered)
@@ -460,7 +547,7 @@ class FloatingOrbWindow(QWidget):
                 p.drawLine(QPointF(x0, y0), QPointF(x0, y0 - sy * bl))
 
         # Bottom chamfered status pill with J.A.R.V.I.S. / state + 3 live LED dots
-        pill = QRectF(12.0, 96.0, 88.0, 22.0)
+        pill = QRectF(40.0, 96.0, 88.0, 22.0)
         c = 5.0
         pp = QPainterPath()
         pp.moveTo(pill.left() + c, pill.top())
