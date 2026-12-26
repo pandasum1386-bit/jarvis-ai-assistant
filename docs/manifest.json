@@ -1,0 +1,17 @@
+{
+  "name": "J.A.R.V.I.S. Mobile HUD",
+  "short_name": "J.A.R.V.I.S.",
+  "description": "Standalone iPhone J.A.R.V.I.S. HUD powered by commercial AI APIs (DeepSeek, OpenAI, Gemini).",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#030b14",
+  "theme_color": "#00e5ff",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='40' fill='%23030b14'/><circle cx='96' cy='96' r='74' fill='none' stroke='%2300e5ff' stroke-width='8'/><circle cx='96' cy='96' r='52' fill='none' stroke='%2338bdf8' stroke-width='10' stroke-dasharray='80 30'/><text x='96' y='103' font-family='sans-serif' font-weight='bold' font-size='22' fill='%23e8fbff' text-anchor='middle'>J.A.R.V.I.S.</text></svg>",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

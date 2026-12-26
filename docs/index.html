@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="J.A.R.V.I.S." />
+<meta name="theme-color" content="#030b14" />
+<link rel="manifest" href="./manifest.json" />
+<title>J.A.R.V.I.S. // iPhone HUD</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+<style>
+  :root {
+    --bg: #030b14;
+    --panel: rgba(6, 22, 38, 0.78);
+    --border: rgba(0, 229, 255, 0.38);
+    --cyan: #00e5ff;
+    --ice: #dff6ff;
+    --muted: #7ccbe6;
+    --green: #00f5a0;
+    --amber: #ffb800;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--ice);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  canvas#stars {
+    position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+  }
+  .app {
+    position: relative; z-index: 1; display: flex; flex-direction: column;
+    height: 100dvh;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-right: max(12px, env(safe-area-inset-right));
+    gap: 8px;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 8px 12px; backdrop-filter: blur(12px);
+  }
+  .brand { font-weight: 800; font-size: 13px; letter-spacing: 2px; color: var(--cyan); }
+  .sub { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
+  .top-actions { display: flex; gap: 6px; }
+  .pill {
+    background: rgba(0, 229, 255, 0.14); color: var(--ice);
+    border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 999px;
+    padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .pill.on { background: rgba(0, 245, 160, 0.22); border-color: var(--green); color: var(--green); }
+
+  .core-wrap {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 0 0 auto; padding: 2px 0;
+  }
+  canvas#reactor { width: 146px; height: 146px; cursor: pointer; }
+  .state-lbl {
+    font-size: 10px; letter-spacing: 2px; font-weight: 700; color: var(--cyan);
+    margin-top: 2px; font-family: ui-monospace, monospace;
+  }
+
+  .tabs {
+    display: flex; gap: 6px; overflow-x: auto; flex: 0 0 auto; padding-bottom: 2px;
+  }
+  .tab {
+    flex: 1 0 auto; text-align: center; padding: 6px 10px; border-radius: 8px;
+    background: rgba(6, 22, 38, 0.65); border: 1px solid rgba(0, 229, 255, 0.22);
+    color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  .tab.active {
+    background: rgba(0, 229, 255, 0.2); border-color: var(--cyan); color: #fff;
+  }
+
+  .main-pane {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 10px; backdrop-filter: blur(12px);
+    overflow: hidden;
+  }
+  .panel { display: none; flex-direction: column; height: 100%; overflow-y: auto; gap: 8px; }
+  .panel.active { display: flex; }
+
+  .chat-log {
+    flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+    padding-right: 4px;
+  }
+  .msg {
+    max-width: 88%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45;
+    word-wrap: break-word; white-space: pre-wrap;
+  }
+  .msg.user {
+    align-self: flex-end; background: rgba(255, 184, 0, 0.14);
+    border: 1px solid rgba(255, 184, 0, 0.4); color: #fff4d6;
+  }
+  .msg.ai {
+    align-self: flex-start; background: rgba(0, 229, 255, 0.11);
+    border: 1px solid rgba(0, 229, 255, 0.35); color: var(--ice);
+  }
+  .msg .who { font-size: 10px; font-weight: 800; letter-spacing: 1px; margin-bottom: 3px; opacity: 0.8; }
+
+  .attach-chip {
+    display: none; align-items: center; justify-content: space-between;
+    background: rgba(0, 245, 160, 0.14); border: 1px solid var(--green);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; color: var(--green);
+  }
+
+  .composer {
+    display: flex; gap: 6px; align-items: center; flex: 0 0 auto;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 6px 8px;
+  }
+  .composer input {
+    flex: 1 1 auto; background: transparent; border: none; outline: none;
+    color: #fff; font-size: 15px; padding: 6px 4px;
+  }
+  .icon-btn {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: rgba(0, 229, 255, 0.15); border: 1px solid rgba(0, 229, 255, 0.45);
+    color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex: 0 0 auto;
+  }
+  .send-btn {
+    height: 38px; padding: 0 14px; border-radius: 10px;
+    background: linear-gradient(135deg, #00b4ff, #00e5ff); border: none;
+    color: #03101d; font-weight: 800; font-size: 13px; cursor: pointer;
+  }
+
+  .card {
+    background: rgba(0, 28, 48, 0.55); border: 1px solid rgba(0, 229, 255, 0.28);
+    border-radius: 10px; padding: 10px; font-size: 13px; line-height: 1.5;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: 1.5px; color: var(--cyan); }
+  textarea.notes {
+    width: 100%; height: 100%; min-height: 160px; background: rgba(0, 20, 36, 0.7);
+    color: var(--ice); border: 1px solid rgba(0, 229, 255, 0.3); border-radius: 8px;
+    padding: 10px; font-size: 14px; resize: none; outline: none;
+  }
+
+  /* Settings Modal */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(2, 8, 16, 0.82); z-index: 20;
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: 100%; max-width: 420px; background: #061726;
+    border: 1px solid var(--cyan); border-radius: 16px; padding: 16px;
+    display: flex; flex-direction: column; gap: 10px; max-height: 88dvh; overflow-y: auto;
+  }
+  .modal label { font-size: 11px; color: var(--muted); font-weight: 700; display: block; margin-bottom: 4px; }
+  .modal select, .modal input[type=text], .modal input[type=password] {
+    width: 100%; padding: 9px 10px; border-radius: 8px;
+    background: #0a2238; border: 1px solid #1e6288; color: #fff; font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+
+<div class="app">
+  <div class="topbar">
+    <div>
+      <div class="brand">J.A.R.V.I.S. // iOS</div>
+      <div class="sub" id="modelBadge">DEEPSEEK-CHAT • COMMERCIAL API</div>
+    </div>
+    <div class="top-actions">
+      <button class="pill" id="speakToggle" onclick="toggleSpeak()">SND: OFF</button>
+      <button class="pill" onclick="openSettings()">⚙ API</button>
+    </div>
+  </div>
+
+  <div class="core-wrap">
+    <canvas id="reactor" width="292" height="292" onclick="toggleVoice()"></canvas>
+    <div class="state-lbl" id="stateLbl">NOMINAL • TAP CORE TO SPEAK</div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('chat', this)">CHAT</div>
+    <div class="tab" onclick="switchTab('weather', this)">元朗天氣</div>
+    <div class="tab" onclick="switchTab('notes', this)">NOTES</div>
+  </div>
+
+  <div class="main-pane">
+    <div class="panel active" id="panel-chat">
+      <div class="chat-log" id="chatLog">
+        <div class="msg ai"><div class="who">J.A.R.V.I.S.</div>Sir, mobile HUD online. Tap ⚙ API to enter your DeepSeek / OpenAI / Gemini key, or tap the core to speak Cantonese / English.</div>
+      </div>
+      <div class="attach-chip" id="attachChip">
+        <span id="attachName">Attached</span>
+        <button class="pill" onclick="clearAttach()">✕</button>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-weather">
+      <div class="card">
+        <h3>YUEN LONG, HK // 5-DAY FORECAST</h3>
+        <div id="weatherBody">Loading Yuen Long weather...</div>
+        <div style="margin-top:8px"><button class="pill" onclick="loadWeather()">↻ REFRESH</button></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-notes">
+      <textarea class="notes" id="notesBox" placeholder="Quick iPhone HUD notes (auto-saved)..."></textarea>
+    </div>
+  </div>
+
+  <div class="composer">
+    <input type="file" id="fileInput" accept=".pdf,image/*" style="display:none" onchange="handleFile(this)" />
+    <button class="icon-btn" title="Watch PDF / Photo" onclick="document.getElementById('fileInput').click()">📎</button>
+    <button class="icon-btn" id="micBtn" title="Voice Input" onclick="toggleVoice()">🎤</button>
+    <input type="text" id="promptInput" placeholder="Ask J.A.R.V.I.S. (粵語 / EN / 中文)..." onkeydown="if(event.key==='Enter')sendMsg()" />
+    <button class="send-btn" onclick="sendMsg()">SEND</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="settingsModal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--cyan);letter-spacing:1.5px">API &amp; VOICE SETTINGS</strong>
+      <button class="pill" onclick="closeSettings()">✕</button>
+    </div>
+    <div>
+      <label>Commercial AI Provider</label>
+      <select id="cfgProvider" onchange="onProviderChange()">
+        <option value="deepseek">DeepSeek API (deepseek-chat / reasoner)</option>
+        <option value="openai">OpenAI API (gpt-4o-mini / gpt-4o)</option>
+        <option value="gemini">Google Gemini API (gemini-2.5-flash)</option>
+      </select>
+    </div>
+    <div>
+      <label>Model</label>
+      <input type="text" id="cfgModel" placeholder="deepseek-chat" />
+    </div>
+    <div>
+      <label>API Key (Stored locally on your iPhone only)</label>
+      <input type="password" id="cfgKey" placeholder="sk-..." />
+    </div>
+    <div>
+      <label>Voice Input Language (STT)</label>
+      <select id="cfgLang">
+        <option value="zh-HK">廣東話 Cantonese (zh-HK)</option>
+        <option value="en-US">English (en-US)</option>
+        <option value="zh-TW">國語 / 普通話 (zh-TW)</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:4px">
+      <button class="send-btn" style="flex:1" onclick="saveSettings()">SAVE</button>
+      <button class="pill" onclick="clearChat()">CLEAR CHAT</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CFG_KEY = "jarvis_ios_cfg_v1";
+let cfg = Object.assign({
+  provider: "deepseek",
+  model: "deepseek-chat",
+  apiKey: "",
+  lang: "zh-HK",
+  speak: false,
+}, JSON.parse(localStorage.getItem(CFG_KEY) || "{}"));
+
+let history = [];
+let attachedImgB64 = "";
+let attachedDocText = "";
+let attachedLabel = "";
+let state = "NOMINAL";
+let micLevel = 0;
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+
+// --- Starfield Background ---
+const starCanvas = document.getElementById("stars");
+const sctx = starCanvas.getContext("2d");
+const stars = Array.from({length: 65}, () => ({
+  x: Math.random(), y: Math.random(), r: 0.7 + Math.random()*1.6, a: 0.25 + Math.random()*0.65, sp: 0.008 + Math.random()*0.02
+}));
+function resizeStars() {
+  starCanvas.width = window.innerWidth * devicePixelRatio;
+  starCanvas.height = window.innerHeight * devicePixelRatio;
+}
+window.addEventListener("resize", resizeStars);
+resizeStars();
+
+// --- Arc Reactor + 360° Voice Waveform Ring (Static J.A.R.V.I.S. Text) ---
+const rCanvas = document.getElementById("reactor");
+const rctx = rCanvas.getContext("2d");
+let ang = 0, pulse = 0, smoothLvl = 0, vPhase = 0;
+
+function drawLoop() {
+  // Stars
+  const sw = starCanvas.width, sh = starCanvas.height;
+  sctx.clearRect(0, 0, sw, sh);
+  const bgGrad = sctx.createLinearGradient(0, 0, 0, sh);
+  bgGrad.addColorAt ? null : null;
+  bgGrad.addColorStop(0, "#020912"); bgGrad.addColorStop(1, "#041422");
+  sctx.fillStyle = bgGrad; sctx.fillRect(0, 0, sw, sh);
+  for (const st of stars) {
+    st.a += st.sp;
+    const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(st.a));
+    sctx.fillStyle = `rgba(140, 235, 255, ${alpha.toFixed(2)})`;
+    sctx.beginPath(); sctx.arc(st.x * sw, st.y * sh, st.r * devicePixelRatio, 0, Math.PI*2); sctx.fill();
+  }
+
+  // Reactor
+  const w = rCanvas.width, h = rCanvas.height, cx = w/2, cy = h/2;
+  const speed = state === "NOMINAL" ? 0.015 : 0.045;
+  ang += speed; pulse += 0.07;
+  const targetLvl = state === "LISTENING" ? Math.max(0.35, micLevel) : (state === "SPEAKING" ? 0.45 + 0.2*Math.sin(pulse*2) : 0);
+  smoothLvl += (targetLvl - smoothLvl) * 0.22;
+  if (smoothLvl > 0.02) vPhase += 0.18;
+
+  rctx.clearRect(0, 0, w, h);
+  const r = w * 0.37;
+  const col = state === "SPEAKING" ? "#00ffcc" : (state === "THINKING" ? "#7ee8ff" : "#00e5ff");
+
+  // Outer glow
+  const g = rctx.createRadialGradient(cx, cy, r*0.2, cx, cy, r*1.3);
+  g.addColorStop(0, "rgba(0,229,255,0.28)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  rctx.fillStyle = g; rctx.beginPath(); rctx.arc(cx, cy, r*1.3, 0, Math.PI*2); rctx.fill();
+
+  // Housing
+  rctx.fillStyle = "rgba(4,18,30,0.92)";
+  rctx.beginPath(); rctx.arc(cx, cy, r*0.96, 0, Math.PI*2); rctx.fill();
+
+  // Outer cyan arcs
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang);
+  rctx.strokeStyle = col; rctx.lineWidth = r*0.05; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.95, 0.3, 2.8); rctx.stroke();
+  rctx.beginPath(); rctx.arc(0, 0, r*0.95, 3.4, 5.9); rctx.stroke();
+  rctx.restore();
+
+  // Segmented sky-blue ring
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(-ang*1.6);
+  rctx.strokeStyle = "rgba(40,175,255,0.8)"; rctx.lineWidth = r*0.1;
+  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 0.2, 2.9); rctx.stroke();
+  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 3.4, 5.7); rctx.stroke();
+  rctx.restore();
+
+  // Amber arc
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang*0.9);
+  rctx.strokeStyle = "rgba(248,194,58,0.9)"; rctx.lineWidth = r*0.032; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.66, 2.4, 3.8); rctx.stroke();
+  rctx.restore();
+
+  // Inner white ring
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang*2.1);
+  rctx.strokeStyle = "rgba(220,252,255,0.92)"; rctx.lineWidth = r*0.03; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 0.2, 2.9); rctx.stroke();
+  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 3.3, 6.0); rctx.stroke();
+  rctx.restore();
+
+  // 360° Voice Waveform Ring
+  if (smoothLvl > 0.02) {
+    rctx.save(); rctx.translate(cx, cy);
+    rctx.strokeStyle = "rgba(170,250,255,0.9)"; rctx.lineWidth = 2.2;
+    rctx.beginPath();
+    const n = 56;
+    for (let i = 0; i <= n; i++) {
+      const th = (i / n) * Math.PI * 2;
+      const mod = 0.5*Math.sin(th*6 + vPhase*2.4) + 0.35*Math.cos(th*11 - vPhase*3.1);
+      const rad = r*1.03 + r*(0.03 + smoothLvl*0.14)*Math.abs(mod);
+      const x = Math.cos(th)*rad, y = Math.sin(th)*rad;
+      if (i === 0) rctx.moveTo(x, y); else rctx.lineTo(x, y);
+    }
+    rctx.closePath(); rctx.stroke();
+    rctx.restore();
+  }
+
+  // Static centered J.A.R.V.I.S. text (never moves!)
+  rctx.fillStyle = "#eefcff";
+  rctx.font = `700 ${Math.round(r*0.17)}px -apple-system, sans-serif`;
+  rctx.textAlign = "center"; rctx.textBaseline = "middle";
+  rctx.fillText("J.A.R.V.I.S.", cx, cy);
+
+  requestAnimationFrame(drawLoop);
+}
+requestAnimationFrame(drawLoop);
+
+function setState(st) {
+  state = st;
+  document.getElementById("stateLbl").textContent =
+    st === "NOMINAL" ? "NOMINAL • TAP CORE TO SPEAK" : st;
+}
+
+function updateBadges() {
+  document.getElementById("modelBadge").textContent =
+    `${(cfg.model || "deepseek-chat").toUpperCase()} • ${cfg.provider.toUpperCase()}`;
+  const sb = document.getElementById("speakToggle");
+  sb.textContent = cfg.speak ? "SND: ON" : "SND: OFF";
+  sb.classList.toggle("on", !!cfg.speak);
+}
+updateBadges();
+
+function toggleSpeak() {
+  cfg.speak = !cfg.speak;
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  updateBadges();
+  if (!cfg.speak && window.speechSynthesis) speechSynthesis.cancel();
+}
+
+function switchTab(id, el) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  el.classList.add("active");
+  document.getElementById("panel-" + id).classList.add("active");
+}
+
+function appendMsg(who, text, cls) {
+  const log = document.getElementById("chatLog");
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  const w = document.createElement("div");
+  w.className = "who"; w.textContent = who;
+  d.appendChild(w);
+  d.appendChild(document.createTextNode(text));
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+// --- PDF / Image Watcher ---
+async function handleFile(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  if (f.type.startsWith("image/")) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      attachedImgB64 = String(reader.result).split(",")[1] || "";
+      attachedDocText = "";
+      attachedLabel = "IMG: " + f.name;
+      showAttach();
+    };
+    reader.readAsDataURL(f);
+  } else if (f.name.toLowerCase().endsWith(".pdf")) {
+    attachedImgB64 = "";
+    attachedLabel = "PDF: " + f.name;
+    try {
+      const buf = await f.arrayBuffer();
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+        const pdf = await pdfjsLib.getDocument({data: buf}).promise;
+        let out = [];
+        for (let i = 1; i <= Math.min(pdf.numPages, 15); i++) {
+          const pg = await pdf.getPage(i);
+          const tc = await pg.getTextContent();
+          out.push(tc.items.map(it => it.str).join(" "));
+        }
+        attachedDocText = out.join("\n").slice(0, 8000);
+      } else {
+        attachedDocText = "(PDF loaded; pdf.js unavailable offline)";
+      }
+      showAttach();
+    } catch (e) {
+      alert("PDF read error: " + e.message);
+    }
+  }
+  input.value = "";
+}
+function showAttach() {
+  document.getElementById("attachName").textContent = attachedLabel;
+  document.getElementById("attachChip").style.display = "flex";
+}
+function clearAttach() {
+  attachedImgB64 = ""; attachedDocText = ""; attachedLabel = "";
+  document.getElementById("attachChip").style.display = "none";
+}
+
+// --- Voice Input (Web Speech API) ---
+let rec = null;
+function toggleVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert("Speech recognition not supported in this browser."); return; }
+  if (rec) { rec.stop(); rec = null; setState("NOMINAL"); return; }
+  rec = new SR();
+  rec.lang = cfg.lang || "zh-HK";
+  rec.interimResults = false;
+  rec.onstart = () => { micLevel = 0.7; setState("LISTENING"); };
+  rec.onresult = (e) => {
+    const txt = e.results[0][0].transcript;
+    document.getElementById("promptInput").value = txt;
+    sendMsg();
+  };
+  rec.onerror = () => { rec = null; micLevel = 0; setState("NOMINAL"); };
+  rec.onend = () => { rec = null; micLevel = 0; if (state === "LISTENING") setState("NOMINAL"); };
+  rec.start();
+}
+
+function speakText(txt) {
+  if (!cfg.speak || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(txt);
+  const hasCjk = /[\u4e00-\u9fff]/.test(txt);
+  u.lang = hasCjk ? (cfg.lang.startsWith("zh") ? cfg.lang : "zh-HK") : "en-GB";
+  u.onstart = () => setState("SPEAKING");
+  u.onend = () => setState("NOMINAL");
+  speechSynthesis.speak(u);
+}
+
+// --- Commercial API Call ---
+async function sendMsg() {
+  const inp = document.getElementById("promptInput");
+  let txt = inp.value.trim();
+  if (!txt && !attachedImgB64 && !attachedDocText) return;
+  if (!txt) txt = attachedDocText ? `Summarize ${attachedLabel}` : `Analyze ${attachedLabel}`;
+  if (!cfg.apiKey) { openSettings(); return; }
+
+  inp.value = "";
+  appendMsg("YOU", txt + (attachedLabel ? `\n[${attachedLabel}]` : ""), "user");
+  const fullUser = attachedDocText ? `[Attached ${attachedLabel}]\n${attachedDocText}\n\n${txt}` : txt;
+  const imgB64 = attachedImgB64;
+  clearAttach();
+
+  setState("THINKING");
+  const sys = "You are J.A.R.V.I.S., an executive AI butler. Reply in 1-2 short, clear sentences like a calm manager (e.g. 'Sir, here is what I found — brief note.').";
+
+  try {
+    let reply = "";
+    if (cfg.provider === "gemini") {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+      const parts = [{text: fullUser}];
+      if (imgB64) parts.push({inlineData: {mimeType: "image/jpeg", data: imgB64}});
+      const r = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          systemInstruction: {parts: [{text: sys}]},
+          contents: [...history.slice(-8).map(m => ({role: m.role === "assistant" ? "model" : "user", parts: [{text: m.content}]})), {role: "user", parts}]
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || r.statusText);
+      reply = d.candidates?.[0]?.content?.parts?.[0]?.text || "(Empty)";
+    } else {
+      const endpoint = cfg.provider === "openai"
+        ? "https://api.openai.com/v1/chat/completions"
+        : "https://api.deepseek.com/v1/chat/completions";
+      const content = (imgB64 && cfg.provider === "openai")
+        ? [{type: "text", text: fullUser}, {type: "image_url", image_url: {url: "data:image/jpeg;base64," + imgB64}}]
+        : fullUser;
+      const r = await fetch(endpoint, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "Authorization": "Bearer " + cfg.apiKey},
+        body: JSON.stringify({
+          model: cfg.model || (cfg.provider === "openai" ? "gpt-4o-mini" : "deepseek-chat"),
+          messages: [{role: "system", content: sys}, ...history.slice(-10), {role: "user", content}],
+          max_tokens: 1024
+        })
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error?.message || r.statusText);
+      reply = (d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim() || "(Empty)";
+    }
+    history.push({role: "user", content: txt}, {role: "assistant", content: reply});
+    appendMsg("J.A.R.V.I.S.", reply, "ai");
+    setState("NOMINAL");
+    speakText(reply);
+  } catch (err) {
+    setState("NOMINAL");
+    appendMsg("SYSTEM ALERT", String(err.message || err), "ai");
+  }
+}
+
+// --- Yuen Long 5-Day Weather ---
+async function loadWeather() {
+  const el = document.getElementById("weatherBody");
+  el.textContent = "Fetching Yuen Long forecast...";
+  try {
+    const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=22.4445&longitude=114.0222&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&current=temperature_2m,relative_humidity_2m&timezone=Asia%2FHong_Kong&forecast_days=5");
+    const d = await r.json();
+    const lines = [`Now: ${d.current.temperature_2m}°C  •  RH ${d.current.relative_humidity_2m}%`];
+    for (let i = 0; i < 5; i++) {
+      lines.push(`${d.daily.time[i].slice(5)}  |  ${Math.round(d.daily.temperature_2m_min[i])}~${Math.round(d.daily.temperature_2m_max[i])}°C  •  💧${d.daily.precipitation_probability_max[i]}%`);
+    }
+    el.innerHTML = lines.join("<br>");
+  } catch {
+    el.textContent = "Weather offline.";
+  }
+}
+loadWeather();
+
+// --- Notes ---
+const nb = document.getElementById("notesBox");
+nb.value = localStorage.getItem("jarvis_ios_notes") || "";
+nb.addEventListener("input", () => localStorage.setItem("jarvis_ios_notes", nb.value));
+
+// --- Settings ---
+function openSettings() {
+  document.getElementById("cfgProvider").value = cfg.provider;
+  document.getElementById("cfgModel").value = cfg.model;
+  document.getElementById("cfgKey").value = cfg.apiKey;
+  document.getElementById("cfgLang").value = cfg.lang;
+  document.getElementById("settingsModal").classList.add("open");
+}
+function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
+function onProviderChange() {
+  const p = document.getElementById("cfgProvider").value;
+  document.getElementById("cfgModel").value = p === "openai" ? "gpt-4o-mini" : (p === "gemini" ? "gemini-2.5-flash" : "deepseek-chat");
+}
+function saveSettings() {
+  cfg.provider = document.getElementById("cfgProvider").value;
+  cfg.model = document.getElementById("cfgModel").value.trim() || "deepseek-chat";
+  cfg.apiKey = document.getElementById("cfgKey").value.trim();
+  cfg.lang = document.getElementById("cfgLang").value;
+  localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+  updateBadges();
+  closeSettings();
+}
+function clearChat() {
+  history = [];
+  document.getElementById("chatLog").innerHTML = "";
+  closeSettings();
+}
+</script>
+</body>
+</html>
