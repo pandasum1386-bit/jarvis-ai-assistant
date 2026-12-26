@@ -325,13 +325,10 @@ class JarvisMainWindow(QMainWindow):
         self._quitting = False
         self.config: JarvisConfig = load_config()
         self.voice = VoiceEngine()
-        from .voice import preload_whisper_async
-
-        preload_whisper_async(getattr(self.config, "whisper_model", "base"))
-        self.voice.preload_piper_async(
-            getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
-            getattr(self.config, "piper_voice_zh", "zh_CN-huayan-medium") if not getattr(self.config, "speak_english_translate", True) else "",
-        )
+        self._live_chat_active = False
+        self._live_chat_stop = threading.Event()
+        self._tts_done_event = threading.Event()
+        self._tts_done_event.set()
         from .memory import load_chat_history
 
         self.history: List[Dict[str, str]] = (
@@ -428,7 +425,7 @@ class JarvisMainWindow(QMainWindow):
 
         # Clock + system telemetry timer
         self._clock_timer = QTimer(self)
-        self._clock_timer.setInterval(1000)
+        self._clock_timer.setInterval(2000)
         self._clock_timer.timeout.connect(self._update_telemetry)
         self._clock_timer.start()
         self._update_telemetry()
@@ -692,8 +689,14 @@ class JarvisMainWindow(QMainWindow):
         audio_row.addWidget(self.interrupt_btn)
         voice_panel.body_layout.addLayout(audio_row)
 
+        self.live_chat_btn = QPushButton("LIVE CHAT: OFF")
+        self.live_chat_btn.setToolTip("Hands-free Cantonese/English Live Voice Chat (speaks English replies)")
+        self.live_chat_btn.clicked.connect(self._toggle_live_chat)
+        voice_panel.body_layout.addWidget(self.live_chat_btn)
+
         self.tool_log = QTextBrowser()
         self.tool_log.setObjectName("toolLog")
+        self.tool_log.document().setMaximumBlockCount(200)
         self.tool_log.setMinimumHeight(76)
         self.tool_log.setMaximumHeight(120)
         voice_panel.body_layout.addWidget(self.tool_log, stretch=1)
@@ -1456,6 +1459,8 @@ class JarvisMainWindow(QMainWindow):
         state = "ON" if self.config.agent_mode else "OFF"
         self._append_tool_log("agent_mode", f"Autonomous Agent Mode set to {state}")
         self._sync_watch_ui()
+        if self.config.agent_mode:
+            self._speak_any_text("Agent mode opened, Sir.")
 
     def _toggle_full_pc_scope(self) -> None:
         if not self.config.full_pc_access:
@@ -2148,9 +2153,63 @@ class JarvisMainWindow(QMainWindow):
         self._append_system_banner(f"Voice input unavailable: {message}")
 
     def _on_tts_finished(self) -> None:
+        self._tts_done_event.set()
         self.interrupt_btn.setEnabled(self.voice.is_speaking())
         if not self._busy:
             self._set_status("NOMINAL")
+
+    def _toggle_live_chat(self) -> None:
+        if self._live_chat_active:
+            self._live_chat_active = False
+            self._live_chat_stop.set()
+            self.live_chat_btn.setText("LIVE CHAT: OFF")
+            self.live_chat_btn.setStyleSheet("")
+            self._append_system_banner("Live Voice Chat stopped.")
+            return
+
+        self._live_chat_active = True
+        self._live_chat_stop.clear()
+        self.config.listen_enabled = True
+        self.config.voice_enabled = True
+        self.config.speak_english_translate = True
+        save_config(self.config)
+        self._sync_watch_ui()
+        self.live_chat_btn.setText("LIVE CHAT: ON")
+        self.live_chat_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0; background-color: rgba(0, 80, 55, 190);")
+        self._append_system_banner("Live Voice Chat ON — speak Cantonese or English; JARVIS will reply in 1 English sentence.")
+        threading.Thread(target=self._live_chat_loop, name="JarvisLiveChat", daemon=True).start()
+
+    def _live_chat_loop(self) -> None:
+        while self._live_chat_active and not self._live_chat_stop.is_set():
+            if self._busy or self.voice.is_speaking():
+                self._live_chat_stop.wait(0.25)
+                continue
+            try:
+                lang = self.config.voice_chat_lang or "yue-Hant-HK"
+                if lang == "auto":
+                    lang = "yue-Hant-HK"
+                w_model = getattr(self.config, "whisper_model", "tiny")
+                text = listen_once(
+                    timeout=6,
+                    phrase_time_limit=12,
+                    language=lang,
+                    whisper_model=w_model,
+                    on_level=lambda lv: self.mic_level_changed.emit(lv),
+                    stop_event=self._live_chat_stop,
+                    prefer_google=True,
+                )
+                if not self._live_chat_active or self._live_chat_stop.is_set():
+                    break
+                if text and text.strip():
+                    self._tts_done_event.clear()
+                    self.voice_transcribed.emit(text.strip())
+                    # Wait for turn + English TTS playback to complete before next listen
+                    self._tts_done_event.wait(timeout=45)
+                    self._live_chat_stop.wait(0.35)
+            except Exception as exc:
+                self.voice_failed.emit(str(exc))
+                self._live_chat_active = False
+                break
 
     # ------------------------------------------------------------------
     # Thread-safe callbacks for ToolExecutor
@@ -2327,6 +2386,7 @@ class JarvisMainWindow(QMainWindow):
 
     def _on_assistant_error(self, error_msg: str) -> None:
         self._busy = False
+        self._tts_done_event.set()
         self.send_btn.setEnabled(True)
         self.scan_btn.setEnabled(True)
         self._set_status("ERROR")
@@ -2348,6 +2408,8 @@ class JarvisMainWindow(QMainWindow):
             event.ignore()
             self._collapse_to_orb()
             return
+        self._live_chat_active = False
+        self._live_chat_stop.set()
         self.voice.stop()
         self._hotkey.stop()
         self._key_pet_listener.stop()

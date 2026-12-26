@@ -81,11 +81,17 @@ _WHISPER_CACHE: Dict[str, object] = {}
 
 
 def strip_markdown_for_speech(text: str) -> str:
-    """Remove code blocks and markdown markers before sending text to TTS."""
-    s = re.sub(r"```.*?```", " Code block omitted. ", text, flags=re.S)
+    """Clean markdown, J.A.R.V.I.S. dots, URLs, and stray punctuation before sending text to TTS."""
+    s = re.sub(r"```.*?```", " ", text, flags=re.S)
     s = re.sub(r"`([^`]+)`", r"\1", s)
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
-    s = re.sub(r"[#*_>~]", "", s)
+    s = re.sub(r"https?://\S+", " ", s)
+    s = re.sub(r"\bJ\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?", "Jarvis", s, flags=re.I)
+    s = re.sub(r"[#*_>~•●▸|]+", " ", s)
+    s = re.sub(r"[—–/\\]+", ", ", s)
+    s = re.sub(r"\.{2,}", ".", s)
+    s = re.sub(r",\s*,+", ",", s)
+    s = re.sub(r"\s+([,.!?])", r"\1", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s[:900]
 
@@ -395,21 +401,23 @@ class VoiceEngine:
                 self._speaking = True
                 try:
                     eng = (engine or "piper").lower()
+                    full_text = clean
+                    use_auto = auto_lang
+                    if translate_to_en and needs_english_translation(full_text):
+                        full_text = translate_to_english(full_text, config=config)
+                        use_auto = False
+
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [
                         s.strip()
-                        for s in re.split(r"(?<=[。！？；\.\!\?\n])\s*", clean)
+                        for s in re.split(r"(?<=[。！？；\.\!\?\n])\s*", full_text)
                         if s.strip()
-                    ] or [clean]
+                    ] or [full_text]
 
                     for sentence in raw_sentences:
                         if self._stop_event.is_set():
                             break
                         spoken_text = sentence
-                        use_auto = auto_lang
-                        if translate_to_en and needs_english_translation(spoken_text):
-                            spoken_text = translate_to_english(spoken_text, config=config)
-                            use_auto = False
 
                         segments = split_speech_segments(
                             spoken_text,
@@ -731,14 +739,44 @@ def _map_stt_lang(language: str) -> Optional[str]:
     return low.split("-")[0]
 
 
+def _recognize_google_audio(audio_f32, sample_rate: int = 16000, language: str = "yue-Hant-HK") -> str:
+    """Fast, low-RAM/CPU Cantonese & English STT via Google Speech Recognition."""
+    import io
+    import numpy as np  # type: ignore
+    import speech_recognition as sr  # type: ignore
+
+    pcm16 = (np.clip(audio_f32, -1.0, 1.0) * 32767.0).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm16.tobytes())
+    buf.seek(0)
+
+    r = sr.Recognizer()
+    with sr.AudioFile(buf) as src:
+        audio_data = r.record(src)
+
+    low = (language or "yue-Hant-HK").strip()
+    if low == "auto":
+        low = "yue-Hant-HK"
+    try:
+        return str(r.recognize_google(audio_data, language=low) or "").strip()
+    except sr.UnknownValueError:
+        return ""
+
+
 def listen_once(
     timeout: int = 6,
     phrase_time_limit: int = 14,
-    language: str = "en-US",
-    whisper_model: str = "base",
+    language: str = "yue-Hant-HK",
+    whisper_model: str = "tiny",
     on_level: Optional[Callable[[float], None]] = None,
+    stop_event: Optional[threading.Event] = None,
+    prefer_google: bool = True,
 ) -> str:
-    """Capture microphone audio with live RMS talking level and transcribe locally via faster-whisper."""
+    """Capture microphone audio with live RMS talking level and transcribe (Google Cantonese/EN first, faster-whisper fallback)."""
     try:
         from collections import deque
         import numpy as np  # type: ignore
@@ -760,6 +798,8 @@ def listen_once(
 
     with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
         while True:
+            if stop_event is not None and stop_event.is_set():
+                return ""
             elapsed = time.monotonic() - start_ts
             if not speech_started and elapsed > timeout:
                 break
@@ -796,10 +836,17 @@ def listen_once(
         except Exception:
             pass
 
-    if not chunks:
+    if not chunks or (stop_event is not None and stop_event.is_set()):
         return ""
 
     audio = np.concatenate(chunks).astype("float32")
+    if prefer_google:
+        try:
+            text = _recognize_google_audio(audio, sample_rate=sample_rate, language=language or "yue-Hant-HK")
+            if text:
+                return text
+        except Exception:
+            pass
     model = _get_whisper_model(whisper_model)
     return transcribe_multilingual(model, audio, language)
 

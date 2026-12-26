@@ -177,7 +177,11 @@ class JarvisAIClient:
                 f"Verify screen before typing; confirm deletes/external sends; "
                 f"think ahead like an IT pro (grep_search, edit_file, run_shell, read_skill, self-test)."
             )
-        style = "\nStyle: 1-2 short sentences, butler tone ('Sir, here is X — brief note')."
+        style = (
+            "\nStyle: Reply in EXACTLY ONE short sentence (under 22 words), executive butler tone "
+            "(e.g. 'I searched this for you, Sir — ...' or 'Sir, this is about ...'). "
+            "Never write 2+ sentences or bullet lists."
+        )
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"
