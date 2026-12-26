@@ -10,6 +10,7 @@
 <link rel="manifest" href="./manifest.json" />
 <title>J.A.R.V.I.S. // iPhone HUD</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
 <style>
   :root {
     --bg: #030b14;
@@ -38,12 +39,12 @@
     padding-bottom: max(10px, env(safe-area-inset-bottom));
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
-    gap: 8px;
+    gap: 7px;
   }
   .topbar {
     display: flex; align-items: center; justify-content: space-between;
     background: var(--panel); border: 1px solid var(--border);
-    border-radius: 12px; padding: 8px 12px; backdrop-filter: blur(12px);
+    border-radius: 12px; padding: 7px 12px; backdrop-filter: blur(12px);
   }
   .brand { font-weight: 800; font-size: 13px; letter-spacing: 2px; color: var(--cyan); }
   .sub { font-size: 10px; color: var(--muted); font-family: ui-monospace, monospace; }
@@ -52,56 +53,78 @@
     background: rgba(0, 229, 255, 0.14); color: var(--ice);
     border: 1px solid rgba(0, 229, 255, 0.45); border-radius: 999px;
     padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s, border-color 0.2s, box-shadow 0.2s;
   }
-  .pill.on { background: rgba(0, 245, 160, 0.22); border-color: var(--green); color: var(--green); }
+  .pill:active, .icon-btn:active, .send-btn:active, .tab:active { transform: scale(0.93); }
+  .pill.on { background: rgba(0, 245, 160, 0.22); border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(0,245,160,0.35); }
 
-  .core-wrap {
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    flex: 0 0 auto; padding: 2px 0;
+  /* Center MK-85 HUD Core Frame matching desktop */
+  .core-frame {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 0 0 auto; padding: 6px 10px; border-radius: 14px; overflow: hidden;
+    border: 1px solid rgba(0, 229, 255, 0.25);
+    background: radial-gradient(circle at center, rgba(0, 180, 255, 0.11), rgba(3, 12, 22, 0.45));
+    box-shadow: inset 0 0 24px rgba(0, 229, 255, 0.1);
   }
-  canvas#reactor { width: 146px; height: 146px; cursor: pointer; }
+  .core-frame::after {
+    content: ""; position: absolute; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.55), transparent);
+    animation: scanSweep 4.2s linear infinite; pointer-events: none;
+  }
+  @keyframes scanSweep {
+    0% { top: -4%; opacity: 0; }
+    10% { opacity: 0.9; }
+    90% { opacity: 0.9; }
+    100% { top: 104%; opacity: 0; }
+  }
+  @keyframes msgIn {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes panelFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes modalPop {
+    from { opacity: 0; transform: scale(0.93); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .hud-meta-top, .hud-meta-bot {
+    width: 100%; display: flex; justify-content: space-between;
+    font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: 1.2px; color: rgba(140, 235, 255, 0.85);
+    pointer-events: none;
+  }
+  canvas#reactor { width: 174px; height: 174px; cursor: pointer; transition: transform 0.2s ease; }
+  canvas#reactor:active { transform: scale(0.96); }
   .state-lbl {
     font-size: 10px; letter-spacing: 2px; font-weight: 700; color: var(--cyan);
-    margin-top: 2px; font-family: ui-monospace, monospace;
+    font-family: ui-monospace, monospace; margin-top: 1px;
   }
 
-  .tabs {
-    display: flex; gap: 6px; overflow-x: auto; flex: 0 0 auto; padding-bottom: 2px;
-  }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; flex: 0 0 auto; }
   .tab {
     flex: 1 0 auto; text-align: center; padding: 6px 10px; border-radius: 8px;
     background: rgba(6, 22, 38, 0.65); border: 1px solid rgba(0, 229, 255, 0.22);
     color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .tab.active {
-    background: rgba(0, 229, 255, 0.2); border-color: var(--cyan); color: #fff;
-  }
+  .tab.active { background: rgba(0, 229, 255, 0.22); border-color: var(--cyan); color: #fff; box-shadow: 0 0 10px rgba(0,229,255,0.25); }
 
   .main-pane {
     flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
     background: var(--panel); border: 1px solid var(--border);
-    border-radius: 14px; padding: 10px; backdrop-filter: blur(12px);
-    overflow: hidden;
+    border-radius: 14px; padding: 10px; backdrop-filter: blur(12px); overflow: hidden;
   }
   .panel { display: none; flex-direction: column; height: 100%; overflow-y: auto; gap: 8px; }
-  .panel.active { display: flex; }
+  .panel.active { display: flex; animation: panelFade 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
 
-  .chat-log {
-    flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-    padding-right: 4px;
-  }
+  .chat-log { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
   .msg {
     max-width: 88%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45;
-    word-wrap: break-word; white-space: pre-wrap;
+    word-wrap: break-word; white-space: pre-wrap; animation: msgIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .msg.user {
-    align-self: flex-end; background: rgba(255, 184, 0, 0.14);
-    border: 1px solid rgba(255, 184, 0, 0.4); color: #fff4d6;
-  }
-  .msg.ai {
-    align-self: flex-start; background: rgba(0, 229, 255, 0.11);
-    border: 1px solid rgba(0, 229, 255, 0.35); color: var(--ice);
-  }
+  .msg.user { align-self: flex-end; background: rgba(255, 184, 0, 0.14); border: 1px solid rgba(255, 184, 0, 0.4); color: #fff4d6; }
+  .msg.ai { align-self: flex-start; background: rgba(0, 229, 255, 0.11); border: 1px solid rgba(0, 229, 255, 0.35); color: var(--ice); }
   .msg .who { font-size: 10px; font-weight: 800; letter-spacing: 1px; margin-bottom: 3px; opacity: 0.8; }
 
   .attach-chip {
@@ -111,24 +134,24 @@
   }
 
   .composer {
-    display: flex; gap: 6px; align-items: center; flex: 0 0 auto;
+    display: flex; gap: 5px; align-items: center; flex: 0 0 auto;
     background: var(--panel); border: 1px solid var(--border);
-    border-radius: 14px; padding: 6px 8px;
+    border-radius: 14px; padding: 6px 7px;
   }
   .composer input {
-    flex: 1 1 auto; background: transparent; border: none; outline: none;
+    flex: 1 1 auto; min-width: 0; background: transparent; border: none; outline: none;
     color: #fff; font-size: 15px; padding: 6px 4px;
   }
   .icon-btn {
-    width: 38px; height: 38px; border-radius: 10px;
+    width: 36px; height: 36px; border-radius: 10px;
     background: rgba(0, 229, 255, 0.15); border: 1px solid rgba(0, 229, 255, 0.45);
-    color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px; display: flex; align-items: center; justify-content: center;
     cursor: pointer; flex: 0 0 auto;
   }
   .send-btn {
-    height: 38px; padding: 0 14px; border-radius: 10px;
+    height: 36px; padding: 0 12px; border-radius: 10px;
     background: linear-gradient(135deg, #00b4ff, #00e5ff); border: none;
-    color: #03101d; font-weight: 800; font-size: 13px; cursor: pointer;
+    color: #03101d; font-weight: 800; font-size: 12px; cursor: pointer; flex: 0 0 auto;
   }
 
   .card {
@@ -142,21 +165,30 @@
     padding: 10px; font-size: 14px; resize: none; outline: none;
   }
 
-  /* Settings Modal */
+  /* Modals */
   .modal-bg {
-    position: fixed; inset: 0; background: rgba(2, 8, 16, 0.82); z-index: 20;
-    display: none; align-items: center; justify-content: center; padding: 16px;
+    position: fixed; inset: 0; background: rgba(2, 8, 16, 0.86); z-index: 20;
+    display: none; align-items: center; justify-content: center; padding: 14px;
   }
   .modal-bg.open { display: flex; }
   .modal {
-    width: 100%; max-width: 420px; background: #061726;
-    border: 1px solid var(--cyan); border-radius: 16px; padding: 16px;
-    display: flex; flex-direction: column; gap: 10px; max-height: 88dvh; overflow-y: auto;
+    width: 100%; max-width: 430px; background: #061726;
+    border: 1px solid var(--cyan); border-radius: 16px; padding: 15px;
+    display: flex; flex-direction: column; gap: 9px; max-height: 90dvh; overflow-y: auto;
   }
-  .modal label { font-size: 11px; color: var(--muted); font-weight: 700; display: block; margin-bottom: 4px; }
+  .modal label { font-size: 11px; color: var(--muted); font-weight: 700; display: block; margin-bottom: 3px; }
   .modal select, .modal input[type=text], .modal input[type=password] {
-    width: 100%; padding: 9px 10px; border-radius: 8px;
+    width: 100%; padding: 8px 10px; border-radius: 8px;
     background: #0a2238; border: 1px solid #1e6288; color: #fff; font-size: 14px;
+  }
+  .cam-box {
+    position: relative; width: 100%; aspect-ratio: 4/3; background: #020810;
+    border: 1px solid var(--cyan); border-radius: 12px; overflow: hidden;
+  }
+  .cam-box video { width: 100%; height: 100%; object-fit: cover; }
+  .cam-reticle {
+    position: absolute; inset: 14%; border: 2px dashed rgba(0, 229, 255, 0.75);
+    border-radius: 10px; pointer-events: none;
   }
 </style>
 </head>
@@ -167,21 +199,25 @@
   <div class="topbar">
     <div>
       <div class="brand">J.A.R.V.I.S. // iOS</div>
-      <div class="sub" id="modelBadge">DEEPSEEK-CHAT • COMMERCIAL API</div>
+      <div class="sub" id="modelBadge">DEEPSEEK-CHAT • MEM: 0</div>
     </div>
     <div class="top-actions">
       <button class="pill" id="speakToggle" onclick="toggleSpeak()">SND: OFF</button>
-      <button class="pill" onclick="openSettings()">⚙ API</button>
+      <button class="pill" onclick="openSettings()">⚙ API &amp; MEM</button>
     </div>
   </div>
 
-  <div class="core-wrap">
-    <canvas id="reactor" width="292" height="292" onclick="toggleVoice()"></canvas>
+  <!-- Desktop-Matched MK-85 Holographic Core -->
+  <div class="core-frame">
+    <div class="hud-meta-top"><span>ARC REACTOR // MK-85</span><span id="coreTag">CORE NOMINAL</span></div>
+    <canvas id="reactor" width="348" height="348" onclick="toggleVoice()"></canvas>
+    <div class="hud-meta-bot"><span>●PWR 100% • OUTPUT 3 GJ/S</span><span>AZ 296°</span></div>
     <div class="state-lbl" id="stateLbl">NOMINAL • TAP CORE TO SPEAK</div>
   </div>
 
   <div class="tabs">
     <div class="tab active" onclick="switchTab('chat', this)">CHAT</div>
+    <div class="tab" onclick="switchTab('memory', this)">HOME MEM</div>
     <div class="tab" onclick="switchTab('weather', this)">元朗天氣</div>
     <div class="tab" onclick="switchTab('notes', this)">NOTES</div>
   </div>
@@ -189,12 +225,25 @@
   <div class="main-pane">
     <div class="panel active" id="panel-chat">
       <div class="chat-log" id="chatLog">
-        <div class="msg ai"><div class="who">J.A.R.V.I.S.</div>Sir, mobile HUD online. Tap ⚙ API to enter your DeepSeek / OpenAI / Gemini key, or tap the core to speak Cantonese / English.</div>
+        <div class="msg ai"><div class="who">J.A.R.V.I.S.</div>Sir, mobile HUD online. Tap 📷 to scan with camera, ⚙ API &amp; MEM to connect DeepSeek or Home Memory, or tap the core to speak.</div>
       </div>
       <div class="attach-chip" id="attachChip">
         <span id="attachName">Attached</span>
         <button class="pill" onclick="clearAttach()">✕</button>
       </div>
+    </div>
+
+    <div class="panel" id="panel-memory">
+      <div class="card">
+        <h3>HOME SQLITE MEMORY BRIDGE</h3>
+        <div id="memSummary">0 home memories synced.</div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+          <button class="pill" onclick="syncHomeMemory()">↻ SYNC LIVE</button>
+          <button class="pill" onclick="document.getElementById('memFileInput').click()">📥 IMPORT JSON</button>
+        </div>
+        <input type="file" id="memFileInput" accept=".json" style="display:none" onchange="importMemoryFile(this)" />
+      </div>
+      <div class="card" id="memList" style="font-size:12px;color:#bceeff">No memories loaded yet.</div>
     </div>
 
     <div class="panel" id="panel-weather">
@@ -212,17 +261,38 @@
 
   <div class="composer">
     <input type="file" id="fileInput" accept=".pdf,image/*" style="display:none" onchange="handleFile(this)" />
-    <button class="icon-btn" title="Watch PDF / Photo" onclick="document.getElementById('fileInput').click()">📎</button>
+    <input type="file" id="camFallbackInput" accept="image/*" capture="environment" style="display:none" onchange="handleFile(this)" />
+    <button class="icon-btn" title="Camera Scan" onclick="openCamera()">📷</button>
+    <button class="icon-btn" title="PDF / Photo" onclick="document.getElementById('fileInput').click()">📎</button>
     <button class="icon-btn" id="micBtn" title="Voice Input" onclick="toggleVoice()">🎤</button>
     <input type="text" id="promptInput" placeholder="Ask J.A.R.V.I.S. (粵語 / EN / 中文)..." onkeydown="if(event.key==='Enter')sendMsg()" />
     <button class="send-btn" onclick="sendMsg()">SEND</button>
   </div>
 </div>
 
+<!-- Camera Scanner Modal -->
+<div class="modal-bg" id="camModal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong style="color:var(--cyan);letter-spacing:1.5px">OPTICAL SCANNER // iOS</strong>
+      <button class="pill" onclick="closeCamera()">✕</button>
+    </div>
+    <div class="cam-box">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <div class="cam-reticle"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="send-btn" style="flex:1" onclick="captureCamera()">SCAN &amp; ANALYZE</button>
+      <button class="pill" onclick="closeCamera();document.getElementById('camFallbackInput').click()">NATIVE CAM</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings & Home Memory Modal -->
 <div class="modal-bg" id="settingsModal">
   <div class="modal">
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <strong style="color:var(--cyan);letter-spacing:1.5px">API &amp; VOICE SETTINGS</strong>
+      <strong style="color:var(--cyan);letter-spacing:1.5px">API &amp; HOME MEMORY</strong>
       <button class="pill" onclick="closeSettings()">✕</button>
     </div>
     <div>
@@ -238,7 +308,7 @@
       <input type="text" id="cfgModel" placeholder="deepseek-chat" />
     </div>
     <div>
-      <label>API Key (Stored locally on your iPhone only)</label>
+      <label>API Key (Stored on iPhone only)</label>
       <input type="password" id="cfgKey" placeholder="sk-..." />
     </div>
     <div>
@@ -249,6 +319,14 @@
         <option value="zh-TW">國語 / 普通話 (zh-TW)</option>
       </select>
     </div>
+    <div>
+      <label>Home Memory Sync URL (from Windows MOBILE SYNC)</label>
+      <input type="text" id="cfgMemUrl" placeholder="http://192.168.x.x:8765/memory" />
+    </div>
+    <div>
+      <label>Home Memory Bearer Token</label>
+      <input type="password" id="cfgMemTok" placeholder="Sync token" />
+    </div>
     <div style="display:flex;gap:8px;margin-top:4px">
       <button class="send-btn" style="flex:1" onclick="saveSettings()">SAVE</button>
       <button class="pill" onclick="clearChat()">CLEAR CHAT</button>
@@ -258,28 +336,37 @@
 
 <script>
 const CFG_KEY = "jarvis_ios_cfg_v1";
+const MEM_KEY = "jarvis_ios_home_mem_v1";
+
 let cfg = Object.assign({
   provider: "deepseek",
   model: "deepseek-chat",
   apiKey: "",
   lang: "zh-HK",
   speak: false,
+  memUrl: "",
+  memTok: "",
 }, JSON.parse(localStorage.getItem(CFG_KEY) || "{}"));
 
+let homeMem = JSON.parse(localStorage.getItem(MEM_KEY) || '{"memories":[],"user_name":"","user_profile":""}');
 let history = [];
 let attachedImgB64 = "";
 let attachedDocText = "";
 let attachedLabel = "";
 let state = "NOMINAL";
 let micLevel = 0;
+let camStream = null;
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 
-// --- Starfield Background ---
+// --- Starfield + Bokeh Background ---
 const starCanvas = document.getElementById("stars");
 const sctx = starCanvas.getContext("2d");
-const stars = Array.from({length: 65}, () => ({
-  x: Math.random(), y: Math.random(), r: 0.7 + Math.random()*1.6, a: 0.25 + Math.random()*0.65, sp: 0.008 + Math.random()*0.02
+const stars = Array.from({length: 75}, () => ({
+  x: Math.random(), y: Math.random(), r: 0.7 + Math.random()*1.7, a: Math.random()*6.28, sp: 0.01 + Math.random()*0.02
+}));
+const bokeh = Array.from({length: 12}, () => ({
+  x: Math.random(), y: Math.random(), r: 22 + Math.random()*45
 }));
 function resizeStars() {
   starCanvas.width = window.innerWidth * devicePixelRatio;
@@ -288,84 +375,131 @@ function resizeStars() {
 window.addEventListener("resize", resizeStars);
 resizeStars();
 
-// --- Arc Reactor + 360° Voice Waveform Ring (Static J.A.R.V.I.S. Text) ---
+// --- Desktop-Matched MK-85 Energy Core + 360° Voice Waveform ---
 const rCanvas = document.getElementById("reactor");
 const rctx = rCanvas.getContext("2d");
 let ang = 0, pulse = 0, smoothLvl = 0, vPhase = 0;
 
 function drawLoop() {
-  // Stars
   const sw = starCanvas.width, sh = starCanvas.height;
   sctx.clearRect(0, 0, sw, sh);
-  const bgGrad = sctx.createLinearGradient(0, 0, 0, sh);
-  bgGrad.addColorAt ? null : null;
-  bgGrad.addColorStop(0, "#020912"); bgGrad.addColorStop(1, "#041422");
-  sctx.fillStyle = bgGrad; sctx.fillRect(0, 0, sw, sh);
+  const bg = sctx.createLinearGradient(0, 0, 0, sh);
+  bg.addColorStop(0, "#020912"); bg.addColorStop(1, "#041626");
+  sctx.fillStyle = bg; sctx.fillRect(0, 0, sw, sh);
+  for (const b of bokeh) {
+    const g = sctx.createRadialGradient(b.x*sw, b.y*sh, 0, b.x*sw, b.y*sh, b.r*devicePixelRatio);
+    g.addColorStop(0, "rgba(0, 212, 255, 0.08)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    sctx.fillStyle = g; sctx.beginPath(); sctx.arc(b.x*sw, b.y*sh, b.r*devicePixelRatio, 0, Math.PI*2); sctx.fill();
+  }
   for (const st of stars) {
     st.a += st.sp;
-    const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(st.a));
-    sctx.fillStyle = `rgba(140, 235, 255, ${alpha.toFixed(2)})`;
-    sctx.beginPath(); sctx.arc(st.x * sw, st.y * sh, st.r * devicePixelRatio, 0, Math.PI*2); sctx.fill();
+    const alpha = 0.25 + 0.65 * (0.5 + 0.5 * Math.sin(st.a));
+    sctx.fillStyle = `rgba(145, 240, 255, ${alpha.toFixed(2)})`;
+    sctx.beginPath(); sctx.arc(st.x*sw, st.y*sh, st.r*devicePixelRatio, 0, Math.PI*2); sctx.fill();
   }
 
-  // Reactor
   const w = rCanvas.width, h = rCanvas.height, cx = w/2, cy = h/2;
-  const speed = state === "NOMINAL" ? 0.015 : 0.045;
-  ang += speed; pulse += 0.07;
-  const targetLvl = state === "LISTENING" ? Math.max(0.35, micLevel) : (state === "SPEAKING" ? 0.45 + 0.2*Math.sin(pulse*2) : 0);
-  smoothLvl += (targetLvl - smoothLvl) * 0.22;
-  if (smoothLvl > 0.02) vPhase += 0.18;
+  const speed = state === "NOMINAL" ? 0.014 : 0.046;
+  ang += speed; pulse += 0.075;
+  const targetLvl = state === "LISTENING" ? Math.max(0.38, micLevel) : (state === "SPEAKING" ? 0.5 + 0.22*Math.sin(pulse*2) : 0);
+  smoothLvl += (targetLvl - smoothLvl) * 0.24;
+  if (smoothLvl > 0.02) vPhase += 0.19;
 
   rctx.clearRect(0, 0, w, h);
-  const r = w * 0.37;
+  const pulseVal = (Math.sin(pulse) + 1) * 0.5;
+  const r = w * 0.355;
   const col = state === "SPEAKING" ? "#00ffcc" : (state === "THINKING" ? "#7ee8ff" : "#00e5ff");
 
-  // Outer glow
-  const g = rctx.createRadialGradient(cx, cy, r*0.2, cx, cy, r*1.3);
-  g.addColorStop(0, "rgba(0,229,255,0.28)"); g.addColorStop(1, "rgba(0,0,0,0)");
-  rctx.fillStyle = g; rctx.beginPath(); rctx.arc(cx, cy, r*1.3, 0, Math.PI*2); rctx.fill();
+  // Outer compass degree ring (matches desktop ReactorFrameWidget)
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang * 0.25);
+  rctx.strokeStyle = "rgba(0, 212, 255, 0.25)"; rctx.lineWidth = 1.2;
+  rctx.beginPath(); rctx.arc(0, 0, r*1.28, 0, Math.PI*2); rctx.stroke();
+  for (let i = 0; i < 36; i++) {
+    rctx.save(); rctx.rotate((i * 10) * Math.PI / 180);
+    rctx.strokeStyle = i % 3 === 0 ? "rgba(115,242,255,0.65)" : "rgba(0,212,255,0.28)";
+    rctx.beginPath(); rctx.moveTo(0, -r*1.20); rctx.lineTo(0, -r*(i%3===0 ? 1.28 : 1.25)); rctx.stroke();
+    rctx.restore();
+  }
+  rctx.restore();
 
-  // Housing
-  rctx.fillStyle = "rgba(4,18,30,0.92)";
-  rctx.beginPath(); rctx.arc(cx, cy, r*0.96, 0, Math.PI*2); rctx.fill();
+  // 1. Ambient holographic aura
+  const auraR = r * (1.22 + smoothLvl * 0.14);
+  const g = rctx.createRadialGradient(cx, cy, r*0.15, cx, cy, auraR);
+  g.addColorStop(0, `rgba(0, 229, 255, ${(0.24 + pulseVal*0.16 + smoothLvl*0.25).toFixed(2)})`);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  rctx.fillStyle = g; rctx.beginPath(); rctx.arc(cx, cy, auraR, 0, Math.PI*2); rctx.fill();
 
-  // Outer cyan arcs
-  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang);
-  rctx.strokeStyle = col; rctx.lineWidth = r*0.05; rctx.lineCap = "round";
-  rctx.beginPath(); rctx.arc(0, 0, r*0.95, 0.3, 2.8); rctx.stroke();
+  // 2. Deep teal-obsidian housing
+  const hg = rctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  hg.addColorStop(0, "rgba(6, 28, 40, 0.94)"); hg.addColorStop(1, "rgba(3, 12, 20, 0.96)");
+  rctx.fillStyle = hg; rctx.strokeStyle = "rgba(0, 229, 255, 0.5)"; rctx.lineWidth = 1.5;
+  rctx.beginPath(); rctx.arc(cx, cy, r*0.96, 0, Math.PI*2); rctx.fill(); rctx.stroke();
+
+  // 3. Outer glowing cyan stabilizer arcs + 4 vent dots
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang * 0.6);
+  rctx.strokeStyle = col; rctx.lineWidth = r*0.048; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.95, 0.3, 2.85); rctx.stroke();
   rctx.beginPath(); rctx.arc(0, 0, r*0.95, 3.4, 5.9); rctx.stroke();
+  rctx.fillStyle = "rgba(145,248,255,0.85)";
+  for (let k = 0; k < 4; k++) {
+    const a = (171 + k*4.5) * Math.PI / 180;
+    rctx.beginPath(); rctx.arc(Math.cos(a)*r*0.95, Math.sin(a)*r*0.95, r*0.017, 0, Math.PI*2); rctx.fill();
+  }
   rctx.restore();
 
-  // Segmented sky-blue ring
-  rctx.save(); rctx.translate(cx, cy); rctx.rotate(-ang*1.6);
-  rctx.strokeStyle = "rgba(40,175,255,0.8)"; rctx.lineWidth = r*0.1;
-  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 0.2, 2.9); rctx.stroke();
-  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 3.4, 5.7); rctx.stroke();
+  // 4. Precision 48 radial ticks
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(-ang * 0.45);
+  for (let i = 0; i < 48; i++) {
+    rctx.save(); rctx.rotate(i * Math.PI / 24);
+    const maj = i % 4 === 0;
+    rctx.strokeStyle = maj ? "rgba(0,229,255,0.78)" : "rgba(0,229,255,0.35)";
+    rctx.lineWidth = maj ? 1.8 : 1.0;
+    rctx.beginPath(); rctx.moveTo(0, -r*0.83); rctx.lineTo(0, -r*(maj ? 0.91 : 0.88)); rctx.stroke();
+    rctx.restore();
+  }
   rctx.restore();
 
-  // Amber arc
-  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang*0.9);
-  rctx.strokeStyle = "rgba(248,194,58,0.9)"; rctx.lineWidth = r*0.032; rctx.lineCap = "round";
-  rctx.beginPath(); rctx.arc(0, 0, r*0.66, 2.4, 3.8); rctx.stroke();
+  // 5. Sky-blue segmented energy ring
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(-ang * 1.35);
+  rctx.strokeStyle = `rgba(38, 175, 255, ${(0.65 + pulseVal*0.22).toFixed(2)})`;
+  rctx.lineWidth = r*0.095; rctx.lineCap = "butt";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 0.25, 2.95); rctx.stroke();
+  rctx.beginPath(); rctx.arc(0, 0, r*0.75, 3.4, 5.65); rctx.stroke();
   rctx.restore();
 
-  // Inner white ring
-  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang*2.1);
-  rctx.strokeStyle = "rgba(220,252,255,0.92)"; rctx.lineWidth = r*0.03; rctx.lineCap = "round";
-  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 0.2, 2.9); rctx.stroke();
-  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 3.3, 6.0); rctx.stroke();
+  // 6. Amber accent arc + 4 golden indicator dots
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang * 0.8);
+  rctx.strokeStyle = "rgba(248, 194, 58, 0.9)"; rctx.lineWidth = r*0.028; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.66, 2.5, 3.8); rctx.stroke();
+  rctx.fillStyle = "rgba(255, 206, 72, 0.92)";
+  for (let k = 0; k < 4; k++) {
+    const a = (-115 + k*16) * Math.PI / 180;
+    rctx.beginPath(); rctx.arc(Math.cos(a)*r*0.65, Math.sin(a)*r*0.65, r*0.022, 0, Math.PI*2); rctx.fill();
+  }
   rctx.restore();
 
-  // 360° Voice Waveform Ring
+  // 7. Bright white-cyan inner ring
+  rctx.save(); rctx.translate(cx, cy); rctx.rotate(ang * 1.9);
+  rctx.strokeStyle = "rgba(220, 252, 255, 0.94)"; rctx.lineWidth = r*0.03; rctx.lineCap = "round";
+  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 0.2, 2.92); rctx.stroke();
+  rctx.beginPath(); rctx.arc(0, 0, r*0.60, 3.34, 6.06); rctx.stroke();
+  rctx.restore();
+
+  // 8. 360° Voice Waveform Ring + Radial Bars
   if (smoothLvl > 0.02) {
     rctx.save(); rctx.translate(cx, cy);
-    rctx.strokeStyle = "rgba(170,250,255,0.9)"; rctx.lineWidth = 2.2;
+    const ripT = (vPhase * 0.16) % 1;
+    rctx.strokeStyle = `rgba(0,229,255,${((1-ripT)*0.65).toFixed(2)})`;
+    rctx.lineWidth = 1.6;
+    rctx.beginPath(); rctx.arc(0, 0, r*(1.02 + ripT*0.24), 0, Math.PI*2); rctx.stroke();
+
+    rctx.strokeStyle = "rgba(185,250,255,0.92)"; rctx.lineWidth = 2.1;
     rctx.beginPath();
-    const n = 56;
+    const n = 60;
     for (let i = 0; i <= n; i++) {
       const th = (i / n) * Math.PI * 2;
-      const mod = 0.5*Math.sin(th*6 + vPhase*2.4) + 0.35*Math.cos(th*11 - vPhase*3.1);
-      const rad = r*1.03 + r*(0.03 + smoothLvl*0.14)*Math.abs(mod);
+      const mod = 0.5*Math.sin(th*6 + vPhase*2.5) + 0.35*Math.cos(th*11 - vPhase*3.2);
+      const rad = r*1.02 + r*(0.03 + smoothLvl*0.14)*Math.abs(mod);
       const x = Math.cos(th)*rad, y = Math.sin(th)*rad;
       if (i === 0) rctx.moveTo(x, y); else rctx.lineTo(x, y);
     }
@@ -373,9 +507,12 @@ function drawLoop() {
     rctx.restore();
   }
 
-  // Static centered J.A.R.V.I.S. text (never moves!)
+  // Faint geometric reticle + STATIC centered J.A.R.V.I.S. text
+  rctx.strokeStyle = "rgba(72, 188, 232, 0.25)"; rctx.lineWidth = 1;
+  rctx.beginPath(); rctx.arc(cx, cy, r*0.40, 0, Math.PI*2); rctx.stroke();
+  rctx.beginPath(); rctx.arc(cx, cy, r*0.25, 0, Math.PI*2); rctx.stroke();
   rctx.fillStyle = "#eefcff";
-  rctx.font = `700 ${Math.round(r*0.17)}px -apple-system, sans-serif`;
+  rctx.font = `700 ${Math.round(r*0.145)}px -apple-system, sans-serif`;
   rctx.textAlign = "center"; rctx.textBaseline = "middle";
   rctx.fillText("J.A.R.V.I.S.", cx, cy);
 
@@ -385,16 +522,25 @@ requestAnimationFrame(drawLoop);
 
 function setState(st) {
   state = st;
-  document.getElementById("stateLbl").textContent =
-    st === "NOMINAL" ? "NOMINAL • TAP CORE TO SPEAK" : st;
+  document.getElementById("stateLbl").textContent = st === "NOMINAL" ? "NOMINAL • TAP CORE TO SPEAK" : st;
+  document.getElementById("coreTag").textContent = st === "NOMINAL" ? "CORE NOMINAL" : st;
 }
 
 function updateBadges() {
-  document.getElementById("modelBadge").textContent =
-    `${(cfg.model || "deepseek-chat").toUpperCase()} • ${cfg.provider.toUpperCase()}`;
+  const memCount = (homeMem.memories || []).length;
+  document.getElementById("modelBadge").textContent = `${(cfg.model || "deepseek-chat").toUpperCase()} • MEM: ${memCount}`;
   const sb = document.getElementById("speakToggle");
   sb.textContent = cfg.speak ? "SND: ON" : "SND: OFF";
   sb.classList.toggle("on", !!cfg.speak);
+  renderHomeMem();
+}
+
+function renderHomeMem() {
+  const list = homeMem.memories || [];
+  document.getElementById("memSummary").textContent = `${list.length} home memories synced${homeMem.user_name ? " (" + homeMem.user_name + ")" : ""}.`;
+  document.getElementById("memList").innerHTML = list.length
+    ? list.slice(0, 20).map(m => `• [${m.category}] ${String(m.content).replace(/</g,"&lt;")}`).join("<br>")
+    : "No home memories loaded yet. Use ↻ SYNC LIVE or 📥 IMPORT JSON.";
 }
 updateBadges();
 
@@ -424,18 +570,87 @@ function appendMsg(who, text, cls) {
   log.scrollTop = log.scrollHeight;
 }
 
+// --- Home Memory Sync (Live Server OR Exported JSON) ---
+async function syncHomeMemory() {
+  if (!cfg.memUrl) { openSettings(); return; }
+  try {
+    const r = await fetch(cfg.memUrl, { headers: cfg.memTok ? {"Authorization": "Bearer " + cfg.memTok} : {} });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    homeMem = await r.json();
+    localStorage.setItem(MEM_KEY, JSON.stringify(homeMem));
+    updateBadges();
+    appendMsg("SYSTEM", `Synced ${(homeMem.memories || []).length} memories from home PC.`, "ai");
+  } catch (e) {
+    alert("Home Memory Sync failed: " + e.message);
+  }
+}
+
+function importMemoryFile(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      homeMem = JSON.parse(String(reader.result));
+      localStorage.setItem(MEM_KEY, JSON.stringify(homeMem));
+      updateBadges();
+      appendMsg("SYSTEM", `Imported ${(homeMem.memories || []).length} home memories.`, "ai");
+    } catch (e) { alert("Invalid JSON: " + e.message); }
+  };
+  reader.readAsText(f);
+  input.value = "";
+}
+
+// --- Camera Scanner + OCR fallback for DeepSeek ---
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById("camFallbackInput").click();
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    document.getElementById("camVideo").srcObject = camStream;
+    document.getElementById("camModal").classList.add("open");
+  } catch {
+    document.getElementById("camFallbackInput").click();
+  }
+}
+function closeCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  document.getElementById("camModal").classList.remove("open");
+}
+async function captureCamera() {
+  const v = document.getElementById("camVideo");
+  const c = document.createElement("canvas");
+  c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  const dataUrl = c.toDataURL("image/jpeg", 0.85);
+  closeCamera();
+  await attachImageDataUrl(dataUrl, "Camera Scan");
+}
+
+async function attachImageDataUrl(dataUrl, label) {
+  attachedImgB64 = dataUrl.split(",")[1] || "";
+  attachedDocText = "";
+  attachedLabel = "📷 " + label;
+  if (cfg.provider === "deepseek" && window.Tesseract) {
+    setState("SCANNING");
+    try {
+      const res = await Tesseract.recognize(dataUrl, "eng+chi_tra");
+      attachedDocText = (res?.data?.text || "").trim().slice(0, 6000);
+    } catch {}
+    setState("NOMINAL");
+  }
+  showAttach();
+}
+
 // --- PDF / Image Watcher ---
 async function handleFile(input) {
   const f = input.files && input.files[0];
   if (!f) return;
   if (f.type.startsWith("image/")) {
     const reader = new FileReader();
-    reader.onload = () => {
-      attachedImgB64 = String(reader.result).split(",")[1] || "";
-      attachedDocText = "";
-      attachedLabel = "IMG: " + f.name;
-      showAttach();
-    };
+    reader.onload = () => attachImageDataUrl(String(reader.result), f.name);
     reader.readAsDataURL(f);
   } else if (f.name.toLowerCase().endsWith(".pdf")) {
     attachedImgB64 = "";
@@ -452,13 +667,9 @@ async function handleFile(input) {
           out.push(tc.items.map(it => it.str).join(" "));
         }
         attachedDocText = out.join("\n").slice(0, 8000);
-      } else {
-        attachedDocText = "(PDF loaded; pdf.js unavailable offline)";
       }
       showAttach();
-    } catch (e) {
-      alert("PDF read error: " + e.message);
-    }
+    } catch (e) { alert("PDF read error: " + e.message); }
   }
   input.value = "";
 }
@@ -471,7 +682,7 @@ function clearAttach() {
   document.getElementById("attachChip").style.display = "none";
 }
 
-// --- Voice Input (Web Speech API) ---
+// --- Voice Input ---
 let rec = null;
 function toggleVoice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -480,10 +691,9 @@ function toggleVoice() {
   rec = new SR();
   rec.lang = cfg.lang || "zh-HK";
   rec.interimResults = false;
-  rec.onstart = () => { micLevel = 0.7; setState("LISTENING"); };
+  rec.onstart = () => { micLevel = 0.75; setState("LISTENING"); };
   rec.onresult = (e) => {
-    const txt = e.results[0][0].transcript;
-    document.getElementById("promptInput").value = txt;
+    document.getElementById("promptInput").value = e.results[0][0].transcript;
     sendMsg();
   };
   rec.onerror = () => { rec = null; micLevel = 0; setState("NOMINAL"); };
@@ -502,22 +712,25 @@ function speakText(txt) {
   speechSynthesis.speak(u);
 }
 
-// --- Commercial API Call ---
+// --- Commercial API Call (with Home Memory context) ---
 async function sendMsg() {
   const inp = document.getElementById("promptInput");
   let txt = inp.value.trim();
   if (!txt && !attachedImgB64 && !attachedDocText) return;
-  if (!txt) txt = attachedDocText ? `Summarize ${attachedLabel}` : `Analyze ${attachedLabel}`;
+  if (!txt) txt = attachedDocText ? `Analyze and summarize ${attachedLabel}` : `Analyze ${attachedLabel}`;
   if (!cfg.apiKey) { openSettings(); return; }
 
   inp.value = "";
   appendMsg("YOU", txt + (attachedLabel ? `\n[${attachedLabel}]` : ""), "user");
-  const fullUser = attachedDocText ? `[Attached ${attachedLabel}]\n${attachedDocText}\n\n${txt}` : txt;
+  const fullUser = attachedDocText ? `[Scanned/Attached ${attachedLabel}]\n${attachedDocText}\n\n${txt}` : txt;
   const imgB64 = attachedImgB64;
   clearAttach();
 
   setState("THINKING");
-  const sys = "You are J.A.R.V.I.S., an executive AI butler. Reply in 1-2 short, clear sentences like a calm manager (e.g. 'Sir, here is what I found — brief note.').";
+  const memText = (homeMem.memories || []).slice(0, 18).map(m => `- ${m.content}`).join("\n");
+  const sys = "You are J.A.R.V.I.S., an executive AI butler. Reply in 1-2 short sentences ('Sir, here is X — brief note')."
+    + (homeMem.user_name ? `\nUser: ${homeMem.user_name}` : "")
+    + (memText ? `\n[Home Memory]\n${memText}` : "");
 
   try {
     let reply = "";
@@ -569,7 +782,6 @@ async function sendMsg() {
 // --- Yuen Long 5-Day Weather ---
 async function loadWeather() {
   const el = document.getElementById("weatherBody");
-  el.textContent = "Fetching Yuen Long forecast...";
   try {
     const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=22.4445&longitude=114.0222&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&current=temperature_2m,relative_humidity_2m&timezone=Asia%2FHong_Kong&forecast_days=5");
     const d = await r.json();
@@ -578,23 +790,21 @@ async function loadWeather() {
       lines.push(`${d.daily.time[i].slice(5)}  |  ${Math.round(d.daily.temperature_2m_min[i])}~${Math.round(d.daily.temperature_2m_max[i])}°C  •  💧${d.daily.precipitation_probability_max[i]}%`);
     }
     el.innerHTML = lines.join("<br>");
-  } catch {
-    el.textContent = "Weather offline.";
-  }
+  } catch { el.textContent = "Weather offline."; }
 }
 loadWeather();
 
-// --- Notes ---
 const nb = document.getElementById("notesBox");
 nb.value = localStorage.getItem("jarvis_ios_notes") || "";
 nb.addEventListener("input", () => localStorage.setItem("jarvis_ios_notes", nb.value));
 
-// --- Settings ---
 function openSettings() {
   document.getElementById("cfgProvider").value = cfg.provider;
   document.getElementById("cfgModel").value = cfg.model;
   document.getElementById("cfgKey").value = cfg.apiKey;
   document.getElementById("cfgLang").value = cfg.lang;
+  document.getElementById("cfgMemUrl").value = cfg.memUrl || "";
+  document.getElementById("cfgMemTok").value = cfg.memTok || "";
   document.getElementById("settingsModal").classList.add("open");
 }
 function closeSettings() { document.getElementById("settingsModal").classList.remove("open"); }
@@ -607,15 +817,14 @@ function saveSettings() {
   cfg.model = document.getElementById("cfgModel").value.trim() || "deepseek-chat";
   cfg.apiKey = document.getElementById("cfgKey").value.trim();
   cfg.lang = document.getElementById("cfgLang").value;
+  cfg.memUrl = document.getElementById("cfgMemUrl").value.trim();
+  cfg.memTok = document.getElementById("cfgMemTok").value.trim();
   localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
   updateBadges();
   closeSettings();
+  if (cfg.memUrl) syncHomeMemory();
 }
-function clearChat() {
-  history = [];
-  document.getElementById("chatLog").innerHTML = "";
-  closeSettings();
-}
+function clearChat() { history = []; document.getElementById("chatLog").innerHTML = ""; closeSettings(); }
 </script>
 </body>
 </html>

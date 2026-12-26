@@ -854,7 +854,11 @@ class JarvisMainWindow(QMainWindow):
 
         self.key_pet_btn = QPushButton("KEY PET: OFF")
         self.key_pet_btn.clicked.connect(self._toggle_typing_pet)
-        grid.addWidget(self.key_pet_btn, 6, 0, 1, 2)
+        mobile_sync_btn = QPushButton("MOBILE SYNC")
+        mobile_sync_btn.setToolTip("Export or live-sync Home SQLite memory to iPhone J.A.R.V.I.S.")
+        mobile_sync_btn.clicked.connect(self._open_mobile_sync_dialog)
+        grid.addWidget(self.key_pet_btn, 6, 0)
+        grid.addWidget(mobile_sync_btn, 6, 1)
 
         ctrl_panel.body_layout.addLayout(grid)
         right_col.addWidget(ctrl_panel)
@@ -1147,6 +1151,74 @@ class JarvisMainWindow(QMainWindow):
                 self.assistant_failed.emit(f"Google Calendar check failed: {exc}")
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_mobile_sync_dialog(self) -> None:
+        import json
+        from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout
+        from .memory_sync import HomeMemorySyncServer, export_memory_bundle, get_lan_ip
+
+        if getattr(self, "_memory_sync_srv", None) is None:
+            self._memory_sync_srv = HomeMemorySyncServer(lambda: self.config)
+        srv: HomeMemorySyncServer = self._memory_sync_srv
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("iPhone Home Memory Sync")
+        dlg.resize(480, 220)
+        dlg.setStyleSheet(
+            "QDialog { background: #061322; color: #dff4ff; font-family: 'Segoe UI'; }"
+            "QLabel { color: #bceeff; font-size: 11px; }"
+            "QLineEdit { background: #0a2036; color: #e8fbff; border: 1px solid #1e6288; border-radius: 4px; padding: 5px; font-family: Consolas; }"
+            "QPushButton { background: rgba(0,229,255,32); color: #bff6ff; border: 1px solid rgba(0,229,255,140); border-radius: 4px; padding: 5px 12px; font-weight: bold; }"
+        )
+        lay = QVBoxLayout(dlg)
+        info = QLabel("Sync your Home SQLite Memory & Profile to iPhone J.A.R.V.I.S. (via Live Sync Server or Export JSON).")
+        info.setWordWrap(True)
+        lay.addWidget(info)
+
+        url_edit = QLineEdit(f"http://{get_lan_ip()}:{srv.port}/memory")
+        url_edit.setReadOnly(True)
+        tok_edit = QLineEdit(srv.token)
+        tok_edit.setReadOnly(True)
+        lay.addWidget(QLabel("Sync URL (use LAN IP or Tailscale/Tunnel URL):"))
+        lay.addWidget(url_edit)
+        lay.addWidget(QLabel("Bearer Token:"))
+        lay.addWidget(tok_edit)
+
+        row = QHBoxLayout()
+        srv_btn = QPushButton("STOP SYNC SERVER" if srv.is_running() else "START SYNC SERVER")
+
+        def _toggle_srv() -> None:
+            if srv.is_running():
+                srv.stop()
+                srv_btn.setText("START SYNC SERVER")
+            else:
+                base = srv.start()
+                url_edit.setText(f"{base}/memory")
+                srv_btn.setText("STOP SYNC SERVER")
+
+        srv_btn.clicked.connect(_toggle_srv)
+
+        def _export_json() -> None:
+            out_path, _ = QFileDialog.getSaveFileName(
+                dlg,
+                "Export Home Memory Bundle for iPhone",
+                str(Path.home() / "jarvis_memory_bundle.json"),
+                "JSON Files (*.json)",
+            )
+            if out_path:
+                bundle = export_memory_bundle(self.config)
+                Path(out_path).write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+                self._append_system_banner(f"Exported Home Memory bundle to {out_path}")
+
+        exp_btn = QPushButton("EXPORT MEMORY JSON...")
+        exp_btn.clicked.connect(_export_json)
+        close_btn = QPushButton("CLOSE")
+        close_btn.clicked.connect(dlg.accept)
+        row.addWidget(srv_btn)
+        row.addWidget(exp_btn)
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        dlg.exec()
 
     def _open_pc_spec_window(self) -> None:
         if getattr(self, "_spec_pop_win", None) is None:

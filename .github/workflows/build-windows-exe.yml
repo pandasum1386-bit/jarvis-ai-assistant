@@ -36,3 +36,17 @@ jobs:
         with:
           name: JARVIS-Windows-EXE
           path: dist/JARVIS.exe
+
+      - name: Stage complete package (EXE + iPhone PWA + Guides)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package/iPhone_PWA | Out-Null
+          Copy-Item dist/JARVIS.exe package/JARVIS.exe
+          Copy-Item -Recurse docs/* package/iPhone_PWA/
+          Copy-Item -Recurse guides package/guides
+
+      - name: Upload Complete ZIP Package
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Complete-Package
+          path: package/
