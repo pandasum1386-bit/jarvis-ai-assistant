@@ -595,20 +595,27 @@ class JarvisAIClient:
                         }
                     )
                     continue
-                if agent_on and ui_actions_done > 0 and last_tool_name != "capture_screen" and verify_nudges < 2:
+                if agent_on and verify_nudges < 1:
                     verify_nudges += 1
                     if on_thinking:
-                        on_thinking("🧠 Verifying final result on screen...")
+                        on_thinking("🔍 Fact-checking & verifying everything before finishing...")
                     messages.append(msg)
+                    check_hint = (
+                        "Call capture_screen right now to SEE the screen and verify EVERY part of the goal is actually completed "
+                        "(e.g. app opened, new file opened, code typed/saved/run with no errors)."
+                        if ui_actions_done > 0
+                        else "Verify your code/files/facts using tools (read_file, run_shell, grep_search, or search_web) "
+                        "to confirm zero mistakes, zero bugs, and 100% factual accuracy."
+                    )
                     messages.append(
                         {
                             "role": "user",
                             "content": (
-                                "[SELF-VERIFICATION CHECK]\n"
+                                "[FINAL FACT-CHECK & SELF-CORRECTION]\n"
                                 f"Original goal: {user_text}\n"
-                                "Call capture_screen right now to SEE the screen and verify EVERY part of the goal is actually completed "
-                                "(e.g. app actually opened—not stuck in search—new file opened, code typed/pasted, saved/run if requested). "
-                                "If anything is missing, finish it now before giving your final reply."
+                                f"Draft reply to verify: {clean_reply[:400]}\n"
+                                f"{check_hint}\n"
+                                "If anything is wrong, incomplete, or unverified, fix it right now before giving your final reply."
                             ),
                         }
                     )
