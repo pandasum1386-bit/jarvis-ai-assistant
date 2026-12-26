@@ -2310,6 +2310,7 @@ class JarvisMainWindow(QMainWindow):
         if self._busy:
             return
         self._web_used_in_turn = False
+        self._last_user_prompt = text
         if text.startswith("/") and self._handle_slash_command(text):
             return
         if getattr(self, "agent_task_bar", None) is not None and self.config.agent_mode:
@@ -2386,24 +2387,49 @@ class JarvisMainWindow(QMainWindow):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _split_first_sentence(self, text: str) -> Tuple[str, bool]:
+        import re as _re
+
+        clean = (text or "").strip()
+        if not clean:
+            return clean, False
+        parts = [p.strip() for p in _re.split(r"(?<=[。！？.!?])\s+|\n+", clean) if p.strip()]
+        if len(parts) > 1 or len(clean) > 165:
+            first = parts[0] if parts else clean[:160]
+            if len(first) > 165:
+                first = first[:160].rstrip() + "..."
+            return first, True
+        return clean, False
+
     def _on_assistant_reply(self, reply: str) -> None:
         self._busy = False
         self.send_btn.setEnabled(True)
         self.scan_btn.setEnabled(True)
         self._set_status("NOMINAL")
-        self._append_chat("J.A.R.V.I.S.", reply, "#00e5ff", "rgba(0,229,255,0.09)")
-        if getattr(self, "voice_chat_widget", None) is not None:
-            self.voice_chat_widget.set_ai_reply(reply)
-        if getattr(self, "_voice_chat_pop_widget", None) is not None:
-            self._voice_chat_pop_widget.set_ai_reply(reply)
+
+        short_reply, has_more = self._split_first_sentence(reply)
         if getattr(self, "_web_used_in_turn", False) and getattr(self, "_web_results_win", None) is not None:
             self._web_results_win.set_conclusion(reply)
+        elif has_more:
+            win = getattr(self, "_web_results_win", None)
+            if win is None:
+                from .web_results import WebResultsWindow
+
+                win = WebResultsWindow(get_browser=lambda: getattr(self.config, "preferred_browser", "default"))
+                self._web_results_win = win
+            win.show_conclusion_only(getattr(self, "_last_user_prompt", ""), reply)
+
+        self._append_chat("J.A.R.V.I.S.", short_reply, "#00e5ff", "rgba(0,229,255,0.09)")
+        if getattr(self, "voice_chat_widget", None) is not None:
+            self.voice_chat_widget.set_ai_reply(short_reply)
+        if getattr(self, "_voice_chat_pop_widget", None) is not None:
+            self._voice_chat_pop_widget.set_ai_reply(short_reply)
         if self.config.memory_enabled:
             from .memory import save_chat_history
 
             save_chat_history(self.history)
         if self.quick_bar.isVisible() or not self.isVisible():
-            self.quick_bar.show_reply(reply)
+            self.quick_bar.show_reply(short_reply)
             if not self.quick_bar.isVisible():
                 self.quick_bar.show_near(self.mini_orb.pos() if self.mini_orb.isVisible() else None)
         if self.config.voice_enabled:
@@ -2411,7 +2437,7 @@ class JarvisMainWindow(QMainWindow):
             self.interrupt_btn.setEnabled(True)
             pref_cn = "zh" if ("mandarin" in self.config.preferred_language.lower() or self.config.voice_chat_lang.startswith("zh-")) else "yue"
             self.voice.speak_async(
-                reply,
+                short_reply,
                 voice_name=self.config.jarvis_voice,
                 engine=self.config.tts_engine,
                 auto_lang=self.config.voice_auto_lang,

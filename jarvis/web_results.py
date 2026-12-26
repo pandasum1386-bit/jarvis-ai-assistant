@@ -187,6 +187,19 @@ class WebResultsWindow(QWidget):
                 f"<p style='color:#e8fff8;margin:0'>{html.escape(clean).replace(chr(10), '<br>')}</p>"
             )
 
+    def show_conclusion_only(self, query: str, conclusion: str) -> None:
+        self.title_lbl.setText("INTEL & CONCLUSION // J.A.R.V.I.S.")
+        self.query_lbl.setText(f"▸ {query}" if query else "▸ J.A.R.V.I.S. Explanation")
+        self._primary_url = ""
+        self.open_btn.setVisible(False)
+        self.img_hdr.setVisible(False)
+        self.img_scroll.setVisible(False)
+        self.src_hdr.setVisible(False)
+        self.text_view.setVisible(False)
+        self.conclusion_box.setMaximumHeight(420)
+        self.set_conclusion(conclusion)
+        self._place_and_show()
+
     # -- content ----------------------------------------------------------
     def _clear_images(self) -> None:
         while self.img_row.count():
@@ -199,6 +212,10 @@ class WebResultsWindow(QWidget):
         kind = str(payload.get("kind", "search"))
         query = str(payload.get("query", ""))
         self._primary_url = str(payload.get("url", ""))
+        self.open_btn.setVisible(bool(self._primary_url))
+        self.src_hdr.setVisible(True)
+        self.text_view.setVisible(True)
+        self.conclusion_box.setMaximumHeight(130)
         self.title_lbl.setText("WEB SEARCH // J.A.R.V.I.S." if kind == "search" else "WEB PAGE // J.A.R.V.I.S.")
         self.query_lbl.setText(f"▸ {query}")
 
