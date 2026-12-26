@@ -469,3 +469,77 @@ class ChronoTimerWidget(QWidget):
         mins = int(tot // 60)
         secs = tot % 60.0
         self.time_lbl.setText(f"{mins:02d}:{secs:04.1f}")
+
+
+class VoiceChatHudWidget(QWidget):
+    """Modular HUD widget displaying live Cantonese speech transcription & J.A.R.V.I.S. English reply."""
+
+    def __init__(self, on_toggle=None, on_popout=None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._on_toggle = on_toggle
+        self._on_popout = on_popout
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(5)
+
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        self.status_lbl = QLabel("● IDLE • 粵語 / EN")
+        self.status_lbl.setStyleSheet("color: #7ccbe6; font: bold 9px 'Consolas';")
+        top.addWidget(self.status_lbl, 1)
+
+        self.toggle_btn = QPushButton("START")
+        self.toggle_btn.setFixedHeight(22)
+        if on_toggle is not None:
+            self.toggle_btn.clicked.connect(on_toggle)
+        top.addWidget(self.toggle_btn)
+
+        if on_popout is not None:
+            pop_btn = QPushButton("↗")
+            pop_btn.setFixedSize(24, 22)
+            pop_btn.setToolTip("Open Live Voice Chat in floating window")
+            pop_btn.clicked.connect(on_popout)
+            top.addWidget(pop_btn)
+        lay.addLayout(top)
+
+        self.you_box = QLabel("🎤 YOU (廣東話): Waiting for voice...")
+        self.you_box.setWordWrap(True)
+        self.you_box.setStyleSheet(
+            "color: #ffe399; background: rgba(45, 32, 8, 175); "
+            "border: 1px solid rgba(255, 184, 0, 95); border-radius: 5px; "
+            "padding: 5px 7px; font: 11px 'Microsoft YaHei UI', 'Segoe UI';"
+        )
+        lay.addWidget(self.you_box)
+
+        self.ai_box = QLabel("🤖 J.A.R.V.I.S. (EN): Ready.")
+        self.ai_box.setWordWrap(True)
+        self.ai_box.setStyleSheet(
+            "color: #bff6ff; background: rgba(0, 32, 48, 185); "
+            "border: 1px solid rgba(0, 229, 255, 95); border-radius: 5px; "
+            "padding: 5px 7px; font: 11px 'Segoe UI';"
+        )
+        lay.addWidget(self.ai_box)
+
+    def set_live_active(self, active: bool) -> None:
+        if active:
+            self.toggle_btn.setText("STOP")
+            self.toggle_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0;")
+            self.status_lbl.setText("● LISTENING (粵語 / EN)")
+            self.status_lbl.setStyleSheet("color: #00f5a0; font: bold 9px 'Consolas';")
+        else:
+            self.toggle_btn.setText("START")
+            self.toggle_btn.setStyleSheet("")
+            self.status_lbl.setText("● IDLE • 粵語 / EN")
+            self.status_lbl.setStyleSheet("color: #7ccbe6; font: bold 9px 'Consolas';")
+
+    def set_user_speech(self, text: str) -> None:
+        clean = (text or "").strip()
+        if clean:
+            self.you_box.setText(f"🎤 YOU (廣東話): {clean}")
+
+    def set_ai_reply(self, text: str) -> None:
+        clean = (text or "").strip()
+        if clean:
+            self.ai_box.setText(f"🤖 J.A.R.V.I.S. (EN): {clean}")
+

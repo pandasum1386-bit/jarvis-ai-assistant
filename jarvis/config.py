@@ -152,6 +152,7 @@ class JarvisConfig:
             "telemetry_radar",
             "pc_spec",
             "weather_yuenlong",
+            "voice_chat_mod",
             "storage_alerts",
             "controls_ecg",
         ]

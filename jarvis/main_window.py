@@ -588,6 +588,7 @@ class JarvisMainWindow(QMainWindow):
             NetworkMonitorWidget,
             PcSpecWidget,
             QuickNotesWidget,
+            VoiceChatHudWidget,
             WeatherYuenLongWidget,
         )
 
@@ -596,6 +597,7 @@ class JarvisMainWindow(QMainWindow):
             "telemetry_radar": "Telemetry & Radar",
             "pc_spec": "PC Spec & Usage",
             "weather_yuenlong": "5-Day Weather (Yuen Long)",
+            "voice_chat_mod": "Live Voice Chat (粵語 → EN)",
             "network_mod": "Network Monitor",
             "chrono_mod": "Mission Chrono",
             "storage_alerts": "Storage & Alerts",
@@ -604,6 +606,8 @@ class JarvisMainWindow(QMainWindow):
         }
         self._spec_pop_win: Optional[FloatingModuleWindow] = None
         self._weather_pop_win: Optional[FloatingModuleWindow] = None
+        self._voice_chat_pop_win: Optional[FloatingModuleWindow] = None
+        self._voice_chat_pop_widget: Optional[VoiceChatHudWidget] = None
 
         def _reg_mod(mod_id: str, *widgets: QWidget) -> None:
             self._mod_widgets.setdefault(mod_id, []).extend(widgets)
@@ -860,6 +864,17 @@ class JarvisMainWindow(QMainWindow):
         weather_panel.body_layout.addWidget(WeatherYuenLongWidget(on_popout=self._open_weather_window))
         right_col.addWidget(weather_panel)
         _reg_mod("weather_yuenlong", weather_panel)
+
+        # Module 5b: Live Voice Chat (Cantonese Transcript -> English Reply)
+        voice_chat_panel = BracketPanel("LIVE VOICE CHAT", "粵語 → EN", closable=True)
+        voice_chat_panel.setFixedWidth(286)
+        self.voice_chat_widget = VoiceChatHudWidget(
+            on_toggle=self._toggle_live_chat,
+            on_popout=self._open_voice_chat_window,
+        )
+        voice_chat_panel.body_layout.addWidget(self.voice_chat_widget)
+        right_col.addWidget(voice_chat_panel)
+        _reg_mod("voice_chat_mod", voice_chat_panel)
 
         # Module 6: Storage & Alerts
         today_panel = BracketPanel("TODAY & STORAGE", datetime.now().strftime("%a %d %b"), closable=True)
@@ -1311,6 +1326,16 @@ class JarvisMainWindow(QMainWindow):
 
             self._weather_pop_win = FloatingModuleWindow("YUEN LONG 5-DAY WEATHER // HK", WeatherYuenLongWidget())
         self._weather_pop_win.show_animated()
+
+    def _open_voice_chat_window(self) -> None:
+        if getattr(self, "_voice_chat_pop_win", None) is None:
+            from .hud_modules import FloatingModuleWindow, VoiceChatHudWidget
+
+            w = VoiceChatHudWidget(on_toggle=self._toggle_live_chat)
+            w.set_live_active(self._live_chat_active)
+            self._voice_chat_pop_widget = w
+            self._voice_chat_pop_win = FloatingModuleWindow("LIVE VOICE CHAT // 粵語 → EN", w)
+        self._voice_chat_pop_win.show_animated()
 
     def _focus_prompt_and_chat(self) -> None:
         if not self.chat_overlay.isVisible():
@@ -2143,6 +2168,10 @@ class JarvisMainWindow(QMainWindow):
         self._on_mic_level(0.0)
         self._set_status("NOMINAL")
         if text:
+            if getattr(self, "voice_chat_widget", None) is not None:
+                self.voice_chat_widget.set_user_speech(text)
+            if getattr(self, "_voice_chat_pop_widget", None) is not None:
+                self._voice_chat_pop_widget.set_user_speech(text)
             self.input_box.setPlainText(text)
             self._send_message()
 
@@ -2164,6 +2193,10 @@ class JarvisMainWindow(QMainWindow):
             self._live_chat_stop.set()
             self.live_chat_btn.setText("LIVE CHAT: OFF")
             self.live_chat_btn.setStyleSheet("")
+            if getattr(self, "voice_chat_widget", None) is not None:
+                self.voice_chat_widget.set_live_active(False)
+            if getattr(self, "_voice_chat_pop_widget", None) is not None:
+                self._voice_chat_pop_widget.set_live_active(False)
             self._append_system_banner("Live Voice Chat stopped.")
             return
 
@@ -2176,6 +2209,10 @@ class JarvisMainWindow(QMainWindow):
         self._sync_watch_ui()
         self.live_chat_btn.setText("LIVE CHAT: ON")
         self.live_chat_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0; background-color: rgba(0, 80, 55, 190);")
+        if getattr(self, "voice_chat_widget", None) is not None:
+            self.voice_chat_widget.set_live_active(True)
+        if getattr(self, "_voice_chat_pop_widget", None) is not None:
+            self._voice_chat_pop_widget.set_live_active(True)
         self._append_system_banner("Live Voice Chat ON — speak Cantonese or English; JARVIS will reply in 1 English sentence.")
         threading.Thread(target=self._live_chat_loop, name="JarvisLiveChat", daemon=True).start()
 
@@ -2355,6 +2392,10 @@ class JarvisMainWindow(QMainWindow):
         self.scan_btn.setEnabled(True)
         self._set_status("NOMINAL")
         self._append_chat("J.A.R.V.I.S.", reply, "#00e5ff", "rgba(0,229,255,0.09)")
+        if getattr(self, "voice_chat_widget", None) is not None:
+            self.voice_chat_widget.set_ai_reply(reply)
+        if getattr(self, "_voice_chat_pop_widget", None) is not None:
+            self._voice_chat_pop_widget.set_ai_reply(reply)
         if getattr(self, "_web_used_in_turn", False) and getattr(self, "_web_results_win", None) is not None:
             self._web_results_win.set_conclusion(reply)
         if self.config.memory_enabled:
