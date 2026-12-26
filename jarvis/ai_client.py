@@ -142,11 +142,8 @@ class JarvisAIClient:
             )
             base = (
                 f"{self.config.system_prompt.strip()}{agent}\n"
-                f"Scope: {scope}. Rules: check screen after launch_app/open_website before typing; "
-                f"delete always confirms; never send external messages without send_external_action; "
-                f"use short `label` on mouse/type actions. "
-                f"PROACTIVE IT PRO: Think ahead for the user—search, scroll, drag windows aside, "
-                f"read skills (read_skill), and self-test fixes yourself before replying."
+                f"Scope: {scope}. Verify screen before typing; confirm deletes/external sends; "
+                f"think ahead like an IT pro (search, scroll, drag, read_skill, self-test)."
             )
         style = "\nStyle: 1-2 short sentences, butler tone ('Sir, here is X — brief note')."
         return (
