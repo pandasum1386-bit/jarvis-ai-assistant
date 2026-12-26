@@ -340,24 +340,39 @@ def clear_chat_history_file(path: Path = CHAT_HISTORY_FILE) -> None:
 # ------------------------------------------------------------------
 # Skills Discovery & Prompt Context Block
 # ------------------------------------------------------------------
+def _builtin_guides_dir() -> Path:
+    import sys
+
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return base / "guides"
+
+
 def discover_skills(cfg: JarvisConfig) -> List[Tuple[str, str, Path]]:
-    """Discover SKILL.md or *.md skill files inside brain_skills_dir."""
-    skills_dir = cfg.brain_skills_dir
-    if not skills_dir:
-        return []
-    root = Path(skills_dir)
-    if not root.exists() or not root.is_dir():
-        return []
+    """Discover SKILL.md or *.md skill files inside brain_skills_dir and built-in guides/."""
+    roots: List[Path] = []
+    if cfg.brain_skills_dir:
+        r = Path(cfg.brain_skills_dir)
+        if r.exists() and r.is_dir():
+            roots.append(r)
+    builtin = _builtin_guides_dir()
+    if builtin.exists() and builtin.is_dir() and builtin not in roots:
+        roots.append(builtin)
 
     found: List[Tuple[str, str, Path]] = []
-    for skill_md in sorted(root.glob("*/SKILL.md")):
-        name, desc = _parse_skill_header(skill_md, fallback_name=skill_md.parent.name)
-        found.append((name, desc, skill_md))
-    for md_file in sorted(root.glob("*.md")):
-        if md_file.name.upper() == "README.MD":
-            continue
-        name, desc = _parse_skill_header(md_file, fallback_name=md_file.stem)
-        found.append((name, desc, md_file))
+    seen_names: set[str] = set()
+    for root in roots:
+        for skill_md in sorted(root.glob("*/SKILL.md")):
+            name, desc = _parse_skill_header(skill_md, fallback_name=skill_md.parent.name)
+            if name not in seen_names:
+                seen_names.add(name)
+                found.append((name, desc, skill_md))
+        for md_file in sorted(root.glob("*.md")):
+            if md_file.name.upper() == "README.MD":
+                continue
+            name, desc = _parse_skill_header(md_file, fallback_name=md_file.stem)
+            if name not in seen_names:
+                seen_names.add(name)
+                found.append((name, desc, md_file))
     return found[:40]
 
 
