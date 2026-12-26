@@ -285,8 +285,10 @@ class TestSecondBrainAndLive(unittest.TestCase):
             )
             append_memory(cfg, "User builds Iron Man style AI apps", category="profile")
             found = discover_skills(cfg)
-            self.assertEqual(len(found), 1)
-            self.assertEqual(found[0][0], "youtube-helper")
+            names = [n for n, _, _ in found]
+            self.assertIn("youtube-helper", names)
+            self.assertIn("windows_os_playbook", names)
+            self.assertIn("pdf_master_guide", names)
             self.assertIn("Open studio.", load_skill_content(cfg, "youtube-helper"))
             ctx = build_context_block(cfg)
             self.assertIn("User builds Iron Man style AI apps", ctx)
