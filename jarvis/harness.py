@@ -89,6 +89,7 @@ HARNESS_PLUGINS: Dict[str, Dict[str, Any]] = {
         "label": "Computer Use (CUA)",
         "tools": [
             "capture_screen",
+            "wait_seconds",
             "launch_app",
             "move_mouse",
             "click_mouse",
@@ -146,6 +147,7 @@ MINIMAL_TOOLS = {
     "grep_search",
     "glob_files",
     "capture_screen",
+    "wait_seconds",
     "update_task_plan",
 }
 

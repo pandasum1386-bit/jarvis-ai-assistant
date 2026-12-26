@@ -557,6 +557,17 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
         "description": "Creator mode: inspect active Harness mode, sandbox policy, plugins, MCP servers, and session stats.",
         "parameters": {"type": "object", "properties": {}, "required": []},
     },
+    {
+        "name": "wait_seconds",
+        "description": "Wait 0.5 to 10 seconds for an app, window, or animation to finish opening before capturing the screen or typing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "seconds": {"type": "number", "description": "Seconds to wait (0.5 to 10, default 1.5)."}
+            },
+            "required": [],
+        },
+    },
 ]
 
 
@@ -1847,5 +1858,12 @@ class ToolExecutor:
             f"Active Tools ({len(enabled_tools)}): {', '.join(enabled_tools)}\n"
             f"MCP Servers: {[s.get('name') for s in getattr(cfg, 'mcp_servers', [])]}"
         )
+
+    def _tool_wait_seconds(self, args: Dict[str, Any]) -> str:
+        import time as _time
+
+        secs = max(0.3, min(10.0, float(args.get("seconds", 1.5) or 1.5)))
+        _time.sleep(secs)
+        return f"Waited {secs:.1f}s. Call capture_screen to inspect the updated screen."
 
 

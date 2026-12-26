@@ -163,9 +163,10 @@ class JarvisAIClient:
             base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope} | Mode: {h_mode} ({s_policy}).{ptc_hint}"
         else:
             agent = (
-                " | AGENT MODE: 1) Call update_task_plan FIRST. "
-                "2) Loop SEE -> THINK -> WONDER -> DO (capture_screen/verify after actions, fix failures yourself). "
-                "3) Update update_task_plan until EVERY step is 'done'. Never stop after 1 step or ask user to continue."
+                " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step of the user's request. "
+                "2) Loop SEE -> THINK -> WONDER -> DO: never stop at Windows Search/Spotlight—press Enter or click to open the app, "
+                "wait_seconds(1.5), capture_screen to verify, then finish all remaining steps (e.g. Ctrl+N, type_text). "
+                "3) Update update_task_plan until EVERY step is 'done'. Never stop early or ask user to continue."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
@@ -425,6 +426,9 @@ class JarvisAIClient:
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
         agent_on = bool(getattr(self.config, "agent_mode", False))
         agent_nudges = 0
+        verify_nudges = 0
+        ui_actions_done = 0
+        last_tool_name = ""
         recent_sigs: List[str] = []
         executed_log: List[str] = []
 
@@ -508,6 +512,7 @@ class JarvisAIClient:
                 raw_reply = str(msg.get("content") or "").strip()
                 clean_reply = re.sub(r"(?is)<think>.*?</think>", "", raw_reply).strip() or raw_reply
                 reply_low = clean_reply.lower()
+                has_plan = bool(getattr(executor, "current_task_steps", []))
                 has_unfinished = getattr(executor, "has_unfinished_tasks", lambda: False)()
                 asks_to_continue = any(
                     k in reply_low
@@ -522,7 +527,22 @@ class JarvisAIClient:
                         "do you want me to",
                     )
                 )
-                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 8:
+                if agent_on and not has_plan and agent_nudges < 14:
+                    agent_nudges += 1
+                    messages.append(msg)
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "[AGENT LOOP — PLAN & EXECUTE ALL STEPS]\n"
+                                f"Original goal: {user_text}\n"
+                                "You haven't created update_task_plan yet. Break the ENTIRE goal into steps via update_task_plan, "
+                                "capture_screen to SEE what is on screen right now, and execute every step autonomously until 100% done."
+                            ),
+                        }
+                    )
+                    continue
+                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 14:
                     agent_nudges += 1
                     reminder = executor.format_task_reminder()
                     messages.append(msg)
@@ -532,10 +552,27 @@ class JarvisAIClient:
                             "content": (
                                 "[AGENT LOOP — SEE, THINK, WONDER, DO]\n"
                                 f"{reminder}\n"
-                                "1) SEE: Inspect current state/screen/files.\n"
-                                "2) THINK & WONDER: Figure out what is still unfinished or why a step failed.\n"
+                                "1) SEE: Call capture_screen to inspect current screen/state.\n"
+                                "2) THINK & WONDER: If an app is only in Start/Spotlight search, press Enter or click it and wait_seconds(1.5). "
+                                "Figure out what is still unfinished (new file, typing code, etc.).\n"
                                 "3) DO: Execute the next tools right now and update update_task_plan until ALL steps are 'done'.\n"
                                 "Do NOT stop after one step and do NOT ask the user for permission to continue."
+                            ),
+                        }
+                    )
+                    continue
+                if agent_on and ui_actions_done > 0 and last_tool_name != "capture_screen" and verify_nudges < 2:
+                    verify_nudges += 1
+                    messages.append(msg)
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                "[SELF-VERIFICATION CHECK]\n"
+                                f"Original goal: {user_text}\n"
+                                "Call capture_screen right now to SEE the screen and verify EVERY part of the goal is actually completed "
+                                "(e.g. app actually opened—not stuck in search—new file opened, and code typed/pasted). "
+                                "If anything is missing, finish it now before giving your final reply."
                             ),
                         }
                     )
@@ -566,6 +603,9 @@ class JarvisAIClient:
                 _t_tool = _time.perf_counter()
                 result = executor.execute(name, args)
                 _tool_ms = int((_time.perf_counter() - _t_tool) * 1000)
+                last_tool_name = name
+                if name in ("click_mouse", "type_text", "press_hotkey", "launch_app", "drag_mouse", "scroll_screen"):
+                    ui_actions_done += 1
                 executed_log.append(f"{name}: {result[:140]}")
                 if on_tool_log:
                     on_tool_log(name, result[:220])
