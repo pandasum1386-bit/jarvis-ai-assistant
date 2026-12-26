@@ -455,6 +455,25 @@ class SessionStore:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock, contextlib.closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+            return dict(row) if row else None
+
+    def rename_session(self, session_id: str, title: str) -> None:
+        with self._lock, contextlib.closing(self._connect()) as conn:
+            conn.execute(
+                "UPDATE sessions SET title=?, updated_at=? WHERE id=?",
+                (title[:120] or "New Session", time.time(), session_id),
+            )
+            conn.commit()
+
+    def delete_session(self, session_id: str) -> None:
+        with self._lock, contextlib.closing(self._connect()) as conn:
+            conn.execute("DELETE FROM events WHERE session_id=?", (session_id,))
+            conn.execute("DELETE FROM sessions WHERE id=?", (session_id,))
+            conn.commit()
+
     def search_sessions(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
         q = f"%{query.strip()}%"
         with self._lock, contextlib.closing(self._connect()) as conn:

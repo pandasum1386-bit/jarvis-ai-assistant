@@ -39,7 +39,7 @@ from .ai_client import JarvisAIClient
 from .antigravity_settings import AntigravitySettingsDialog, ToggleSwitch
 from .antigravity_theme import COLORS, GLOBAL_QSS, make_antigravity_logo, make_sparkle_icon, tr
 from .config import PROVIDER_PRESETS, JarvisConfig, load_config, save_config
-from .harness import HARNESS_PLUGINS, HarnessSessionStore, TaskScheduler
+from .harness import HARNESS_PLUGINS, SessionStore, TaskScheduler
 from .tools import ToolExecutor
 
 
@@ -261,9 +261,16 @@ class AntigravityMainWindow(QMainWindow):
         super().__init__()
         self.config: JarvisConfig = load_config()
         self.client = JarvisAIClient(self.config)
-        self.session_store = HarnessSessionStore()
+        self.session_store = SessionStore()
         self.scheduler = TaskScheduler()
-        self.executor = ToolExecutor(self.config)
+        self.executor = ToolExecutor(
+            get_workspace_dir=lambda: self.config.workspace_dir,
+            capture_screen_cb=self._capture_screen_for_tool,
+            confirm_writes=lambda: self.config.confirm_file_writes,
+            confirm_deletes=lambda: self.config.confirm_file_deletes,
+            get_config=lambda: self.config,
+            on_schedule_action=self._handle_schedule_action,
+        )
         self.client.session_store = self.session_store
 
         self._history: List[Dict[str, str]] = []
@@ -296,6 +303,33 @@ class AntigravityMainWindow(QMainWindow):
 
         if self.config.auto_start_ollama and self.config.provider == "ollama":
             self._auto_start_ollama_bg()
+
+    def _capture_screen_for_tool(self, monitor: int = 0) -> tuple[str, str]:
+        try:
+            from .screen_capture import capture_screen_b64
+
+            b64, w, h = capture_screen_b64(monitor_index=monitor)
+            return b64, f"Captured screen ({w}x{h})"
+        except Exception as exc:
+            return "", f"Screen capture failed: {exc}"
+
+    def _handle_schedule_action(self, action: str, payload: Dict[str, Any]) -> str:
+        if action == "add":
+            job = self.scheduler.add_job(
+                name=str(payload.get("name") or "Task"),
+                prompt=str(payload.get("prompt") or ""),
+                interval_sec=int(payload.get("interval_sec") or 300),
+            )
+            return f"Scheduled job '{job.name}' (id={job.id}, every {job.interval_sec}s)."
+        if action == "list":
+            jobs = self.scheduler.list_jobs()
+            if not jobs:
+                return "No scheduled jobs."
+            return "\n".join(f"{j.id}: {j.name} (every {j.interval_sec}s)" for j in jobs)
+        if action == "cancel":
+            ok = self.scheduler.cancel_job(str(payload.get("job_id") or ""))
+            return "Cancelled job." if ok else "Job ID not found."
+        return "Unknown schedule action."
 
     def _t(self, key: str, **kwargs) -> str:
         lang = getattr(self.config, "ui_language", "zh-TW") or "zh-TW"
@@ -702,7 +736,7 @@ class AntigravityMainWindow(QMainWindow):
             title = str(s.get("title") or "New Conversation")
             if q and q not in title.lower():
                 continue
-            sid = str(s["session_id"])
+            sid = str(s["id"])
             updated = float(s.get("updated_at") or time.time())
             item = QListWidgetItem(f"  {title[:23]}   {_rel_time(updated)}")
             item.setData(Qt.ItemDataRole.UserRole, sid)
@@ -721,8 +755,8 @@ class AntigravityMainWindow(QMainWindow):
     def new_conversation(self) -> None:
         sid = self.session_store.create_session(
             title=self._t("new_chat"),
-            provider=self.config.provider,
-            model=self.config.model,
+            mode=self.config.harness_mode,
+            workspace=self.config.workspace_dir,
         )
         self._active_session_id = sid
         self.config.active_session_id = sid
@@ -742,7 +776,7 @@ class AntigravityMainWindow(QMainWindow):
         self.config.active_session_id = sid
         save_config(self.config)
         self._push_nav(sid)
-        msgs = self.session_store.load_messages(sid)
+        msgs = self.session_store.to_chat_history(sid, max_turns=48)
         self._history = [{"role": m["role"], "content": m["content"]} for m in msgs if m["role"] in ("user", "assistant")]
         self._clear_chat_widgets()
         if not self._history:
@@ -948,7 +982,7 @@ class AntigravityMainWindow(QMainWindow):
             self._refresh_sessions_list()
 
         self._add_user_bubble(user_text)
-        self.session_store.append_message(self._active_session_id, "user", user_text)
+        self.session_store.append_event(self._active_session_id, "message", "user", user_text)
 
         self._is_running = True
         self._turn_changed_files = []
@@ -1012,7 +1046,7 @@ class AntigravityMainWindow(QMainWindow):
         self.send_btn.setText("→")
         self._history.append({"role": "user", "content": user_text})
         self._history.append({"role": "assistant", "content": reply})
-        self.session_store.append_message(self._active_session_id, "assistant", reply)
+        self.session_store.append_event(self._active_session_id, "message", "assistant", reply)
         self._add_assistant_block(reply, changed_files=changed_files or None)
         self._refresh_sessions_list()
 
@@ -1131,7 +1165,7 @@ class AntigravityMainWindow(QMainWindow):
         a_clr = menu.addAction("New Conversation")
         chosen = menu.exec(self.top_bar.mapToGlobal(QPoint(self.top_bar.width() - 180, 42)))
         if chosen == a_exp:
-            md = self.session_store.export_markdown(self._active_session_id)
+            md = self.session_store.export_session(self._active_session_id, fmt="markdown")
             path, _ = QFileDialog.getSaveFileName(self, "Export", "conversation.md", "Markdown (*.md)")
             if path:
                 Path(path).write_text(md, encoding="utf-8")
@@ -1150,12 +1184,12 @@ class AntigravityMainWindow(QMainWindow):
         dlg.setWindowTitle(self._t("automations"))
         dlg.resize(520, 380)
         lay = QVBoxLayout(dlg)
-        tasks = self.scheduler.list_tasks()
+        tasks = self.scheduler.list_jobs()
         txt = QTextBrowser()
         if not tasks:
             txt.setPlainText("No scheduled automations yet. Ask the AI to schedule a recurring or one-off task.")
         else:
-            txt.setPlainText("\n".join(f"• [{t.get('status')}] {t.get('name')} — {t.get('prompt')}" for t in tasks))
+            txt.setPlainText("\n".join(f"• [{'active' if j.enabled else 'paused'}] {j.name} — {j.prompt}" for j in tasks))
         lay.addWidget(txt)
         dlg.exec()
 
