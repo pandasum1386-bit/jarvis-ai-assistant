@@ -1,0 +1,31 @@
+{
+  "name": "@dsh-external/jarvis-hud-companion",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness plugin with the full J.A.R.V.I.S. transparent blue glass HUD, single-click Small Orb, PC Spec, 5-Day Yuen Long Weather, Cantonese/EN Voice Chat, YouTube/YouTube Music launcher, and one-click Cancel.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js"
+  },
+  "files": [
+    "lib",
+    "ui",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "jarvis",
+    "hud",
+    "voice",
+    "youtube-music"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

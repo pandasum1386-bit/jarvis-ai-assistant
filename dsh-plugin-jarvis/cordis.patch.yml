@@ -1,0 +1,11 @@
+# DeepSeek Harness patch layer for J.A.R.V.I.S. HUD Companion Plugin
+- insert:
+    - id: jarvis-hud-companion
+      name: '@dsh-external/jarvis-hud-companion'
+      config:
+        hudPort: 3099
+        autoLaunchDesktopHud: false
+        weatherCity: Yuen Long
+        weatherLat: 22.4445
+        weatherLon: 114.0222
+        preferredBrowser: default

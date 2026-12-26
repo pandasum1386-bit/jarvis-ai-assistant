@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S. // DeepSeek Harness HUD</title>
+  <style>
+    :root {
+      --glass-bg: linear-gradient(180deg, rgba(0, 120, 210, 0.14), rgba(0, 140, 230, 0.18), rgba(0, 100, 195, 0.22));
+      --panel-bg: rgba(4, 16, 28, 0.68);
+      --btn-bg: rgba(11, 42, 70, 0.72);
+      --btn-hover: rgba(18, 68, 108, 0.86);
+      --input-bg: rgba(7, 22, 40, 0.72);
+      --border: rgba(72, 190, 245, 0.68);
+      --accent: #38d6ff;
+      --green: #00f5a0;
+      --amber: #ffc857;
+      --text: #eefaff;
+      --muted: #8ccae6;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 50% 42%, rgba(0, 165, 255, 0.24), transparent 55%),
+        var(--glass-bg),
+        #020a14;
+      overflow: hidden;
+    }
+
+    .hud-shell {
+      display: grid;
+      grid-template-rows: 46px 1fr 62px;
+      height: 100vh;
+      padding: 10px 14px;
+      gap: 10px;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      background: rgba(3, 12, 22, 0.68);
+      border: 1px solid rgba(0, 212, 255, 0.36);
+      border-radius: 6px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2.2px;
+      color: #cceeff;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+    .top-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    button {
+      background: var(--btn-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    button:hover { background: var(--btn-hover); border-color: #9cebff; }
+    button.cancel-btn {
+      background: rgba(14, 90, 138, 0.78);
+      border-color: #56dfff;
+    }
+    button.done-btn {
+      background: rgba(12, 107, 77, 0.78);
+      border-color: #33ffb5;
+    }
+
+    input[type="text"], select {
+      background: var(--input-bg);
+      color: #f4fcff;
+      border: 1.2px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: #9cebff; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 290px 1fr 290px;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .col { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
+    .panel {
+      background: var(--panel-bg);
+      border: 1px solid rgba(0, 200, 245, 0.36);
+      border-radius: 6px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .panel-title {
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      color: #6fd3ff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .center-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      position: relative;
+    }
+    .reactor-wrap {
+      position: relative;
+      width: 240px;
+      height: 240px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 165, 255, 0.14), rgba(0, 110, 210, 0.20) 68%, transparent 72%);
+    }
+    .ring-spin {
+      position: absolute;
+      inset: 6px;
+      border-radius: 50%;
+      border: 2px dashed rgba(72, 214, 255, 0.65);
+      animation: spin 16s linear infinite;
+    }
+    .ring-inner {
+      position: absolute;
+      inset: 30px;
+      border-radius: 50%;
+      border: 3px solid rgba(0, 229, 255, 0.72);
+      border-top-color: transparent;
+      border-bottom-color: transparent;
+      animation: spinRev 9s linear infinite;
+    }
+    .core-label {
+      text-align: center;
+      z-index: 2;
+    }
+    .core-label .name {
+      font-family: Consolas, monospace;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 2.5px;
+      color: #e6f9ff;
+    }
+    .core-label .state {
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      color: var(--green);
+      margin-top: 3px;
+    }
+
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes spinRev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: #d6f2ff;
+    }
+    .bar {
+      height: 6px;
+      border-radius: 4px;
+      background: rgba(16, 48, 76, 0.7);
+      overflow: hidden;
+    }
+    .bar > span {
+      display: block;
+      height: 100%;
+      background: linear-gradient(90deg, #00c8ff, #00f5a0);
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+
+    .weather-day {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      background: rgba(8, 28, 48, 0.55);
+      border: 1px solid rgba(56, 182, 235, 0.25);
+    }
+
+    .caption-box {
+      font-size: 11px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .caption-you {
+      color: #ffe399;
+      background: rgba(45, 32, 8, 0.65);
+      border: 1px solid rgba(255, 184, 0, 0.45);
+    }
+    .caption-ai {
+      color: #c8f7ff;
+      background: rgba(0, 32, 48, 0.68);
+      border: 1px solid rgba(0, 229, 255, 0.45);
+    }
+
+    .bottom-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(3, 13, 24, 0.72);
+      border: 1.2px solid rgba(0, 216, 255, 0.55);
+      border-radius: 6px;
+    }
+    .bottom-bar input { flex: 1; }
+
+    /* Small Orb collapsed mode */
+    body.orb-mode .hud-shell { display: none; }
+    .small-orb {
+      display: none;
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 160, 255, 0.14), rgba(0, 110, 210, 0.24));
+      border: 1.5px solid rgba(72, 214, 255, 0.78);
+      cursor: pointer;
+      place-items: center;
+      user-select: none;
+    }
+    body.orb-mode .small-orb { display: grid; }
+    .small-orb .orb-ring {
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      border: 1.5px dashed rgba(95, 224, 255, 0.78);
+      animation: spin 12s linear infinite;
+    }
+    .small-orb span {
+      font-family: Consolas, monospace;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: #e8faff;
+      z-index: 2;
+    }
+
+    .quick-popup {
+      display: none;
+      position: fixed;
+      right: 132px;
+      bottom: 22px;
+      width: 420px;
+      background: rgba(4, 16, 28, 0.86);
+      border: 1.4px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      flex-direction: column;
+      gap: 7px;
+      z-index: 30;
+    }
+    body.orb-mode .quick-popup.open { display: flex; }
+
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-shell">
+    <div class="top-bar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span>J.A.R.V.I.S. // DEEPSEEK HARNESS</span>
+      </div>
+      <div class="top-actions">
+        <button class="cancel-btn" onclick="cancelOp()">🛑 CANCEL</button>
+        <button onclick="launchDesktop('orb')">DESKTOP ORB</button>
+        <button onclick="launchDesktop('hud')">DESKTOP HUD</button>
+        <button onclick="toggleOrbMode(true)">MINI ORB</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="col">
+        <div class="panel">
+          <div class="panel-title"><span>PC SPEC &amp; USAGE</span><button onclick="loadSpec()" style="padding:2px 6px;font-size:9px;">↻</button></div>
+          <div class="stat-row"><span>HOST</span><span id="host">-</span></div>
+          <div class="stat-row"><span>CPU</span><span id="cpu">-</span></div>
+          <div class="stat-row"><span>RAM</span><span id="ram">-</span></div>
+          <div class="bar"><span id="ramBar"></span></div>
+          <div class="stat-row"><span>LOAD (1m)</span><span id="load">-</span></div>
+          <div class="stat-row"><span>UPTIME</span><span id="uptime">-</span></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>YUEN LONG 5-DAY WEATHER</span><button onclick="loadWeather()" style="padding:2px 6px;font-size:9px;">↻</button></div>
+          <div id="weatherNow" class="stat-row"><span>NOW</span><span>Loading...</span></div>
+          <div id="weatherDays" style="display:flex;flex-direction:column;gap:4px;"></div>
+        </div>
+      </div>
+
+      <div class="center-stage">
+        <div class="reactor-wrap">
+          <div class="ring-spin"></div>
+          <div class="ring-inner"></div>
+          <div class="core-label">
+            <div class="name">J.A.R.V.I.S.</div>
+            <div class="state" id="coreState">NOMINAL</div>
+          </div>
+        </div>
+        <div style="font-family:Consolas,monospace;font-size:11px;color:#8ccae6;" id="statusNote">
+          Ready • Single-Window Web • Zero Filler
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="panel">
+          <div class="panel-title"><span>LIVE VOICE CHAT (粵 / 普 / EN)</span></div>
+          <div style="display:flex;gap:5px;">
+            <button id="micBtn" onclick="toggleMic()">🎤 START</button>
+            <button class="done-btn" onclick="stopMic()">✓ DONE</button>
+            <button class="cancel-btn" onclick="cancelOp()">🛑 CANCEL</button>
+          </div>
+          <div id="youBox" class="caption-box caption-you">🎤 YOU: Ready.</div>
+          <div id="aiBox" class="caption-box caption-ai">🤖 JARVIS: Ready.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>YOUTUBE &amp; YOUTUBE MUSIC</span></div>
+          <input id="ytQuery" type="text" placeholder="Song, artist, or video..." />
+          <div style="display:flex;gap:5px;">
+            <button style="flex:1;" onclick="openYouTube('music')">▶ YT MUSIC</button>
+            <button style="flex:1;" onclick="openYouTube('video')">🔎 YOUTUBE</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <input id="cmdInput" type="text" placeholder="Search YouTube, play song, or type command..." onkeydown="if(event.key==='Enter') runCommand()" />
+      <button onclick="runCommand()">SEND</button>
+      <button onclick="toggleMic()">🎤</button>
+    </div>
+  </div>
+
+  <!-- Clean Small Orb (no buttons/captions below it) -->
+  <div class="small-orb" id="smallOrb" title="Click: Quick Ask • Double-click: Open HUD" onclick="toggleQuickPopup()" ondblclick="toggleOrbMode(false)">
+    <div class="orb-ring"></div>
+    <span>JARVIS</span>
+  </div>
+
+  <!-- Single-click Quick Ask popup beside the Small Orb -->
+  <div class="quick-popup" id="quickPopup">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-family:Consolas,monospace;font-size:10px;color:#38d6ff;font-weight:700;">● JARVIS QUICK ASK</span>
+      <div style="display:flex;gap:4px;">
+        <button class="cancel-btn" style="padding:3px 7px;font-size:10px;" onclick="cancelOp()">🛑 CANCEL</button>
+        <button style="padding:3px 7px;font-size:10px;" onclick="toggleOrbMode(false)">HUD</button>
+        <button style="padding:3px 7px;font-size:10px;" onclick="toggleQuickPopup(false)">✕</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <input id="quickInput" type="text" style="flex:1;" placeholder="Play song or search..." onkeydown="if(event.key==='Enter') runQuick()" />
+      <button onclick="runQuick()">ASK</button>
+    </div>
+    <div id="quickReply" class="caption-box caption-ai" style="display:none;"></div>
+  </div>
+
+  <script>
+    const setState = (s, note) => {
+      document.getElementById('coreState').textContent = s;
+      if (note) document.getElementById('statusNote').textContent = note;
+    };
+
+    function toggleOrbMode(on) {
+      document.body.classList.toggle('orb-mode', Boolean(on));
+      if (!on) document.getElementById('quickPopup').classList.remove('open');
+    }
+
+    function toggleQuickPopup(force) {
+      const el = document.getElementById('quickPopup');
+      if (typeof force === 'boolean') el.classList.toggle('open', force);
+      else el.classList.toggle('open');
+    }
+
+    async function loadSpec() {
+      try {
+        const d = await (await fetch('/api/spec')).json();
+        document.getElementById('host').textContent = d.hostname;
+        document.getElementById('cpu').textContent = `${d.cpuCores} cores`;
+        document.getElementById('ram').textContent = `${d.ramUsedGB}/${d.ramTotalGB} GB (${d.ramPercent}%)`;
+        document.getElementById('ramBar').style.width = `${d.ramPercent}%`;
+        document.getElementById('load').textContent = String(d.loadAvg1m);
+        document.getElementById('uptime').textContent = `${d.uptimeMin} min`;
+      } catch (e) {
+        setState('OFFLINE', e.message);
+      }
+    }
+
+    async function loadWeather() {
+      try {
+        const w = await (await fetch('/api/weather')).json();
+        document.getElementById('weatherNow').innerHTML = `<span>${w.city} NOW</span><span>${w.currentTempC ?? '-'}°C • ${w.windKmh ?? '-'} km/h</span>`;
+        const box = document.getElementById('weatherDays');
+        box.innerHTML = '';
+        (w.days || []).forEach(day => {
+          const row = document.createElement('div');
+          row.className = 'weather-day';
+          row.innerHTML = `<span>${day.date}</span><span>${day.minC}° / ${day.maxC}°C</span><span>☔ ${day.rainPct ?? 0}%</span>`;
+          box.appendChild(row);
+        });
+      } catch {
+        document.getElementById('weatherNow').innerHTML = '<span>WEATHER</span><span>Unavailable</span>';
+      }
+    }
+
+    async function openYouTube(mode, customQuery) {
+      const q = (customQuery !== undefined ? customQuery : document.getElementById('ytQuery').value).trim();
+      setState('EXECUTING', mode === 'music' ? `Opening YouTube Music: ${q}` : `Searching YouTube: ${q}`);
+      const r = await (await fetch(`/api/youtube?mode=${mode}&open=1&q=${encodeURIComponent(q)}`)).json();
+      const msg = q ? `Opened ${mode === 'music' ? 'YouTube Music' : 'YouTube'} for ${q}.` : `Opened ${mode === 'music' ? 'YouTube Music' : 'YouTube'}.`;
+      document.getElementById('aiBox').textContent = `🤖 JARVIS: ${msg}`;
+      speakClean(msg);
+      setState('NOMINAL', r.url);
+      return msg;
+    }
+
+    async function launchDesktop(mode) {
+      const r = await (await fetch(`/api/launch-desktop?mode=${mode}`, { method: 'POST' })).json();
+      const msg = r.started ? `Launched desktop ${mode}.` : r.message;
+      document.getElementById('aiBox').textContent = `🤖 JARVIS: ${msg}`;
+      setState('NOMINAL', msg);
+    }
+
+    let recognition = null;
+    function toggleMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        document.getElementById('youBox').textContent = '🎤 YOU: Browser speech API unavailable.';
+        return;
+      }
+      if (recognition) { stopMic(); return; }
+      recognition = new SR();
+      recognition.lang = 'yue-Hant-HK';
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      recognition.onstart = () => {
+        document.getElementById('micBtn').textContent = '⏹ STOP';
+        setState('LISTENING', 'Listening (Cantonese / EN)...');
+      };
+      recognition.onresult = (e) => {
+        const text = Array.from(e.results).map(r => r[0].transcript).join(' ');
+        document.getElementById('youBox').textContent = `🎤 YOU: ${text}`;
+        const last = e.results[e.results.length - 1];
+        if (last.isFinal) handleText(text);
+      };
+      recognition.onend = () => {
+        recognition = null;
+        document.getElementById('micBtn').textContent = '🎤 START';
+        setState('NOMINAL');
+      };
+      recognition.start();
+    }
+
+    function stopMic() {
+      if (recognition) { recognition.stop(); recognition = null; }
+    }
+
+    function speakClean(text) {
+      if (!('speechSynthesis' in window)) return;
+      const clean = String(text || '')
+        .replace(/J\.?A\.?R\.?V\.?I\.?S\.?/gi, 'Jarvis')
+        .replace(/https?:\/\/\S+/g, '')
+        .replace(/[_#*~`]+/g, ' ')
+        .trim();
+      if (!clean) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = 'en-GB';
+      speechSynthesis.speak(u);
+    }
+
+    async function cancelOp() {
+      stopMic();
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      await fetch('/api/cancel', { method: 'POST' }).catch(() => {});
+      setState('NOMINAL', 'Cancelled.');
+      document.getElementById('aiBox').textContent = '🤖 JARVIS: Cancelled.';
+    }
+
+    async function handleText(text) {
+      const t = String(text || '').trim();
+      if (!t) return '';
+      const low = t.toLowerCase();
+      if (low.includes('youtube music') || low.startsWith('play ')) {
+        const q = t.replace(/^(play|on youtube music|youtube music)/i, '').trim();
+        return openYouTube('music', q);
+      }
+      if (low.includes('youtube')) {
+        const q = t.replace(/youtube/i, '').trim();
+        return openYouTube('video', q);
+      }
+      if (low.includes('weather')) {
+        await loadWeather();
+        const msg = 'Updated Yuen Long weather.';
+        document.getElementById('aiBox').textContent = `🤖 JARVIS: ${msg}`;
+        speakClean(msg);
+        return msg;
+      }
+      const msg = `Received: ${t}`;
+      document.getElementById('aiBox').textContent = `🤖 JARVIS: ${msg}`;
+      speakClean(msg);
+      return msg;
+    }
+
+    async function runCommand() {
+      const inp = document.getElementById('cmdInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      document.getElementById('youBox').textContent = `🎤 YOU: ${text}`;
+      await handleText(text);
+    }
+
+    async function runQuick() {
+      const inp = document.getElementById('quickInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      const reply = await handleText(text);
+      const box = document.getElementById('quickReply');
+      box.style.display = 'block';
+      box.textContent = reply;
+    }
+
+    loadSpec();
+    loadWeather();
+    setInterval(loadSpec, 5000);
+  </script>
+</body>
+</html>
