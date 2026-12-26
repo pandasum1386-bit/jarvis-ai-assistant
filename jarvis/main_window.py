@@ -695,6 +695,10 @@ class JarvisMainWindow(QMainWindow):
         open_file_pill = QPushButton("OPEN FILE")
         open_file_pill.setFixedHeight(28)
         open_file_pill.clicked.connect(self._choose_workspace)
+        watch_doc_btn = QPushButton("WATCH PDF/IMG")
+        watch_doc_btn.setFixedHeight(28)
+        watch_doc_btn.setToolTip("Open & let JARVIS watch any PDF, PNG, or JPG file")
+        watch_doc_btn.clicked.connect(self._attach_image_file)
         self.chat_toggle_btn = QPushButton("SYSTEM LOG")
         self.chat_toggle_btn.setFixedHeight(28)
         self.chat_toggle_btn.clicked.connect(self._toggle_chat_overlay)
@@ -713,7 +717,7 @@ class JarvisMainWindow(QMainWindow):
         orb_pill = QPushButton("MINI ORB")
         orb_pill.setFixedHeight(28)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        for btn in (open_file_pill, self.chat_toggle_btn, self.modules_btn, spec_win_btn, weather_win_btn, orb_pill):
+        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, spec_win_btn, weather_win_btn, orb_pill):
             center_pills.addWidget(btn)
         center_pills.addStretch()
         center_col.addLayout(center_pills)
@@ -1664,16 +1668,71 @@ class JarvisMainWindow(QMainWindow):
     def _attach_image_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Image",
+            "Select PDF or Image for J.A.R.V.I.S. to Watch",
             self.config.workspace_dir or str(Path.home()),
-            "Images (*.png *.jpg *.jpeg *.webp *.bmp)",
+            "PDF & Images (*.pdf *.png *.jpg *.jpeg *.webp *.bmp);;PDF Files (*.pdf);;Images (*.png *.jpg *.jpeg *.webp *.bmp)",
         )
         if not path:
             return
+        p = Path(path)
+        if p.suffix.lower() == ".pdf":
+            try:
+                from pypdf import PdfReader  # type: ignore
+
+                reader = PdfReader(str(p))
+                total_pages = len(reader.pages)
+                chunks: List[str] = []
+                extracted_imgs: List[Dict[str, Any]] = []
+                for idx, page in enumerate(reader.pages[:25], start=1):
+                    txt = (page.extract_text() or "").strip()
+                    if txt:
+                        chunks.append(f"--- Page {idx} ---\n{txt}")
+                    if len(extracted_imgs) < 6:
+                        try:
+                            for img in getattr(page, "images", []) or []:
+                                data = getattr(img, "data", None)
+                                if data and len(data) < 4_000_000:
+                                    extracted_imgs.append({"src": getattr(img, "name", f"page_{idx}"), "data": bytes(data)})
+                                if len(extracted_imgs) >= 6:
+                                    break
+                        except Exception:
+                            pass
+                pdf_text = "\n\n".join(chunks).strip() or f"(PDF '{p.name}' has {total_pages} page(s) with no selectable text.)"
+                self._attached_doc_text = pdf_text[:8000]
+                self._attached_doc_name = p.name
+                self.attach_thumb.setText("PDF")
+                self.attach_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.attach_info.setText(f"WATCHING PDF: {p.name} ({total_pages} pages)")
+                self.attach_bar.setVisible(True)
+                self._show_web_results(
+                    {
+                        "kind": "page",
+                        "query": f"PDF: {p.name} ({total_pages} pages)",
+                        "url": p.as_uri(),
+                        "results": [{"title": p.name, "url": p.as_uri(), "snippet": f"{total_pages} pages"}],
+                        "images": extracted_imgs,
+                        "text": pdf_text,
+                    }
+                )
+                self._append_tool_log("watch_pdf", f"{p.name} ({total_pages} pages)")
+            except Exception as exc:
+                QMessageBox.warning(self, "PDF Load Failed", str(exc))
+            return
+
         try:
             cap = load_image_file(path)
-            self._set_attachment(cap.base64_jpeg, f"Image: {Path(path).name}", cap.jpeg_bytes)
-            self._append_tool_log("attach_image", path)
+            self._set_attachment(cap.base64_jpeg, f"Image: {p.name}", cap.jpeg_bytes)
+            self._show_web_results(
+                {
+                    "kind": "page",
+                    "query": f"Image: {p.name}",
+                    "url": p.as_uri(),
+                    "results": [{"title": p.name, "url": p.as_uri(), "snippet": f"{cap.width}x{cap.height}"}],
+                    "images": [{"src": p.name, "data": cap.jpeg_bytes}],
+                    "text": f"Image file: {path} ({cap.width}x{cap.height})",
+                }
+            )
+            self._append_tool_log("watch_image", path)
         except Exception as exc:
             QMessageBox.warning(self, "Image Load Failed", str(exc))
 
@@ -1695,6 +1754,8 @@ class JarvisMainWindow(QMainWindow):
     def _clear_attachment(self) -> None:
         self._attached_image_b64 = None
         self._attached_image_desc = ""
+        self._attached_doc_text = ""
+        self._attached_doc_name = ""
         self.attach_bar.setVisible(False)
 
     def _clear_chat(self) -> None:
@@ -1823,10 +1884,13 @@ class JarvisMainWindow(QMainWindow):
 
     def _send_message(self) -> None:
         text = self.input_box.toPlainText().strip()
-        if not text and not self._attached_image_b64:
+        has_doc = bool(getattr(self, "_attached_doc_text", ""))
+        if not text and not self._attached_image_b64 and not has_doc:
             return
         if not text and self._attached_image_b64:
             text = "Analyze what is on my screen and help me with it."
+        elif not text and has_doc:
+            text = f"Summarize and explain {getattr(self, '_attached_doc_name', 'this PDF')}."
         self.input_box.clear()
         self._dispatch_user_prompt(text)
 
@@ -1842,6 +1906,8 @@ class JarvisMainWindow(QMainWindow):
             self.chat_toggle_btn.setText("HIDE LOG")
         img_b64 = self._attached_image_b64
         img_desc = self._attached_image_desc
+        doc_text = getattr(self, "_attached_doc_text", "")
+        doc_name = getattr(self, "_attached_doc_name", "")
         self._clear_attachment()
 
         # Low-CPU Smart Watch: only take fresh screenshot / cached OCR right when asking a question
@@ -1849,9 +1915,13 @@ class JarvisMainWindow(QMainWindow):
             self.screen_watcher.is_watching()
             and self.config.screen_watch_mode in ("smart", "periodic")
             and not img_b64
+            and not doc_text
         )
-        display_user = text + (f"\n[Attached: {img_desc}]" if img_b64 else "")
+        badge = f"\n[Attached: {img_desc}]" if img_b64 else (f"\n[Attached PDF: {doc_name}]" if doc_text else "")
+        display_user = text + badge
         self._append_chat("YOU", display_user, "#ffb800", "rgba(255,184,0,0.08)", align="right")
+
+        prompt_for_ai = f"[Attached PDF: {doc_name}]\n{doc_text}\n\nUser request: {text}" if doc_text else text
 
         self._busy = True
         self.send_btn.setEnabled(False)
@@ -1879,7 +1949,7 @@ class JarvisMainWindow(QMainWindow):
                 client = JarvisAIClient(cfg_snapshot)
                 reply = client.run_turn(
                     history=history_snapshot,
-                    user_text=text,
+                    user_text=prompt_for_ai,
                     image_b64_jpeg=active_img,
                     executor=self.executor,
                     on_status=lambda s: self.status_changed.emit(s),
