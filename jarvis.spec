@@ -19,7 +19,12 @@ hiddenimports = [
     "faster_whisper",
     "ctranslate2",
     "piper",
+    "piper_phonemize",
     "onnxruntime",
+    "kokoro_onnx",
+    "espeakng_loader",
+    "sherpa_onnx",
+    "speech_recognition",
     "sqlite3",
     "mss",
     "PIL.Image",
@@ -27,8 +32,20 @@ hiddenimports = [
     "pypdf",
 ]
 
-# Bundle RapidOCR, sounddevice, faster-whisper, ctranslate2, and piper binaries/data if installed
-for pkg in ("rapidocr_onnxruntime", "_sounddevice_data", "faster_whisper", "ctranslate2", "piper"):
+# Bundle RapidOCR, sounddevice, faster-whisper, ctranslate2, piper, kokoro_onnx, sherpa_onnx if installed
+for pkg in (
+    "rapidocr_onnxruntime",
+    "_sounddevice_data",
+    "faster_whisper",
+    "ctranslate2",
+    "piper",
+    "piper_phonemize",
+    "onnxruntime",
+    "kokoro_onnx",
+    "espeakng_loader",
+    "sherpa_onnx",
+    "speech_recognition",
+):
     try:
         pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
         datas += pkg_datas

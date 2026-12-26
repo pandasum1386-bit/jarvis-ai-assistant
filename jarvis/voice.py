@@ -495,15 +495,56 @@ class VoiceEngine:
         _mci_send(f"close {self._MCI_ALIAS}")
         return True
 
+    def _find_espeak_data_dir(self) -> Optional[str]:
+        candidates: List[Path] = []
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass:
+            mp = Path(meipass)
+            candidates.extend([
+                mp / "piper_phonemize" / "espeak-ng-data",
+                mp / "piper" / "espeak-ng-data",
+                mp / "espeak-ng-data",
+                mp / "espeakng_loader" / "espeak-ng-data",
+            ])
+        try:
+            import piper_phonemize  # type: ignore
+
+            pp = Path(piper_phonemize.__file__).resolve().parent
+            candidates.append(pp / "espeak-ng-data")
+        except Exception:
+            pass
+        try:
+            import piper  # type: ignore
+
+            pr = Path(piper.__file__).resolve().parent
+            candidates.append(pr / "espeak-ng-data")
+        except Exception:
+            pass
+        for c in candidates:
+            if c.exists() and (c / "phontab").exists():
+                return str(c)
+        return None
+
     def _get_piper_voice(self, piper_voice_name: str = "en_GB-alan-medium"):
+        import inspect
         from piper.voice import PiperVoice  # type: ignore
 
         voice_obj = self._piper_cache.get(piper_voice_name)
         if voice_obj is None:
+            espeak_dir = self._find_espeak_data_dir()
+            # In frozen EXE, missing espeak-ng-data causes C++ abort() inside espeak-ng!
+            if getattr(sys, "frozen", False) and not espeak_dir:
+                return None
             onnx_path = _ensure_piper_voice_files(piper_voice_name)
             if onnx_path is None:
                 return None
-            voice_obj = PiperVoice.load(str(onnx_path))
+            sig = inspect.signature(PiperVoice.load)
+            if espeak_dir and "espeak_data_dir" in sig.parameters:
+                voice_obj = PiperVoice.load(str(onnx_path), espeak_data_dir=espeak_dir)
+            else:
+                if espeak_dir:
+                    os.environ.setdefault("ESPEAK_DATA_PATH", espeak_dir)
+                voice_obj = PiperVoice.load(str(onnx_path))
             self._piper_cache[piper_voice_name] = voice_obj
         return voice_obj
 
@@ -565,6 +606,31 @@ class VoiceEngine:
                 except OSError:
                     pass
 
+    def _get_kokoro_onnx(self):
+        import requests
+        from kokoro_onnx import Kokoro  # type: ignore
+
+        kokoro_dir = APP_DIR / "kokoro"
+        kokoro_dir.mkdir(parents=True, exist_ok=True)
+        model_path = kokoro_dir / "kokoro-v1.0.onnx"
+        voices_path = kokoro_dir / "voices-v1.0.bin"
+        base = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+        for fname, dest in (("kokoro-v1.0.onnx", model_path), ("voices-v1.0.bin", voices_path)):
+            if not dest.exists() or dest.stat().st_size == 0:
+                r = requests.get(f"{base}/{fname}", stream=True, timeout=60)
+                r.raise_for_status()
+                tmp = dest.with_suffix(".tmp")
+                with open(tmp, "wb") as f:
+                    for chunk in r.iter_content(chunk_size=131072):
+                        if chunk:
+                            f.write(chunk)
+                tmp.replace(dest)
+        cached = self._piper_cache.get("__kokoro_onnx__")
+        if cached is None:
+            cached = Kokoro(str(model_path), str(voices_path))
+            self._piper_cache["__kokoro_onnx__"] = cached
+        return cached
+
     def _speak_kokoro(
         self,
         text: str,
@@ -573,39 +639,64 @@ class VoiceEngine:
     ) -> bool:
         import requests
 
-        url = (api_url or "").strip()
-        if not url or not (text or "").strip():
+        if not (text or "").strip():
             return False
-        tmp_path = ""
+        chosen_voice = (voice or "bm_george").strip()
+        url = (api_url or "").strip()
+
+        # 1) Fast check if user runs a local Kokoro-FastAPI server
+        if url:
+            tmp_path = ""
+            try:
+                resp = requests.post(
+                    url,
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "model": "kokoro",
+                        "input": text,
+                        "voice": chosen_voice,
+                        "response_format": "mp3",
+                    },
+                    timeout=(0.8, 15),
+                )
+                if resp.ok and resp.content:
+                    fd, tmp_path = tempfile.mkstemp(prefix="jarvis_kokoro_", suffix=".mp3")
+                    os.close(fd)
+                    with open(tmp_path, "wb") as f:
+                        f.write(resp.content)
+                    if self._stop_event.is_set():
+                        return False
+                    return self._play_audio_file_mci(tmp_path, "mpegvideo")
+            except Exception:
+                pass
+            finally:
+                if tmp_path and os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+
+        # 2) Built-in standalone kokoro-onnx (no external server required!)
         try:
-            resp = requests.post(
-                url,
-                headers={"Content-Type": "application/json"},
-                json={
-                    "model": "kokoro",
-                    "input": text,
-                    "voice": (voice or "bm_george").strip(),
-                    "response_format": "mp3",
-                },
-                timeout=25,
-            )
-            if not resp.ok or not resp.content:
+            import numpy as np  # type: ignore
+            import sounddevice as sd  # type: ignore
+
+            kokoro = self._get_kokoro_onnx()
+            lang = "cmn" if contains_cjk(text) else ("en-gb" if chosen_voice.startswith("b") else "en-us")
+            samples, sr = kokoro.create(text, voice=chosen_voice, speed=1.0, lang=lang)
+            if self._stop_event.is_set() or samples is None or len(samples) == 0:
                 return False
-            fd, tmp_path = tempfile.mkstemp(prefix="jarvis_kokoro_", suffix=".mp3")
-            os.close(fd)
-            with open(tmp_path, "wb") as f:
-                f.write(resp.content)
-            if self._stop_event.is_set():
-                return False
-            return self._play_audio_file_mci(tmp_path, "mpegvideo")
+            pcm = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0).reshape(-1, 1)
+            sd.play(pcm, samplerate=int(sr))
+            while sd.get_stream() and sd.get_stream().active:
+                if self._stop_event.is_set():
+                    sd.stop()
+                    return False
+                self._stop_event.wait(0.05)
+            sd.wait()
+            return True
         except Exception:
             return False
-        finally:
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
 
     def _speak_fish_audio(self, text: str, api_key: str, reference_id: str = "") -> bool:
         import requests
