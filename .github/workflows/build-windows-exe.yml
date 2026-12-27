@@ -8,6 +8,8 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,30 +36,24 @@ jobs:
       - name: Build Antigravity.exe (Google Antigravity DeepSeek Edition)
         run: pyinstaller --clean --noconfirm antigravity.spec
 
-      - name: Upload JARVIS.exe artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: JARVIS-Windows-EXE
-          path: dist/JARVIS.exe
-          retention-days: 2
-
-      - name: Upload Antigravity.exe artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Antigravity-Windows-EXE
-          path: dist/Antigravity.exe
-          retention-days: 2
-
-      - name: Stage lightweight guides & iPhone PWA
+      - name: Stage lightweight guides & iPhone PWA zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path package/iPhone_PWA | Out-Null
           Copy-Item -Recurse docs/* package/iPhone_PWA/
           Copy-Item -Recurse guides package/guides
+          Compress-Archive -Path package/* -DestinationPath dist/JARVIS-Guides-And-PWA.zip -Force
 
-      - name: Upload Guides & iPhone PWA
-        uses: actions/upload-artifact@v4
-        with:
-          name: JARVIS-Guides-And-PWA
-          path: package/
-          retention-days: 7
+      - name: Publish EXEs to GitHub Release (latest)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "latest"
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "JARVIS Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
+          } else {
+            gh release edit $tag --notes "Automated Windows build from commit ${{ github.sha }}."
+          }
+          gh release upload $tag dist/JARVIS.exe dist/Antigravity.exe dist/JARVIS-Guides-And-PWA.zip --clobber
