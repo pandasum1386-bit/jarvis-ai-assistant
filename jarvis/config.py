@@ -143,8 +143,9 @@ class JarvisConfig:
     voice_chat_lang: str = "auto"  # STT language hint (auto = speak Cantonese/English/any language)
     hide_on_capture: bool = True
     always_on_top: bool = False
-    confirm_file_writes: bool = True
-    confirm_file_deletes: bool = True  # Delete ALWAYS asks even if False (hard safety rule)
+    whatsapp_auto_mode: bool = False  # Requires explicit user confirmation to turn ON
+    confirm_file_writes: bool = False  # Workspace & Second Brain writes require no prompt
+    confirm_file_deletes: bool = True  # Hard safety outside workspace/Second Brain
     max_tool_steps: int = 54
     max_history_turns: int = 12
     recent_folders: list[str] = field(default_factory=list)

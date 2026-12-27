@@ -976,6 +976,11 @@ class JarvisMainWindow(QMainWindow):
         grid.addWidget(self.key_pet_btn, 6, 0)
         grid.addWidget(mobile_sync_btn, 6, 1)
 
+        self.wa_mode_btn = QPushButton("WA AUTO: OFF")
+        self.wa_mode_btn.setToolTip("Requires permission: open WhatsApp & reply to all unread messages")
+        self.wa_mode_btn.clicked.connect(self._toggle_whatsapp_auto_mode)
+        grid.addWidget(self.wa_mode_btn, 7, 0, 1, 2)
+
         ctrl_panel.body_layout.addLayout(grid)
         right_col.addWidget(ctrl_panel)
 
@@ -2270,8 +2275,43 @@ class JarvisMainWindow(QMainWindow):
 
         threading.Thread(target=_say_and_listen, name="JarvisStopAndListen", daemon=True).start()
 
+    def _toggle_whatsapp_auto_mode(self) -> None:
+        """Toggle permission-gated WhatsApp Auto-Reply Mode."""
+        if getattr(self.config, "whatsapp_auto_mode", False):
+            self.config.whatsapp_auto_mode = False
+            save_config(self.config)
+            if getattr(self, "wa_mode_btn", None) is not None:
+                self.wa_mode_btn.setText("WA AUTO: OFF")
+                self.wa_mode_btn.setStyleSheet("")
+            self._append_system_banner("WhatsApp Auto-Reply Mode turned OFF.")
+            return
+
+        ans = QMessageBox.question(
+            self,
+            "Permit WhatsApp Auto-Reply Mode?",
+            "Allow J.A.R.V.I.S. to open WhatsApp and reply to all unread / unreplied messages automatically?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+
+        self.config.whatsapp_auto_mode = True
+        save_config(self.config)
+        if getattr(self, "wa_mode_btn", None) is not None:
+            self.wa_mode_btn.setText("WA AUTO: ON")
+            self.wa_mode_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0;")
+        self._append_system_banner("WhatsApp Auto-Reply Mode ENABLED — opening WhatsApp and replying to unread messages.")
+        self._dispatch_user_prompt(
+            "WhatsApp Auto-Reply Mode is ON and approved by the user. "
+            "Use Skydive mode (launch_app('whatsapp') or https://web.whatsapp.com/, capture_screen, click Unread). "
+            "Reply politely in each chat's language to every unread message not yet replied to, verify checkmarks, "
+            "and avoid PowerShell commands."
+        )
+
     def _cancel_current_operation(self) -> None:
-        """One-click cancel: stop current AI/agent operation, stop TTS, and stop listening."""
+        """One-click cancel: stop AI/thinking, voice, listening, web window, and say just 'Canceled.'"""
+        self._cancelled_turn = True
         evt = getattr(self, "_turn_cancel_event", None)
         if evt is not None:
             evt.set()
@@ -2283,7 +2323,46 @@ class JarvisMainWindow(QMainWindow):
         self.scan_btn.setEnabled(True)
         self.interrupt_btn.setEnabled(False)
         self._set_status("NOMINAL")
-        self._append_tool_log("cancel", "Cancelled current operation.")
+
+        # Hide/close Web Results window if open
+        web_win = getattr(self, "_web_results_win", None)
+        if web_win is not None:
+            try:
+                web_win.hide()
+            except Exception:
+                pass
+
+        # Clear thinking / task bars & show "Canceled."
+        if getattr(self, "agent_task_bar", None) is not None:
+            try:
+                self.agent_task_bar.reset_idle(planning=False)
+            except Exception:
+                pass
+        if getattr(self, "quick_bar", None) is not None:
+            try:
+                self.quick_bar.set_thinking("")
+                self.quick_bar.show_reply("Canceled.")
+            except Exception:
+                pass
+        if getattr(self, "voice_chat_widget", None) is not None:
+            self.voice_chat_widget.set_ai_reply("Canceled.")
+        if getattr(self, "_voice_chat_pop_widget", None) is not None:
+            self._voice_chat_pop_widget.set_ai_reply("Canceled.")
+
+        self._append_chat("J.A.R.V.I.S.", "Canceled.", "#00e5ff", "rgba(0,229,255,0.09)")
+        self._append_tool_log("cancel", "Canceled.")
+
+        if self.config.voice_enabled:
+            self.voice.speak_async(
+                "Canceled.",
+                voice_name=self.config.jarvis_voice,
+                engine=self.config.tts_engine,
+                auto_lang=False,
+                piper_voice_en=getattr(self.config, "piper_voice_en", "en_GB-alan-medium"),
+                translate_to_en=False,
+                config=self.config,
+                on_done=lambda: self.tts_finished.emit(),
+            )
 
     def _finish_speaking_now(self) -> None:
         """Remind JARVIS that the user finished speaking so recording stops & transcribes immediately."""
@@ -2493,6 +2572,7 @@ class JarvisMainWindow(QMainWindow):
 
         prompt_for_ai = f"[Attached PDF: {doc_name}]\n{doc_text}\n\nUser request: {text}" if doc_text else text
 
+        self._cancelled_turn = False
         self._busy = True
         self.send_btn.setEnabled(False)
         self.scan_btn.setEnabled(False)
@@ -2572,6 +2652,11 @@ class JarvisMainWindow(QMainWindow):
         return clean, False
 
     def _on_assistant_reply(self, reply: str) -> None:
+        if getattr(self, "_cancelled_turn", False):
+            self._busy = False
+            self.send_btn.setEnabled(True)
+            self.scan_btn.setEnabled(True)
+            return
         self._busy = False
         self.send_btn.setEnabled(True)
         self.scan_btn.setEnabled(True)
@@ -2614,6 +2699,12 @@ class JarvisMainWindow(QMainWindow):
             )
 
     def _on_assistant_error(self, error_msg: str) -> None:
+        if getattr(self, "_cancelled_turn", False):
+            self._busy = False
+            self._tts_done_event.set()
+            self.send_btn.setEnabled(True)
+            self.scan_btn.setEnabled(True)
+            return
         self._busy = False
         self._tts_done_event.set()
         self.send_btn.setEnabled(True)

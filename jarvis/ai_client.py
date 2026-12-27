@@ -160,22 +160,32 @@ class JarvisAIClient:
         s_policy = getattr(self.config, "sandbox_policy", "workspace_write")
         ptc_hint = " Use run_python_ptc to batch multiple file/grep/shell steps in one call." if h_mode == "ptc" else ""
         if is_local:
-            agent = " | AGENT: SEE->THINK->WONDER->DO in a loop until ALL steps are done; never stop early." if getattr(self.config, "agent_mode", False) else ""
-            base = f"{self.config.system_prompt.strip()[:140]}{agent}\nScope: {scope} | Mode: {h_mode} ({s_policy}).{ptc_hint}"
+            agent = " | AGENT: SEE->THINK->WONDER->DO until ALL steps done." if getattr(self.config, "agent_mode", False) else ""
+            base = (
+                f"{self.config.system_prompt.strip()[:120]}{agent}\n"
+                f"Scope: {scope} | Mode: {h_mode}. Prefer Skydive mouse/keys over shell.{ptc_hint}"
+            )
         else:
             agent = (
                 " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step of the user's request. "
-                "2) Loop SEE -> THINK -> WONDER -> DO: never stop at Windows Search/Spotlight—press Enter or click to open the app, "
-                "wait_seconds(1.5), capture_screen to verify, then finish all remaining steps (e.g. Ctrl+N, type_text, Ctrl+S save, F5 run). "
-                "3) If ANY bug, error, or traceback appears, diagnose and fix it yourself and re-test until it succeeds. "
-                "4) Update update_task_plan until EVERY step is 'done'. NEVER output a progress report or ask the user to say 'go' or 'continue'."
+                "2) Loop SEE -> THINK -> WONDER -> DO using Skydive visual mouse/keyboard (capture_screen -> click_mouse / type_text / press_hotkey) "
+                "and direct tools (launch_app, open_website, read_file, write_file, edit_file). "
+                "Avoid run_shell/PowerShell unless a task truly requires shell commands. "
+                "3) If ANY bug or error appears, fix and re-test until it succeeds. "
+                "4) Update update_task_plan until EVERY step is 'done'. Never ask the user to say 'go'."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
+            wa_note = (
+                " | WA AUTO MODE ON: Open WhatsApp, click Unread, reply politely to every unreplied message, and verify checkmarks."
+                if getattr(self.config, "whatsapp_auto_mode", False)
+                else ""
+            )
             base = (
-                f"{self.config.system_prompt.strip()}{agent}\n"
+                f"{self.config.system_prompt.strip()}{agent}{wa_note}\n"
                 f"Scope: {scope} | Mode: {h_mode}/{s_policy}.{ptc_hint} "
-                f"Verify screen; confirm deletes/sends; use grep_search, edit_file, run_shell."
+                f"Use Skydive visual control (capture_screen + mouse/keyboard/hotkeys) instead of PowerShell whenever possible. "
+                f"Respect your user; no permission needed inside workspace/Second Brain files."
             )
         style = (
             "\nStyle: Reply in 1 short direct sentence only. Zero filler, zero fluff, no greetings, "

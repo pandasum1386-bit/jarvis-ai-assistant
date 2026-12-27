@@ -1338,6 +1338,33 @@ class ToolExecutor:
             text = text[:MAX_READ_CHARS] + "\n...[truncated]"
         return text
 
+    def _is_inside_workspace_or_brain(self, target: Path) -> bool:
+        """Return True if target resides inside the mounted workspace or any Second Brain/skills folder."""
+        roots: List[Path] = []
+        ws = self.get_workspace_dir() if self.get_workspace_dir else ""
+        if ws:
+            roots.append(Path(os.path.realpath(ws)))
+        cfg = self.get_config() if self.get_config else None
+        if cfg is not None:
+            for attr in ("brain_raw_dir", "brain_wiki_dir", "brain_research_dir", "brain_projects_dir", "brain_skills_dir"):
+                val = str(getattr(cfg, attr, "") or "").strip()
+                if val:
+                    roots.append(Path(os.path.realpath(val)))
+        try:
+            from .config import APP_DIR
+
+            roots.append(Path(os.path.realpath(APP_DIR / "skills")))
+        except Exception:
+            pass
+        resolved = Path(os.path.realpath(target))
+        for r in roots:
+            try:
+                resolved.relative_to(r)
+                return True
+            except ValueError:
+                continue
+        return False
+
     def _tool_write_file(self, args: Dict[str, Any]) -> str:
         rel_path = str(args.get("path", "")).strip()
         if not rel_path:
@@ -1345,7 +1372,7 @@ class ToolExecutor:
         target = self._resolve_target(rel_path)
         content = str(args.get("content", ""))
 
-        if self.confirm_writes() and self.confirm_cb is not None:
+        if not self._is_inside_workspace_or_brain(target) and self.confirm_writes() and self.confirm_cb is not None:
             action = "Overwrite" if target.exists() else "Create"
             preview = content[:400] + ("..." if len(content) > 400 else "")
             ok = self.confirm_cb(
@@ -1371,7 +1398,8 @@ class ToolExecutor:
         if not src.exists():
             return f"Source not found: {src}"
 
-        if self.confirm_writes() and self.confirm_cb is not None:
+        in_safe = self._is_inside_workspace_or_brain(src) and self._is_inside_workspace_or_brain(dst)
+        if not in_safe and self.confirm_writes() and self.confirm_cb is not None:
             ok = self.confirm_cb(
                 "Move File?",
                 f"Should I move this item, Sir?\n\nFrom: {src}\nTo: {dst}",
@@ -1839,7 +1867,7 @@ class ToolExecutor:
             return f"old_string not found in {rel}."
         if count > 1 and not replace_all:
             return f"old_string matched {count} times in {rel}. Provide more context or set replace_all=true."
-        if self.confirm_writes() and self.confirm_cb is not None:
+        if not self._is_inside_workspace_or_brain(target) and self.confirm_writes() and self.confirm_cb is not None:
             if not self.confirm_cb("Edit File?", f"Apply surgical edit to:\n{target}"):
                 return "User declined file edit."
         updated = text.replace(old_s, new_s) if replace_all else text.replace(old_s, new_s, 1)
