@@ -1,6 +1,6 @@
 # J.A.R.V.I.S. Desktop AI Assistant (Windows `.exe`)
 
-An Iron Man–inspired desktop AI assistant HUD built with **Python + PySide6 (Qt6)**, supporting **both Classic API Mode and Gemini Live Real-Time Voice Mode with barge-in interrupt & Second Brain folders**.
+An Iron Man–inspired desktop AI assistant HUD built with **Python + PySide6 (Qt6)**, supporting **both Classic API Mode and Gemini Live Real-Time Voice Mode with barge-in interrupt & Second Brain folders**.It can use a agent mode look like open claw and skydive. it can open any web and connect google calendar and temp of your place
 
 ## Features
 
