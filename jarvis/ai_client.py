@@ -183,14 +183,9 @@ class JarvisAIClient:
             )
             base = (
                 f"{self.config.system_prompt.strip()}{agent}{wa_note}\n"
-                f"Scope: {scope} | Mode: {h_mode}/{s_policy}.{ptc_hint} "
-                f"Use Skydive visual control (capture_screen + mouse/keyboard/hotkeys) instead of PowerShell whenever possible. "
-                f"Respect your user; no permission needed inside workspace/Second Brain files."
+                f"Scope:{scope}|{h_mode}/{s_policy}.{ptc_hint} Skydive mouse/keys>shell."
             )
-        style = (
-            "\nStyle: Reply in 1 short direct sentence only. Zero filler, zero fluff, no greetings, "
-            "and minimal punctuation (only pause where necessary)."
-        )
+        style = "\nStyle: 1 short sentence, zero fluff, minimal punctuation."
         return (
             f"{base}{style}"
             f"{('\n' + context_block) if context_block else ''}"

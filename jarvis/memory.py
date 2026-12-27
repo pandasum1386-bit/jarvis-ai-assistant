@@ -475,13 +475,9 @@ def build_context_block(cfg: JarvisConfig, compact: bool = False) -> str:
 
     skills = discover_skills(cfg)
     if skills:
-        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[: (4 if compact else 16)]))
+        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[: (4 if compact else 8)]))
 
     if not compact:
-        parts.append(
-            "[CoreRules] You are the best AI for your user—always respect him. "
-            "Prefer Skydive visual mouse/keyboard & direct tools over PowerShell/run_shell. "
-            "Inside workspace & Second Brain folders, manage files directly without asking permission."
-        )
+        parts.append("[Rules] Best AI; respect user. Skydive>shell. No prompt in workspace/brain.")
 
     return "\n".join(parts)
