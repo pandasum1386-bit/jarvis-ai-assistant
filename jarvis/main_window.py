@@ -929,23 +929,22 @@ class JarvisMainWindow(QMainWindow):
         grid = QGridLayout()
         grid.setSpacing(4)
 
-        self.agent_mode_btn = QPushButton("AGENT: OFF")
+        self.agent_mode_btn = QPushButton("AGENT MODE: OFF")
+        self.agent_mode_btn.setToolTip(
+            "Unified approval button: turns ON Agent Mode + Skydive visual mouse/keyboard + Full PC Access"
+        )
         self.agent_mode_btn.clicked.connect(self._toggle_agent_mode)
-        self.scope_btn = QPushButton("SCOPE: FOLDER")
-        self.scope_btn.clicked.connect(self._toggle_full_pc_scope)
-        grid.addWidget(self.agent_mode_btn, 0, 0)
-        grid.addWidget(self.scope_btn, 0, 1)
+        grid.addWidget(self.agent_mode_btn, 0, 0, 1, 2)
 
         self.watch_btn = QPushButton("SMART WATCH: ON")
         self.watch_btn.clicked.connect(self._toggle_screen_watch)
-        grid.addWidget(self.watch_btn, 1, 0, 1, 2)
-
-        self.pc_control_btn = QPushButton("PC CURSOR: OFF")
-        self.pc_control_btn.clicked.connect(self._toggle_pc_control)
         test_cur_btn = QPushButton("TEST FX")
         test_cur_btn.clicked.connect(self._demo_blue_cursor)
-        grid.addWidget(self.pc_control_btn, 2, 0)
-        grid.addWidget(test_cur_btn, 2, 1)
+        grid.addWidget(self.watch_btn, 1, 0)
+        grid.addWidget(test_cur_btn, 1, 1)
+
+        self.scope_btn = None
+        self.pc_control_btn = None
 
         mount_btn = QPushButton("MOUNT FOLDER")
         mount_btn.clicked.connect(self._choose_workspace)
@@ -1555,36 +1554,39 @@ class JarvisMainWindow(QMainWindow):
         self._sync_watch_ui()
 
     def _toggle_agent_mode(self) -> None:
-        self.config.agent_mode = not self.config.agent_mode
-        if self.config.agent_mode and not self.config.allow_pc_control:
-            self.config.allow_pc_control = True
-        save_config(self.config)
-        state = "ON" if self.config.agent_mode else "OFF"
-        self._append_tool_log("agent_mode", f"Autonomous Agent Mode set to {state}")
-        self._sync_watch_ui()
-        if self.config.agent_mode:
-            self._speak_any_text("Agent mode opened, Sir.")
-
-    def _toggle_full_pc_scope(self) -> None:
-        if not self.config.full_pc_access:
+        all_on = bool(self.config.agent_mode and self.config.full_pc_access and self.config.allow_pc_control)
+        if not all_on:
             ans = QMessageBox.question(
                 self,
-                "Enable Full PC Access?",
-                "Allow J.A.R.V.I.S. to find, read, create, edit, and move files anywhere on your PC?\n\n"
-                "Hard safety locks remain ON:\n"
-                "• Deleting ANY file ALWAYS asks confirmation.\n"
-                "• Sending ANY file/message to a human or bot ALWAYS requires your Security Password.",
+                "Enable Agent Mode (Skydive + Full PC)?",
+                "Allow J.A.R.V.I.S. to work autonomously like OpenAI Skydive?\n\n"
+                "This enables together:\n"
+                "• Autonomous Agent Mode (loop until task is done)\n"
+                "• Skydive Visual Mouse & Keyboard Control\n"
+                "• Full PC Access\n\n"
+                "Press Cancel or hit Esc twice anytime to stop.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
+            self.config.agent_mode = True
             self.config.full_pc_access = True
+            self.config.allow_pc_control = True
+            self.config.virtual_cursor_only = False
+            self._append_tool_log("agent_mode", "AGENT MODE (Skydive + Full PC) set to ON")
         else:
+            self.config.agent_mode = False
             self.config.full_pc_access = False
+            self.config.allow_pc_control = False
+            self._append_tool_log("agent_mode", "AGENT MODE (Skydive + Full PC) set to OFF")
         save_config(self.config)
-        self._append_tool_log("scope", "FULL PC ACCESS" if self.config.full_pc_access else "WORKSPACE FOLDER ONLY")
         self._sync_watch_ui()
+        if self.config.agent_mode:
+            self._speak_any_text("Agent mode opened, Sir.")
+
+    def _toggle_full_pc_scope(self) -> None:
+        self._toggle_agent_mode()
 
     def _password_from_worker(self, title: str, message: str) -> str:
         self._password_event.clear()
@@ -1604,13 +1606,7 @@ class JarvisMainWindow(QMainWindow):
         self._password_event.set()
 
     def _toggle_pc_control(self) -> None:
-        self.config.allow_pc_control = not self.config.allow_pc_control
-        if self.config.allow_pc_control:
-            self.config.virtual_cursor_only = False
-        save_config(self.config)
-        state = "ON" if self.config.allow_pc_control else "OFF"
-        self._append_tool_log("pc_control", f"Real mouse & keyboard control set to {state}")
-        self._sync_watch_ui()
+        self._toggle_agent_mode()
 
     def _demo_blue_cursor(self) -> None:
         """Preview the dedicated blue AI cursor glide, click ripples, and live typing pill."""
@@ -1674,10 +1670,11 @@ class JarvisMainWindow(QMainWindow):
             else ""
         )
         if getattr(self, "agent_mode_btn", None) is not None:
-            self.agent_mode_btn.setText("AGENT: ON" if agent_on else "AGENT: OFF")
+            all_on = bool(agent_on and full_pc and self.config.allow_pc_control)
+            self.agent_mode_btn.setText("AGENT MODE: ON (SKYDIVE)" if all_on else ("AGENT MODE: ON" if agent_on else "AGENT MODE: OFF"))
             self.agent_mode_btn.setStyleSheet(
                 "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
-                if agent_on
+                if (all_on or agent_on)
                 else ""
             )
         if getattr(self, "agent_task_bar", None) is not None:
@@ -2849,8 +2846,7 @@ class JarvisMainWindow(QMainWindow):
             return True
         if cmd == "/goal" and arg:
             self.config.agent_mode = True
-            self.agent_mode_btn.setText("AGENT: ON")
-            self.agent_task_bar.setVisible(True)
+            self._sync_watch_ui()
             save_config(self.config)
             self._dispatch_user_prompt(arg)
             return True
