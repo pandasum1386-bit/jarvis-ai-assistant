@@ -94,9 +94,14 @@ class TestToolsAndSandbox(unittest.TestCase):
                 capture_screen_cb=lambda m: ("AAA", f"monitor {m}"),
                 confirm_cb=confirm_deny,
             )
+            # Inside mounted workspace, writes require no confirmation prompt
             res = exec_deny.execute("write_file", {"path": "sub/hello.txt", "content": "Jarvis"})
-            self.assertIn("CANCELLED", res)
-            self.assertFalse((ws / "sub/hello.txt").exists())
+            self.assertIn("Saved", res)
+            self.assertTrue((ws / "sub/hello.txt").exists())
+            # Deletes still respect confirmation callback
+            del_res = exec_deny.execute("delete_file", {"path": "sub/hello.txt"})
+            self.assertIn("CANCELLED", del_res)
+            self.assertTrue((ws / "sub/hello.txt").exists())
 
             exec_allow = ToolExecutor(
                 get_workspace_dir=lambda: str(ws),
