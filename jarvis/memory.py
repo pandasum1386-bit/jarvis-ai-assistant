@@ -475,6 +475,6 @@ def build_context_block(cfg: JarvisConfig, compact: bool = False) -> str:
 
     skills = discover_skills(cfg)
     if skills:
-        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[: (6 if compact else 16)]))
+        parts.append("[Skills] " + ", ".join(n for n, _d, _p in skills[: (4 if compact else 16)]))
 
     return "\n".join(parts)
