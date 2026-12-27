@@ -54,8 +54,11 @@ class AICursorOverlay(QWidget):
         self._cur_y: float = 320.0
         self._start_x: float = self._cur_x
         self._start_y: float = self._cur_y
+        self._ctrl_x: float = self._cur_x
+        self._ctrl_y: float = self._cur_y
         self._target_x: float = self._cur_x
         self._target_y: float = self._cur_y
+        self._trail: list[tuple[float, float]] = []
         self._move_t: float = 1.0
         self._move_duration_ms: float = 420.0
         self._ripple_t: float = 1.0
@@ -65,6 +68,8 @@ class AICursorOverlay(QWidget):
         self._dragging_active: bool = False
         self._blink_phase: float = 0.0
         self._idle_ticks: int = 0
+        self._opacity: float = 1.0
+        self._fade_mode: str = ""  # "", "in", or "out"
 
         flags = (
             Qt.WindowType.FramelessWindowHint
@@ -89,7 +94,27 @@ class AICursorOverlay(QWidget):
 
     def _auto_hide(self) -> None:
         self._typing_active = False
-        self.hide()
+        self._fade_mode = "out"
+        if not self._anim_timer.isActive():
+            self._anim_timer.start()
+
+    def _plan_curve(self, sx: float, sy: float, tx: float, ty: float) -> None:
+        """Compute a subtle Skydive-style curved quadratic Bezier control point."""
+        self._start_x, self._start_y = sx, sy
+        self._target_x, self._target_y = tx, ty
+        dx, dy = tx - sx, ty - sy
+        dist = math.hypot(dx, dy)
+        if dist > 6.0:
+            # Gentle perpendicular bow proportional to travel distance
+            bow = max(12.0, min(58.0, dist * 0.14))
+            nx, ny = -dy / dist, dx / dist
+            self._ctrl_x = (sx + tx) * 0.5 + nx * bow
+            self._ctrl_y = (sy + ty) * 0.5 + ny * bow
+            self._move_duration_ms = max(280.0, min(780.0, dist * 0.78))
+            self._move_t = 0.0
+        else:
+            self._ctrl_x, self._ctrl_y = tx, ty
+            self._move_t = 1.0
 
     def show_action(
         self,
@@ -99,7 +124,7 @@ class AICursorOverlay(QWidget):
         click: str = "",
         auto_hide_ms: int = 7500,
     ) -> None:
-        """Glide the dedicated blue AI cursor to (x, y) and show its live action/typing caption."""
+        """Glide the dedicated blue AI cursor along a curved Skydive path to (x, y) with smooth fades."""
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
@@ -113,30 +138,23 @@ class AICursorOverlay(QWidget):
         self._resize_for_label()
 
         if not self.isVisible():
-            # Always start from a subtle nearby offset so the user sees the cursor arrive smoothly!
-            self._cur_x = max(24.0, float(x) - 110.0)
-            self._cur_y = max(24.0, float(y) - 65.0)
-            self._start_x = self._cur_x
-            self._start_y = self._cur_y
-            self._target_x = float(x)
-            self._target_y = float(y)
-            self._move_duration_ms = 340.0
-            self._move_t = 0.0
+            # Glide in smoothly from last remembered position (never teleport!)
+            sx = self._cur_x if math.hypot(self._cur_x - x, self._cur_y - y) > 24.0 else max(24.0, float(x) - 160.0)
+            sy = self._cur_y if math.hypot(self._cur_x - x, self._cur_y - y) > 24.0 else max(24.0, float(y) - 90.0)
+            self._cur_x, self._cur_y = sx, sy
+            self._trail = [(sx, sy)]
+            self._plan_curve(sx, sy, float(x), float(y))
+            self._opacity = 0.08
+            self._fade_mode = "in"
+            self.setWindowOpacity(self._opacity)
             self.move(int(self._cur_x - self.ORIGIN_X), int(self._cur_y - self.ORIGIN_Y))
             self.show()
             self.raise_()
             _force_win32_topmost(self)
         else:
-            self._start_x = self._cur_x
-            self._start_y = self._cur_y
-            self._target_x = float(x)
-            self._target_y = float(y)
-            dist = math.hypot(self._target_x - self._start_x, self._target_y - self._start_y)
-            if dist > 4.0:
-                self._move_duration_ms = max(220.0, min(680.0, dist * 0.72))
-                self._move_t = 0.0
-            else:
-                self._move_t = 1.0
+            if self._fade_mode == "out" or self._opacity < 1.0:
+                self._fade_mode = "in"
+            self._plan_curve(self._cur_x, self._cur_y, float(x), float(y))
             self.raise_()
             _force_win32_topmost(self)
 
@@ -160,7 +178,7 @@ class AICursorOverlay(QWidget):
             self._hide_timer.start(auto_hide_ms)
         else:
             self._hide_timer.stop()
-        self.repaint()
+        self.update()
 
     def _resize_for_label(self) -> None:
         font = QFont("Consolas", 9, QFont.Weight.Bold)
@@ -174,13 +192,34 @@ class AICursorOverlay(QWidget):
         moving = self._move_t < 1.0
         rippling = self._ripple_t < 1.0
 
+        if self._fade_mode == "in":
+            self._opacity = min(1.0, self._opacity + dt / 180.0)
+            self.setWindowOpacity(self._opacity)
+            if self._opacity >= 1.0:
+                self._fade_mode = ""
+        elif self._fade_mode == "out":
+            self._opacity = max(0.0, self._opacity - dt / 380.0)
+            self.setWindowOpacity(self._opacity)
+            if self._opacity <= 0.0:
+                self._fade_mode = ""
+                self._trail.clear()
+                self.hide()
+                self._anim_timer.stop()
+                return
+
         if moving:
             self._move_t = min(1.0, self._move_t + dt / self._move_duration_ms)
             t = self._move_t
             ease = 4 * t * t * t if t < 0.5 else 1 - pow(-2 * t + 2, 3) / 2
-            self._cur_x = self._start_x + (self._target_x - self._start_x) * ease
-            self._cur_y = self._start_y + (self._target_y - self._start_y) * ease
+            omt = 1.0 - ease
+            self._cur_x = omt * omt * self._start_x + 2 * omt * ease * self._ctrl_x + ease * ease * self._target_x
+            self._cur_y = omt * omt * self._start_y + 2 * omt * ease * self._ctrl_y + ease * ease * self._target_y
+            self._trail.append((self._cur_x, self._cur_y))
+            if len(self._trail) > 10:
+                self._trail = self._trail[-10:]
             self.move(int(self._cur_x - self.ORIGIN_X), int(self._cur_y - self.ORIGIN_Y))
+        elif self._trail:
+            self._trail.pop(0)
 
         if rippling:
             # 720ms ripple so click animations are clearly visible to the human eye
@@ -190,7 +229,7 @@ class AICursorOverlay(QWidget):
         self._blink_phase = (self._blink_phase + 0.16) % (math.pi * 2)
         self.update()
 
-        if not moving and not rippling and not self._typing_active:
+        if not moving and not rippling and not self._typing_active and not self._trail and not self._fade_mode:
             self._idle_ticks += 1
             if self._idle_ticks > 16:
                 self._anim_timer.stop()
@@ -201,6 +240,19 @@ class AICursorOverlay(QWidget):
 
         ox, oy = float(self.ORIGIN_X), float(self.ORIGIN_Y)
         pulse = (math.sin(self._blink_phase) + 1.0) * 0.5
+
+        # 0. Skydive glowing motion trail behind the moving tip
+        if len(self._trail) > 1:
+            n = len(self._trail)
+            for idx, (tx, ty) in enumerate(self._trail[:-1]):
+                frac = (idx + 1) / n
+                lx = ox + (tx - self._cur_x)
+                ly = oy + (ty - self._cur_y)
+                if 0 <= lx <= self.width() and 0 <= ly <= self.height():
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QColor(0, 229, 255, int(frac * 115)))
+                    r = 1.8 + frac * 3.8
+                    painter.drawEllipse(QPointF(lx, ly), r, r)
 
         # 1. Always-on subtle Cyberpunk J.A.R.V.I.S. dual rotating targeting reticle at tip (ox, oy)
         painter.save()

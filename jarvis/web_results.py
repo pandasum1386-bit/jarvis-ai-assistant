@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import webbrowser
 from typing import Any, Dict, List
 
@@ -248,18 +249,27 @@ class WebResultsWindow(QWidget):
 
         parts: List[str] = []
         for r in payload.get("results") or []:
-            title = html.escape(str(r.get("title", "")))
-            url = html.escape(str(r.get("url", "")), quote=True)
-            snippet = html.escape(str(r.get("snippet", "")))
+            title = html.escape(" ".join(str(r.get("title", "")).split()))
+            raw_url = str(r.get("url", "")).strip()
+            url = html.escape(raw_url, quote=True)
+            domain = html.escape(re.sub(r"^https?://(?:www\.)?", "", raw_url).split("/")[0]) if raw_url else ""
+            snippet = html.escape(" ".join(str(r.get("snippet", "")).split())[:220])
+            if not title:
+                continue
             parts.append(
-                f"<p style='margin:0 0 10px 0'><a href='{url}' style='color:#7fe9ff;font-weight:bold;"
-                f"text-decoration:none'>{title}</a><br><span style='color:#7aa9b8;font-size:10px'>{url}</span>"
-                f"<br>{snippet}</p>"
+                f"<div style='margin:0 0 10px 0;padding:7px 9px;background:rgba(8,32,52,165);"
+                f"border:1px solid rgba(56,190,245,85);border-radius:6px'>"
+                f"<a href='{url}' style='color:#7fe9ff;font-weight:bold;text-decoration:none;font-size:12px'>{title}</a>"
+                + (f"<br><span style='color:#69b8d4;font-size:10px'>{domain}</span>" if domain else "")
+                + (f"<br><span style='color:#d8f4ff;font-size:11px'>{snippet}</span>" if snippet else "")
+                + "</div>"
             )
         text = str(payload.get("text", "")).strip()
         if text:
-            safe = html.escape(text[:6000]).replace("\n", "<br>")
-            parts.append(f"<p style='color:#d8f6ff'>{safe}</p>")
+            # Collapse excessive blank lines & noisy spacing
+            cleaned = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text))
+            safe = html.escape(cleaned[:4000]).replace("\n", "<br>")
+            parts.append(f"<div style='color:#d8f6ff;font-size:11px;line-height:1.45'>{safe}</div>")
         if not parts:
             safe_q = html.escape(query or "Web Result")
             safe_u = html.escape(self._primary_url or "", quote=True)

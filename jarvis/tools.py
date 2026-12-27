@@ -740,6 +740,28 @@ def open_url_in_preferred_browser(url: str, browser_choice: str = "default") -> 
             r"C:\Program Files\Opera\opera.exe",
         ],
     }
+    exe_names = {
+        "chrome": "chrome.exe",
+        "edge": "msedge.exe",
+        "firefox": "firefox.exe",
+        "brave": "brave.exe",
+        "opera": "opera.exe",
+    }
+    if sys.platform.startswith("win") and choice in exe_names:
+        try:
+            import winreg
+
+            for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                try:
+                    with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_names[choice]}") as k:
+                        reg_path, _ = winreg.QueryValueEx(k, None)
+                        if reg_path and os.path.isfile(reg_path):
+                            subprocess.Popen([reg_path, url])
+                            return
+                except OSError:
+                    continue
+        except Exception:
+            pass
     for cand in exe_candidates.get(choice, []):
         found = shutil.which(cand) or (cand if os.path.isfile(cand) else None)
         if found:
@@ -976,7 +998,7 @@ class ToolExecutor:
     _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
     def _fetch_image_bytes(self, urls: List[str], limit: int = 6) -> List[Dict[str, Any]]:
-        """Download small image thumbnails (worker thread) for the Web Results window."""
+        """Download image thumbnails (worker thread) for the Web Results window."""
         out: List[Dict[str, Any]] = []
         for src in urls:
             if len(out) >= limit:
@@ -986,21 +1008,28 @@ class ToolExecutor:
                     continue
                 if src.lower().endswith(".svg"):
                     continue
-                r = requests.get(src, timeout=5, headers={"User-Agent": self._UA, "Accept": "image/*,*/*;q=0.8"})
+                parsed = urllib.parse.urlparse(src)
+                referer = f"{parsed.scheme}://{parsed.netloc}/" if parsed.netloc else ""
+                hdrs = {"User-Agent": self._UA, "Accept": "image/avif,image/webp,image/*,*/*;q=0.8"}
+                if referer:
+                    hdrs["Referer"] = referer
+                r = requests.get(src, timeout=6, headers=hdrs)
                 ctype = r.headers.get("content-type", "").lower()
-                if r.ok and r.content and len(r.content) < 3_500_000 and ("image" in ctype or not ctype) and "svg" not in ctype:
+                if r.ok and r.content and 1500 <= len(r.content) < 4_000_000 and ("image" in ctype or not ctype) and "svg" not in ctype:
                     out.append({"src": src, "data": r.content})
             except Exception:
                 continue
         return out
 
     def _search_image_urls(self, query: str, limit: int = 8) -> List[str]:
-        """Fetch reliable image/graph URLs from Wikimedia Commons, Wikipedia, and Bing Images."""
+        """Fetch reliable image/graph URLs from Wikimedia Commons, Wikipedia, Bing Images, and DuckDuckGo Images."""
         seen: List[str] = []
         q_enc = urllib.parse.quote_plus(query)
 
         def _add(u: str) -> None:
             u = html.unescape((u or "").strip())
+            if u.startswith("//"):
+                u = "https:" + u
             if u.startswith("http") and not u.lower().endswith(".svg") and u not in seen:
                 seen.append(u)
 
@@ -1044,16 +1073,40 @@ class ToolExecutor:
                 r = requests.get(
                     f"https://www.bing.com/images/search?q={q_enc}&form=HDRSC2",
                     timeout=5,
-                    headers={"User-Agent": self._UA},
+                    headers={"User-Agent": self._UA, "Referer": "https://www.bing.com/"},
                 )
                 if r.ok:
                     for pat in (
                         r"turl&quot;:&quot;(https?://[^&]+?)&quot;",
                         r'"turl":"(https?://[^"]+)"',
                         r"murl&quot;:&quot;(https?://[^&]+?)&quot;",
+                        r'"murl":"(https?://[^"]+)"',
                     ):
                         for t in re.findall(pat, r.text):
                             _add(t)
+                            if len(seen) >= limit:
+                                break
+            except Exception:
+                pass
+
+        # 4) DuckDuckGo Images fallback
+        if len(seen) < limit:
+            try:
+                r0 = requests.get(
+                    f"https://duckduckgo.com/?q={q_enc}&iax=images&ia=images",
+                    timeout=5,
+                    headers={"User-Agent": self._UA},
+                )
+                vm = re.search(r"vqd=([0-9-]+)", r0.text) if r0.ok else None
+                if vm:
+                    r1 = requests.get(
+                        f"https://duckduckgo.com/i.js?l=us-en&o=json&q={q_enc}&vqd={vm.group(1)}",
+                        timeout=5,
+                        headers={"User-Agent": self._UA, "Referer": "https://duckduckgo.com/"},
+                    )
+                    if r1.ok:
+                        for item in (r1.json().get("results") or [])[:8]:
+                            _add(str(item.get("thumbnail") or item.get("image") or ""))
                             if len(seen) >= limit:
                                 break
             except Exception:
@@ -1179,7 +1232,9 @@ class ToolExecutor:
         self._emit_cursor(int(sw * 0.45), int(sh * 0.18), f"正在 {engine} 搜尋：{query[:28]}", "left")
         show_window = self.on_web_results is not None
         if not show_window:
-            webbrowser.open(url, new=0)
+            cfg = self.get_config() if self.get_config else None
+            browser_choice = getattr(cfg, "preferred_browser", "default") if cfg else "default"
+            open_url_in_preferred_browser(url, browser_choice)
 
         results = self._fetch_search_results(query, encoded)
         snippets = [
@@ -1210,6 +1265,10 @@ class ToolExecutor:
         deny = self._check_web_allowed(url)
         if deny:
             return f"DENIED: {deny}"
+        from .pc_control import get_screen_size
+
+        sw, sh = get_screen_size()
+        self._emit_cursor(int(sw * 0.55), int(sh * 0.25), f"正在讀取網頁：{url[:34]}", "left")
         resp = requests.get(
             url,
             timeout=15,
