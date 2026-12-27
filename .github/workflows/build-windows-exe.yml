@@ -39,24 +39,25 @@ jobs:
         with:
           name: JARVIS-Windows-EXE
           path: dist/JARVIS.exe
+          retention-days: 2
 
       - name: Upload Antigravity.exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: Antigravity-Windows-EXE
           path: dist/Antigravity.exe
+          retention-days: 2
 
-      - name: Stage complete package (EXEs + iPhone PWA + Guides)
+      - name: Stage lightweight guides & iPhone PWA
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path package/iPhone_PWA | Out-Null
-          Copy-Item dist/JARVIS.exe package/JARVIS.exe
-          Copy-Item dist/Antigravity.exe package/Antigravity.exe
           Copy-Item -Recurse docs/* package/iPhone_PWA/
           Copy-Item -Recurse guides package/guides
 
-      - name: Upload Complete ZIP Package
+      - name: Upload Guides & iPhone PWA
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Complete-Package
+          name: JARVIS-Guides-And-PWA
           path: package/
+          retention-days: 7
