@@ -568,6 +568,69 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": [],
         },
     },
+    {
+        "name": "github_cli",
+        "description": (
+            "Run GitHub CLI (gh) commands to connect to GitHub: check auth status, list/view repos, "
+            "inspect GitHub Actions runs & failed build logs, PRs, issues, and releases."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "args": {
+                    "type": "string",
+                    "description": "Arguments for gh (without leading 'gh'), e.g. 'run list --limit 5', 'run view 12345 --log-failed', 'repo list', 'auth status'.",
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "Optional working directory (defaults to mounted workspace or JARVIS app folder).",
+                },
+            },
+            "required": ["args"],
+        },
+    },
+    {
+        "name": "git_command",
+        "description": (
+            "Run git commands inside the mounted workspace or JARVIS repository: status, diff, log, pull, "
+            "branch, add, commit, push, checkout. Confirms destructive commands (force-push, reset --hard)."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "args": {
+                    "type": "string",
+                    "description": "Arguments for git (without leading 'git'), e.g. 'status --short', 'diff', 'log -n 5 --oneline', 'add -A', 'commit -m \"fix\"', 'push origin main'.",
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "Optional repo directory (defaults to mounted workspace or JARVIS app folder).",
+                },
+            },
+            "required": ["args"],
+        },
+    },
+    {
+        "name": "self_diagnose_and_test",
+        "description": (
+            "Self-debug JARVIS or any Python repo: runs py_compile syntax checks and unittest suite, "
+            "returning exit status and exact failure tracebacks so you can fix bugs and re-verify."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "description": "Optional unittest filename pattern (default 'test_*.py').",
+                },
+                "cwd": {
+                    "type": "string",
+                    "description": "Optional repo directory (defaults to mounted workspace or JARVIS app folder).",
+                },
+            },
+            "required": [],
+        },
+    },
 ]
 
 
@@ -1959,5 +2022,128 @@ class ToolExecutor:
         secs = max(0.3, min(10.0, float(args.get("seconds", 1.5) or 1.5)))
         _time.sleep(secs)
         return f"Waited {secs:.1f}s. Call capture_screen to inspect the updated screen."
+
+    def _resolve_repo_cwd(self, raw_cwd: str) -> str:
+        explicit = (raw_cwd or "").strip()
+        if explicit and Path(explicit).is_dir():
+            return explicit
+        ws = self.get_workspace_dir() if self.get_workspace_dir else ""
+        if ws and Path(ws).is_dir():
+            return ws
+        return str(Path(__file__).resolve().parent.parent)
+
+    def _tool_github_cli(self, args: Dict[str, Any]) -> str:
+        import shlex
+
+        raw = str(args.get("args", "") or "").strip()
+        if not raw:
+            return "ERROR: gh args cannot be empty (e.g. 'run list --limit 5')."
+        if raw.lower().startswith("gh "):
+            raw = raw[3:].strip()
+        low = raw.lower()
+        if any(bad in low for bad in ("repo delete", "delete-branch", "gist delete", "secret delete", "auth logout")):
+            if self.confirm_cb and not self.confirm_cb("Confirm GitHub Action", f"Run: gh {raw}"):
+                return "Cancelled by user."
+        cwd = self._resolve_repo_cwd(str(args.get("cwd", "")))
+        try:
+            parts = shlex.split(raw, posix=not sys.platform.startswith("win"))
+            proc = subprocess.run(
+                ["gh"] + parts,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+            )
+            out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+            out = out.strip() or "(no output)"
+            return f"[exit {proc.returncode} | cwd={cwd}]\n{out[:7500]}"
+        except FileNotFoundError:
+            return "ERROR: GitHub CLI ('gh') is not installed or not on PATH. Install from https://cli.github.com/ and run 'gh auth login'."
+        except subprocess.TimeoutExpired:
+            return "ERROR: gh command timed out after 45s."
+        except Exception as exc:
+            return f"ERROR running gh: {exc}"
+
+    def _tool_git_command(self, args: Dict[str, Any]) -> str:
+        import shlex
+
+        raw = str(args.get("args", "") or "").strip()
+        if not raw:
+            return "ERROR: git args cannot be empty (e.g. 'status --short')."
+        if raw.lower().startswith("git "):
+            raw = raw[4:].strip()
+        low = raw.lower()
+        if any(bad in low for bad in ("--force", " -f ", "reset --hard", "clean -f", "branch -d", "rebase")):
+            if self.confirm_cb and not self.confirm_cb("Confirm Destructive Git Command", f"Run: git {raw}"):
+                return "Cancelled by user."
+        cwd = self._resolve_repo_cwd(str(args.get("cwd", "")))
+        try:
+            parts = shlex.split(raw, posix=not sys.platform.startswith("win"))
+            proc = subprocess.run(
+                ["git"] + parts,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=45,
+            )
+            out = (proc.stdout or "") + (("\n[stderr]\n" + proc.stderr) if proc.stderr else "")
+            out = out.strip() or "(no output)"
+            return f"[exit {proc.returncode} | cwd={cwd}]\n{out[:7500]}"
+        except FileNotFoundError:
+            return "ERROR: git is not installed or not on PATH."
+        except subprocess.TimeoutExpired:
+            return "ERROR: git command timed out after 45s."
+        except Exception as exc:
+            return f"ERROR running git: {exc}"
+
+    def _tool_self_diagnose_and_test(self, args: Dict[str, Any]) -> str:
+        cwd = Path(self._resolve_repo_cwd(str(args.get("cwd", ""))))
+        pattern = str(args.get("pattern", "test_*.py") or "test_*.py").strip()
+        py_files = [
+            str(p)
+            for p in sorted(cwd.rglob("*.py"))
+            if ".venv" not in p.parts and "node_modules" not in p.parts and "__pycache__" not in p.parts and "dist" not in p.parts and "build" not in p.parts
+        ]
+        compile_errors: List[str] = []
+        if py_files:
+            cproc = subprocess.run(
+                [sys.executable, "-m", "py_compile"] + py_files[:120],
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+            )
+            if cproc.returncode != 0:
+                compile_errors.append((cproc.stderr or cproc.stdout or "py_compile failed").strip())
+
+        test_out = "(no tests/ directory found)"
+        test_code = 0
+        tests_dir = cwd / "tests"
+        if tests_dir.is_dir():
+            tproc = subprocess.run(
+                [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern, "-v"],
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+            )
+            test_code = tproc.returncode
+            test_out = ((tproc.stdout or "") + "\n" + (tproc.stderr or "")).strip()
+
+        status = "PASS" if (not compile_errors and test_code == 0) else "FAIL"
+        report = [f"SELF-DIAGNOSE: {status} | cwd={cwd} | py_files={len(py_files)}"]
+        if compile_errors:
+            report.append("\n[SYNTAX ERRORS]\n" + "\n".join(compile_errors)[:2500])
+        report.append(f"\n[UNIT TESTS exit={test_code}]\n{test_out[:4800]}")
+        return "\n".join(report)
+
 
 
