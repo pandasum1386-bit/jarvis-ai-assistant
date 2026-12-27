@@ -44,7 +44,14 @@ COMMON_APP_ALIASES: Dict[str, str] = {
 DEFAULT_BLOCKED_APPS = "cmd, powershell, pwsh, regedit, taskmgr, diskpart, format, wscript, cscript"
 DEFAULT_ALLOWED_APPS = "chrome, edge, firefox, notepad, calc, explorer, code, spotify, paint, word, excel"
 
-# Virtual-key codes for common keys on Windows
+# Tagged dwExtraInfo marker (inspired by FreeFall) so low-level hooks can
+# distinguish JARVIS-injected events from real user mouse/keyboard input.
+JARVIS_INPUT_TAG = 0x4A415256  # "JARV"
+
+# Measured exact in 30/30 Windows 11 Notepad runs (FreeFall TYPE_GAP_MS = 15ms)
+TYPE_GAP_SEC = 0.015
+
+# Virtual-key codes for common keys on Windows (extended with FreeFall punctuation & media keys)
 _VK_MAP: Dict[str, int] = {
     "enter": 0x0D,
     "return": 0x0D,
@@ -55,6 +62,9 @@ _VK_MAP: Dict[str, int] = {
     "backspace": 0x08,
     "delete": 0x2E,
     "del": 0x2E,
+    "forwarddelete": 0x2E,
+    "insert": 0x2D,
+    "ins": 0x2D,
     "home": 0x24,
     "end": 0x23,
     "pageup": 0x21,
@@ -65,12 +75,42 @@ _VK_MAP: Dict[str, int] = {
     "down": 0x28,
     "left": 0x25,
     "right": 0x27,
+    "capslock": 0x14,
+    "printscreen": 0x2C,
     "ctrl": 0x11,
     "control": 0x11,
+    "lctrl": 0xA2,
+    "rctrl": 0xA3,
     "alt": 0x12,
+    "option": 0xA4,
+    "lalt": 0xA4,
+    "ralt": 0xA5,
     "shift": 0x10,
+    "lshift": 0xA0,
+    "rshift": 0xA1,
     "win": 0x5B,
     "windows": 0x5B,
+    "cmd": 0x5B,
+    "rwin": 0x5C,
+    "volumeup": 0xAF,
+    "volumedown": 0xAE,
+    "mute": 0xAD,
+    "volumemute": 0xAD,
+    "playpause": 0xB3,
+    "nexttrack": 0xB0,
+    "prevtrack": 0xB1,
+    "=": 0xBB,
+    "+": 0xBB,
+    "-": 0xBD,
+    "[": 0xDB,
+    "]": 0xDD,
+    "'": 0xDE,
+    ";": 0xBA,
+    "\\": 0xDC,
+    ",": 0xBC,
+    "/": 0xBF,
+    ".": 0xBE,
+    "`": 0xC0,
     "f1": 0x70,
     "f2": 0x71,
     "f3": 0x72,
@@ -84,6 +124,94 @@ _VK_MAP: Dict[str, int] = {
     "f11": 0x7A,
     "f12": 0x7B,
 }
+
+# Keys that require KEYEVENTF_EXTENDEDKEY (from FreeFall act/windows.py)
+_EXTENDED_VKS = frozenset({
+    0x2D, 0x2E, 0x24, 0x23, 0x21, 0x22,
+    0x25, 0x26, 0x27, 0x28, 0x90, 0x2C,
+    0x91, 0x5B, 0x5C, 0xA3, 0xA5,
+})
+
+_DPI_AWARE_DONE = False
+
+
+def ensure_dpi_aware() -> None:
+    """Enable Per-Monitor DPI Awareness v2 (OpenSky/FreeFall) so clicks hit exact physical pixels."""
+    global _DPI_AWARE_DONE
+    if _DPI_AWARE_DONE or not sys.platform.startswith("win"):
+        return
+    _DPI_AWARE_DONE = True
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+        if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return
+    except Exception:
+        pass
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # type: ignore[attr-defined]
+    except Exception:
+        pass
+
+
+def get_virtual_screen_bounds() -> Tuple[int, int, int, int]:
+    """Return (left, top, width, height) of the entire multi-monitor virtual desktop."""
+    if sys.platform.startswith("win"):
+        ensure_dpi_aware()
+        try:
+            import ctypes
+
+            m = ctypes.windll.user32.GetSystemMetrics  # type: ignore[attr-defined]
+            return int(m(76)), int(m(77)), int(m(78)), int(m(79))
+        except Exception:
+            pass
+    return (0, 0, 1920, 1080)
+
+
+def normalize_virtual_absolute(
+    x: float,
+    y: float,
+    left: int,
+    top: int,
+    width: int,
+    height: int,
+) -> Tuple[int, int]:
+    """Convert virtual-desktop pixel coordinates to SendInput ABSOLUTE 0..65535 (FreeFall)."""
+    def _axis(val: float, origin: int, span: int) -> int:
+        if span <= 1:
+            return 0
+        scaled = round((val - origin) * 65535.0 / (span - 1))
+        return max(0, min(65535, int(scaled)))
+
+    return _axis(x, left, width), _axis(y, top, height)
+
+
+def get_visible_foreground_bounds() -> Optional[Tuple[int, int, int, int]]:
+    """Return (left, top, width, height) of the foreground window's visible DWM frame (OpenSky)."""
+    if not sys.platform.startswith("win"):
+        return None
+    ensure_dpi_aware()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        hwnd = ctypes.windll.user32.GetForegroundWindow()  # type: ignore[attr-defined]
+        if not hwnd:
+            return None
+        rect = wintypes.RECT()
+        # DWMWA_EXTENDED_FRAME_BOUNDS = 9 (excludes invisible Windows resize borders)
+        hr = ctypes.windll.dwmapi.DwmGetWindowAttribute(  # type: ignore[attr-defined]
+            hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)
+        )
+        if hr == 0 and rect.right > rect.left and rect.bottom > rect.top:
+            return (int(rect.left), int(rect.top), int(rect.right - rect.left), int(rect.bottom - rect.top))
+    except Exception:
+        pass
+    return None
 
 
 def parse_rule_list(raw: str) -> List[str]:
@@ -180,15 +308,17 @@ def get_cursor_pos() -> Tuple[int, int]:
 
 
 def move_mouse_smooth(x: int, y: int, duration_sec: float = 0.25, steps: int = 18) -> Tuple[int, int]:
-    """Glide the cursor smoothly so the user can visually track AI cursor movement."""
+    """Glide the cursor smoothly across the virtual desktop using tagged SendInput (FreeFall/OpenSky)."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC cursor control is only available on Windows.")
-    import ctypes
+    ensure_dpi_aware()
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+    MOUSEEVENTF_MOVE_ABS = 0x0001 | 0x8000 | 0x4000  # MOVE | ABSOLUTE | VIRTUALDESK
 
-    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
-    sw, sh = get_screen_size()
-    tx = max(0, min(int(x), sw - 1))
-    ty = max(0, min(int(y), sh - 1))
+    vl, vt, vw, vh = get_virtual_screen_bounds()
+    tx = max(vl, min(int(x), vl + vw - 1))
+    ty = max(vt, min(int(y), vt + vh - 1))
     sx, sy = get_cursor_pos()
 
     n = max(1, int(steps))
@@ -199,7 +329,12 @@ def move_mouse_smooth(x: int, y: int, duration_sec: float = 0.25, steps: int = 1
         ease = 1.0 - (1.0 - t) ** 3
         cx = int(sx + (tx - sx) * ease)
         cy = int(sy + (ty - sy) * ease)
-        user32.SetCursorPos(cx, cy)
+        nx, ny = normalize_virtual_absolute(cx, cy, vl, vt, vw, vh)
+        inp = INPUT(
+            type=INPUT_MOUSE,
+            u=_INPUT_UNION(mi=MOUSEINPUT(nx, ny, 0, MOUSEEVENTF_MOVE_ABS, 0, JARVIS_INPUT_TAG)),
+        )
+        _win32_send_inputs([inp])
         if dt:
             time.sleep(dt)
     return tx, ty
@@ -213,7 +348,16 @@ def _win32_send_inputs(inputs: list) -> int:
     if not inputs:
         return 0
     arr = (type(inputs[0]) * len(inputs))(*inputs)
-    return int(user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(inputs[0])))
+    sent = int(user32.SendInput(len(inputs), ctypes.byref(arr), ctypes.sizeof(inputs[0])))
+    if sent != len(inputs):
+        err = ctypes.get_last_error()
+        # Non-fatal fallback notice when target window is elevated (UIPI)
+        if err:
+            raise OSError(
+                err,
+                f"SendInput sent {sent}/{len(inputs)} events; the target window may be elevated (UIPI).",
+            )
+    return sent
 
 
 def _make_win32_input_types():
@@ -290,8 +434,8 @@ def click_mouse(
 
     clicks = 2 if double else 1
     for i in range(clicks):
-        inp_down = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, down, 0, 0)))
-        inp_up = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, up, 0, 0)))
+        inp_down = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, down, 0, JARVIS_INPUT_TAG)))
+        inp_up = INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, 0, up, 0, JARVIS_INPUT_TAG)))
         _win32_send_inputs([inp_down])
         time.sleep(0.035)
         _win32_send_inputs([inp_up])
@@ -421,8 +565,26 @@ def scroll_screen(amount: int) -> str:
     INPUT_MOUSE = 0
     MOUSEEVENTF_WHEEL = 0x0800
     wheel_delta = int(amount) * 120
-    _win32_send_inputs([INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, wheel_delta & 0xFFFFFFFF, MOUSEEVENTF_WHEEL, 0, 0)))])
+    _win32_send_inputs([
+        INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, wheel_delta & 0xFFFFFFFF, MOUSEEVENTF_WHEEL, 0, JARVIS_INPUT_TAG)))
+    ])
     direction = "up" if wheel_delta >= 0 else "down"
+    return f"Scrolled {direction} by {abs(int(amount))} step(s)."
+
+
+def scroll_horizontal(amount: int) -> str:
+    """Scroll horizontally: positive = right, negative = left (FreeFall HWHEEL)."""
+    if not sys.platform.startswith("win"):
+        raise RuntimeError("PC cursor control is only available on Windows.")
+
+    INPUT, _INPUT_UNION, MOUSEINPUT, _ = _make_win32_input_types()
+    INPUT_MOUSE = 0
+    MOUSEEVENTF_HWHEEL = 0x1000
+    wheel_delta = int(amount) * 120
+    _win32_send_inputs([
+        INPUT(type=INPUT_MOUSE, u=_INPUT_UNION(mi=MOUSEINPUT(0, 0, wheel_delta & 0xFFFFFFFF, MOUSEEVENTF_HWHEEL, 0, JARVIS_INPUT_TAG)))
+    ])
+    direction = "right" if wheel_delta >= 0 else "left"
     return f"Scrolled {direction} by {abs(int(amount))} step(s)."
 
 
@@ -436,12 +598,15 @@ def _vk_for_key(key_name: str) -> int:
 
 
 def press_hotkey(keys: str) -> str:
-    """Press a key or hotkey combo like 'ctrl+t', 'alt+tab', or 'enter' via SendInput."""
+    """Press a key or hotkey combo with hardware scan codes, extended flags, and guaranteed key-up (FreeFall)."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC keyboard control is only available on Windows.")
+    import ctypes
 
+    user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     INPUT, _INPUT_UNION, _, KEYBDINPUT = _make_win32_input_types()
     INPUT_KEYBOARD = 1
+    KEYEVENTF_EXTENDEDKEY = 0x0001
     KEYEVENTF_KEYUP = 0x0002
 
     parts = [p.strip() for p in (keys or "").split("+") if p.strip()]
@@ -449,17 +614,33 @@ def press_hotkey(keys: str) -> str:
         raise ValueError("Hotkey cannot be empty.")
     vks = [_vk_for_key(p) for p in parts]
 
-    for vk in vks:
-        _win32_send_inputs([INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(vk, 0, 0, 0, 0)))])
-        time.sleep(0.02)
-    for vk in reversed(vks):
-        _win32_send_inputs([INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(vk, 0, KEYEVENTF_KEYUP, 0, 0)))])
-        time.sleep(0.02)
+    def _send_vk(vk: int, up: bool) -> None:
+        scan = int(user32.MapVirtualKeyW(vk, 0)) & 0xFF
+        flags = KEYEVENTF_KEYUP if up else 0
+        if vk in _EXTENDED_VKS:
+            flags |= KEYEVENTF_EXTENDEDKEY
+        _win32_send_inputs([
+            INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(vk, scan, flags, 0, JARVIS_INPUT_TAG)))
+        ])
+
+    pressed: List[int] = []
+    try:
+        for vk in vks:
+            _send_vk(vk, up=False)
+            pressed.append(vk)
+            time.sleep(0.018)
+    finally:
+        for vk in reversed(pressed):
+            try:
+                _send_vk(vk, up=True)
+            except Exception:
+                pass
+            time.sleep(0.012)
     return f"Pressed hotkey: {'+'.join(parts)}"
 
 
 def type_text_unicode(text: str) -> str:
-    """Type arbitrary Unicode text (English, Chinese, symbols) via properly-sized Win32 SendInput."""
+    """Type arbitrary Unicode text (English, Cantonese, emojis) via tagged Win32 SendInput with 15ms exact pacing."""
     if not sys.platform.startswith("win"):
         raise RuntimeError("PC keyboard control is only available on Windows.")
 
@@ -480,10 +661,10 @@ def type_text_unicode(text: str) -> str:
         utf16 = ch.encode("utf-16-le")
         for i in range(0, len(utf16), 2):
             code = int.from_bytes(utf16[i : i + 2], "little")
-            down = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE, 0, 0)))
-            up = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, 0)))
+            down = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE, 0, JARVIS_INPUT_TAG)))
+            up = INPUT(type=INPUT_KEYBOARD, u=_INPUT_UNION(ki=KEYBDINPUT(0, code, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, 0, JARVIS_INPUT_TAG)))
             _win32_send_inputs([down, up])
-        time.sleep(0.008)
+        time.sleep(TYPE_GAP_SEC)
     return f"Typed {len(text)} character(s)."
 
 

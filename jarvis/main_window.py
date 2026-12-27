@@ -2506,8 +2506,18 @@ class JarvisMainWindow(QMainWindow):
         self._turn_cancel_event.clear()
         cancel_evt = self._turn_cancel_event
 
+        def _on_double_esc(_reason: str) -> None:
+            cancel_evt.set()
+            QTimer.singleShot(0, self._cancel_current_operation)
+
         def _worker() -> None:
+            interrupt_mon = None
             try:
+                from .input_interrupt import UserInterruptMonitor
+
+                interrupt_mon = UserInterruptMonitor(on_interrupt=_on_double_esc, yield_on_user_input=False)
+                interrupt_mon.start()
+
                 active_img = img_b64
                 watch_context = ""
                 if want_smart_capture:
@@ -2541,6 +2551,9 @@ class JarvisMainWindow(QMainWindow):
                 self.assistant_replied.emit(reply)
             except Exception as exc:
                 self.assistant_failed.emit(str(exc))
+            finally:
+                if interrupt_mon is not None:
+                    interrupt_mon.stop()
 
         threading.Thread(target=_worker, daemon=True).start()
 
