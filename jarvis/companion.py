@@ -296,7 +296,7 @@ class QuickAskBar(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(590)
+        self.setFixedWidth(660)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

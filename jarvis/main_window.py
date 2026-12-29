@@ -527,8 +527,8 @@ class JarvisMainWindow(QMainWindow):
         top_bezel.setFixedHeight(54)
         self._top_bezel = top_bezel
         tb = QHBoxLayout(top_bezel)
-        tb.setContentsMargins(8, 2, 8, 2)
-        tb.setSpacing(10)
+        tb.setContentsMargins(10, 2, 10, 2)
+        tb.setSpacing(6)
 
         from .ui_icons import KAUL_FULL_NAME, load_kaul_font, make_vector_icon
 
@@ -536,16 +536,16 @@ class JarvisMainWindow(QMainWindow):
         QApplication.setFont(QFont(self._kaul_font, 10))
 
         left_hdr = QHBoxLayout()
-        left_hdr.setSpacing(10)
+        left_hdr.setSpacing(8)
         ai_title = QLabel("K.A.U.L.")
         ai_title.setStyleSheet(
             f"color: #ffffff; font-family: '{self._kaul_font}', 'Segoe UI'; font-size: 13px; "
-            "font-weight: 700; letter-spacing: 2.5px;"
+            "font-weight: 700; letter-spacing: 2.0px;"
         )
         left_hdr.addWidget(ai_title)
-        self._top_mic_pill = QPushButton("Microphone open")
+        self._top_mic_pill = QPushButton("Mic open")
         self._top_mic_pill.setObjectName("pillBtn")
-        self._top_mic_pill.setIcon(make_vector_icon("mic", "#ffffff", 13))
+        self._top_mic_pill.setIcon(make_vector_icon("mic", "#ffffff", 12))
         self._top_mic_pill.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self._top_mic_pill.setToolTip("Click to enable / disable K.A.U.L. listening to your microphone")
         self._top_mic_pill.clicked.connect(self._toggle_listen)
@@ -554,29 +554,30 @@ class JarvisMainWindow(QMainWindow):
 
         tb.addStretch(1)
 
-        # Top-center Day Timeline Strip (01..31)
+        # Top-center Day Timeline Strip (01..31) — capped so it never pushes left/right bars off alignment
         self._timeline_strip = TimelineStripWidget()
-        self._timeline_strip.setMinimumWidth(420)
+        self._timeline_strip.setMinimumWidth(240)
+        self._timeline_strip.setMaximumWidth(400)
         tb.addWidget(self._timeline_strip, alignment=Qt.AlignmentFlag.AlignCenter)
 
         tb.addStretch(1)
 
         # Right Digital Clock + K.A.U.L. Full Name + Model badge + Circular Vector Window buttons
         right_top = QHBoxLayout()
-        right_top.setSpacing(6)
+        right_top.setSpacing(5)
         kaul_full_lbl = QLabel(KAUL_FULL_NAME)
         kaul_full_lbl.setStyleSheet(
-            f"color: #ffffff; font-family: '{self._kaul_font}', 'Segoe UI'; font-size: 10px; "
+            f"color: #ffffff; font-family: '{self._kaul_font}', 'Segoe UI'; font-size: 9px; "
             "font-weight: 600; background-color: rgba(10, 132, 255, 65); "
-            "border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 12px; padding: 3px 10px;"
+            "border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 11px; padding: 3px 8px;"
         )
         right_top.addWidget(kaul_full_lbl)
 
-        self.model_badge = QLabel("● Core connected")
+        self.model_badge = QLabel("● Core")
         self.model_badge.setStyleSheet(
             "background-color: rgba(10, 22, 42, 220); color: #f4f8ff; "
-            "border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px; "
-            "padding: 4px 10px; font-size: 10px; font-weight: bold;"
+            "border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 11px; "
+            "padding: 3px 8px; font-size: 9px; font-weight: bold;"
         )
         right_top.addWidget(self.model_badge)
 
@@ -584,11 +585,11 @@ class JarvisMainWindow(QMainWindow):
         clock_col.setSpacing(0)
         self.clock_time_label = QLabel(datetime.now().strftime("%H:%M:%S"))
         self.clock_time_label.setStyleSheet(
-            "color: #ffffff; font-family: 'Consolas'; font-size: 16px; font-weight: 700; letter-spacing: 1.5px;"
+            "color: #ffffff; font-family: 'Consolas'; font-size: 14px; font-weight: 700; letter-spacing: 1px;"
         )
         self.clock_time_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.clock_date_label = QLabel(datetime.now().strftime("%Y.%m.%d"))
-        self.clock_date_label.setStyleSheet("color: #b8d8ff; font-family: 'Consolas'; font-size: 9px;")
+        self.clock_date_label.setStyleSheet("color: #b8d8ff; font-family: 'Consolas'; font-size: 8px;")
         self.clock_date_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         clock_col.addWidget(self.clock_time_label)
         clock_col.addWidget(self.clock_date_label)
@@ -883,10 +884,21 @@ class JarvisMainWindow(QMainWindow):
         orb_pill.setIcon(make_vector_icon("orb", "#7ccbff", 12))
         orb_pill.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         orb_pill.clicked.connect(self._collapse_to_orb)
-        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, self.windows_btn, orb_pill):
-            center_pills.addWidget(btn)
-        center_pills.addStretch()
-        center_col.addLayout(center_pills)
+        center_pills_r1 = QHBoxLayout()
+        center_pills_r1.setSpacing(6)
+        center_pills_r1.addStretch()
+        for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn):
+            center_pills_r1.addWidget(btn)
+        center_pills_r1.addStretch()
+        center_col.addLayout(center_pills_r1)
+
+        center_pills_r2 = QHBoxLayout()
+        center_pills_r2.setSpacing(6)
+        center_pills_r2.addStretch()
+        for btn in (self.google_btn, spec_win_btn, weather_win_btn, self.windows_btn, orb_pill):
+            center_pills_r2.addWidget(btn)
+        center_pills_r2.addStretch()
+        center_col.addLayout(center_pills_r2)
 
         self.agent_task_bar = AgentTaskBarWidget()
         self.agent_task_bar.setVisible(bool(self.config.agent_mode))
