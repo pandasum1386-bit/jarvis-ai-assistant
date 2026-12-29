@@ -442,6 +442,21 @@ class VirtualKeyboardPetWidget(QWidget):
         self._fade_anim = anim
         anim.start()
 
+    def animate_hide(self) -> None:
+        if not self.isVisible():
+            return
+        try:
+            anim = QPropertyAnimation(self, b"windowOpacity", self)
+            anim.setDuration(150)
+            anim.setStartValue(self.windowOpacity())
+            anim.setEndValue(0.0)
+            anim.setEasingCurve(QEasingCurve.Type.InCubic)
+            anim.finished.connect(self.hide)
+            self._fade_anim = anim
+            anim.start()
+        except Exception:
+            self.hide()
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()

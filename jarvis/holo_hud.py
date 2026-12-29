@@ -832,6 +832,14 @@ class ReactorFrameWidget(QWidget):
     def set_agent_mode(self, enabled: bool) -> None:
         self.reactor.set_agent_mode(enabled)
 
+    def set_voice_chat_active(self, active: bool) -> None:
+        if hasattr(self.reactor, "set_voice_chat_active"):
+            self.reactor.set_voice_chat_active(active)
+
+    def set_theme_colors(self, normal_start: str, normal_end: str, agent_start: str, agent_end: str) -> None:
+        if hasattr(self.reactor, "set_theme_colors"):
+            self.reactor.set_theme_colors(normal_start, normal_end, agent_start, agent_end)
+
     def set_mic_level(self, level: float) -> None:
         self.reactor.set_mic_level(level)
 
