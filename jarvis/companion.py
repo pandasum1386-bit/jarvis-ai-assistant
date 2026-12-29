@@ -590,6 +590,76 @@ class QuickAskBar(QWidget):
         anim.start()
 
 
+class _OrbPixelTrailOverlay(QWidget):
+    """Click-through screen overlay displaying fading pixel squares behind a dragged Small Orb (0% CPU when idle)."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self._particles: list = []  # [x, y, size, alpha, QColor]
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+
+    def spawn(self, gx: float, gy: float, c_start: QColor, c_end: QColor) -> None:
+        import random as _rnd
+
+        screen = QApplication.primaryScreen()
+        if screen is not None and not self.isVisible():
+            self.setGeometry(screen.virtualGeometry())
+        geo = self.geometry()
+        lx = round((gx - geo.x()) / 4.0) * 4.0
+        ly = round((gy - geo.y()) / 4.0) * 4.0
+        for _ in range(2):
+            ox = _rnd.choice((-8, -4, 0, 4, 8))
+            oy = _rnd.choice((-8, -4, 0, 4, 8))
+            mix = _rnd.random()
+            col = QColor(
+                int(c_start.red() * (1 - mix) + c_end.red() * mix),
+                int(c_start.green() * (1 - mix) + c_end.green() * mix),
+                int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
+            )
+            self._particles.append([lx + ox, ly + oy, _rnd.choice((6.0, 8.0, 10.0)), 230, col])
+        if len(self._particles) > 60:
+            self._particles = self._particles[-60:]
+        if not self.isVisible():
+            self.show()
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def _tick(self) -> None:
+        nxt = []
+        for pt in self._particles:
+            pt[3] -= 18
+            if pt[3] > 8:
+                nxt.append(pt)
+        self._particles = nxt
+        if not self._particles:
+            self._timer.stop()
+            self.hide()
+            return
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        if not self._particles:
+            return
+        p = QPainter(self)
+        p.setPen(Qt.PenStyle.NoPen)
+        for x, y, sz, alpha, col in self._particles:
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha)))
+            p.drawRect(QRectF(x - sz / 2.0, y - sz / 2.0, sz, sz))
+            p.setBrush(QColor(255, 255, 255, int(alpha * 0.65)))
+            p.drawRect(QRectF(x - sz / 4.0, y - sz / 4.0, sz / 2.0, sz / 2.0))
+
+
 class FloatingOrbWindow(QWidget):
     """Draggable always-on-top Arc Reactor companion orb with Quick Ask + Context Menu."""
 
@@ -914,8 +984,23 @@ class FloatingOrbWindow(QWidget):
         if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.move(event.globalPosition().toPoint() - self._drag_pos)
             self._moved = True
+            self._emit_drag_pixel_trail()
             if self._on_orb_moved:
                 self._on_orb_moved(self.pos())
+
+    def _emit_drag_pixel_trail(self) -> None:
+        import random as _rnd
+
+        overlay = getattr(self, "_pixel_trail_overlay", None)
+        if overlay is None:
+            overlay = _OrbPixelTrailOverlay()
+            self._pixel_trail_overlay = overlay
+        agent_on = bool(getattr(self.reactor, "_agent_on", False))
+        c1 = getattr(self.reactor, "_agent_start" if agent_on else "_theme_start", QColor("#38bdf8"))
+        c2 = getattr(self.reactor, "_agent_end" if agent_on else "_theme_end", QColor("#0d47a1"))
+        cx = self.x() + 84
+        cy = self.y() + 50
+        overlay.spawn(cx + _rnd.uniform(-16, 16), cy + _rnd.uniform(-16, 16), c1, c2)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
