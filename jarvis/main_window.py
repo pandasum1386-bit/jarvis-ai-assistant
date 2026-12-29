@@ -204,79 +204,86 @@ QPushButton#winBtn:hover {
     color: #ffffff;
 }
 QPushButton#closeBtn {
-    background-color: transparent;
-    border: none;
-    color: #a4d9f5;
-    font-size: 12px;
-    padding: 4px 9px;
-    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    color: #f4f8ff;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0px;
 }
 QPushButton#closeBtn:hover {
-    background-color: #d62839;
+    background-color: #e03131;
+    border-color: #ff8787;
     color: #ffffff;
 }
 QPushButton#sendBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1474c4);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:1 #0d47a1);
     color: #ffffff;
-    border: 1px solid #7fe0ff;
-    border-radius: 7px;
-    padding: 7px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 14px;
+    padding: 8px 18px;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 1.2px;
+    letter-spacing: 1px;
 }
 QPushButton#sendBtn:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #54c8ff, stop:1 #228be0);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #5ecbff, stop:1 #1565c0);
+    border-color: #ffffff;
+}
+QPushButton#sendBtn:pressed {
+    background-color: #0d47a1;
 }
 QPushButton#sendBtn:disabled {
-    background-color: #13324a;
-    color: #567d96;
-    border-color: #244a66;
+    background-color: rgba(18, 34, 56, 175);
+    color: #6b88a8;
+    border-color: rgba(255, 255, 255, 0.10);
 }
 QTextBrowser#chatView {
-    background-color: rgba(3, 9, 18, 230);
-    border: 1px solid rgba(72, 178, 240, 0.30);
-    border-radius: 10px;
+    background-color: rgba(5, 12, 24, 232);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 14px;
     padding: 12px 14px;
-    color: #ecf8ff;
-    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    color: #f4f8ff;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
     font-size: 13px;
-    selection-background-color: rgba(0, 212, 255, 0.32);
+    selection-background-color: rgba(10, 132, 255, 0.38);
 }
 QTextBrowser#toolLog {
-    background-color: rgba(2, 7, 14, 218);
-    border: 1px solid rgba(64, 156, 220, 0.22);
-    border-radius: 6px;
-    color: #96d8f5;
+    background-color: rgba(4, 10, 20, 224);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    color: #c8e3ff;
     font-family: "Consolas", "Courier New", monospace;
     font-size: 10px;
-    padding: 4px;
+    padding: 6px 8px;
 }
 QPlainTextEdit#inputBox {
-    background-color: rgba(5, 16, 30, 222);
-    color: #f4fcff;
-    border: 1.2px solid rgba(72, 184, 245, 0.72);
-    border-radius: 7px;
-    padding: 7px 10px;
+    background-color: rgba(10, 22, 42, 225);
+    color: #ffffff;
+    border: 1.4px solid rgba(255, 255, 255, 0.22);
+    border-radius: 14px;
+    padding: 8px 14px;
     font-size: 13px;
-    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
 }
 QPlainTextEdit#inputBox:focus {
-    border-color: #8ee8ff;
-    background-color: rgba(10, 30, 54, 205);
+    border: 1.6px solid #38bdf8;
+    background-color: rgba(12, 28, 54, 238);
 }
 QScrollBar:vertical {
     background: transparent;
     width: 6px;
-    margin: 2px;
+    margin: 4px 2px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(72, 168, 232, 0.4);
+    background: rgba(56, 189, 248, 0.45);
     border-radius: 3px;
-    min-height: 22px;
+    min-height: 24px;
 }
 QScrollBar::handle:vertical:hover {
-    background: rgba(122, 226, 255, 0.8);
+    background: rgba(56, 189, 248, 0.85);
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
