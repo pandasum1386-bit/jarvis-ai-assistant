@@ -38,6 +38,8 @@ class ArcReactorWidget(QWidget):
         self._theme_end = QColor("#0d47a1")    # Deep blue default
         self._agent_start = QColor("#ff6b6b")  # Light red default
         self._agent_end = QColor("#8e0000")    # Deep red default
+        self._code_start = QColor("#4ade80")   # Light emerald green default
+        self._code_end = QColor("#065f46")     # Deep forest green default
         # Agent Mode smooth expansion, space-rift tear & looking red-orange pixel eye
         self._agent_t = 0.0
         self._rift_open = 0.0
@@ -48,6 +50,11 @@ class ArcReactorWidget(QWidget):
         self._eye_cd = 1.6
         self._blink_t = 0.0
         self._blink_cd = 3.8
+        # Code Mode green core, vertical space rift & spinning ancient Chinese green pixel sword
+        self._code_on = False
+        self._code_t = 0.0
+        self._code_rift_open = 0.0
+        self._sword_t = 0.0
         # Drifting constellation / mind-map star nodes: [x(0..1), y(0..1), vx, vy, radius, color_mix]
         import random as _rnd
 
@@ -107,12 +114,32 @@ class ArcReactorWidget(QWidget):
         if self.isVisible():
             self.update()
 
+    def replay_code_rift(self) -> None:
+        """Replay the vertical green space-rift tear & spinning ancient Chinese pixel sword animation."""
+        self._code_rift_open = 0.0
+        self._sword_t = 0.0
+        if self.isVisible():
+            self.update()
+
     def set_agent_mode(self, enabled: bool) -> None:
         new_val = bool(enabled)
         if new_val and not self._agent_on:
             self._rift_open = 0.0
             self._blink_t = 0.0
         self._agent_on = new_val
+        if new_val:
+            self._code_on = False
+        if self.isVisible():
+            self.update()
+
+    def set_code_mode(self, enabled: bool) -> None:
+        new_val = bool(enabled)
+        if new_val and not self._code_on:
+            self._code_rift_open = 0.0
+            self._sword_t = 0.0
+        self._code_on = new_val
+        if new_val:
+            self._agent_on = False
         if self.isVisible():
             self.update()
 
@@ -186,6 +213,16 @@ class ArcReactorWidget(QWidget):
             self._rift_open = max(0.0, self._rift_open - dt_sec * 2.5)
             self._blink_t = 0.0
 
+        # Smoothly ease Code Mode green core, vertical space-rift tear & spinning pixel sword
+        target_c = 1.0 if getattr(self, "_code_on", False) else 0.0
+        self._code_t += (target_c - self._code_t) * min(1.0, 0.14 * dt_scale)
+        if getattr(self, "_code_on", False):
+            self._code_rift_open = min(1.0, self._code_rift_open + dt_sec * 1.45)
+            self._sword_t = min(1.0, self._sword_t + dt_sec * 0.88)
+        else:
+            self._code_rift_open = max(0.0, self._code_rift_open - dt_sec * 2.5)
+            self._sword_t = max(0.0, self._sword_t - dt_sec * 2.5)
+
         # Smoothly ease voice energy so waveform and ring breathing never stutter
         target_lvl = self._mic_level if self._state == "LISTENING" else (0.55 + 0.25 * math.sin(self._pulse * 2.2) if self._state == "SPEAKING" else 0.0)
         self._smooth_lvl += (target_lvl - self._smooth_lvl) * min(1.0, 0.28 * dt_scale)
@@ -210,16 +247,25 @@ class ArcReactorWidget(QWidget):
         cx, cy = w / 2.0, h / 2.0
         lvl = max(0.0, self._smooth_lvl)
         at = self._agent_t
-        t_start = self._agent_start if self._agent_on else self._theme_start
-        t_end = self._agent_end if self._agent_on else self._theme_end
+        ct = getattr(self, "_code_t", 0.0)
+        if getattr(self, "_code_on", False):
+            t_start, t_end = self._code_start, self._code_end
+        elif self._agent_on:
+            t_start, t_end = self._agent_start, self._agent_end
+        else:
+            t_start, t_end = self._theme_start, self._theme_end
         base_color = self._lerp_col(
-            self._theme_start if self._state == "NOMINAL" else STATE_GLOW_COLORS.get(self._state, self._theme_start),
-            QColor("#ff4238"),
-            at,
+            self._lerp_col(
+                self._theme_start if self._state == "NOMINAL" else STATE_GLOW_COLORS.get(self._state, self._theme_start),
+                QColor("#ff4238"),
+                at,
+            ),
+            QColor("#4ade80"),
+            ct,
         )
         pulse_val = (math.sin(self._pulse) + 1.0) * 0.5
-        # Core circle visibly expands into deep crimson when Agent Mode is enabled
-        r = dim * (0.405 + pulse_val * 0.008 + lvl * 0.018) * (1.0 + 0.088 * at)
+        # Core circle visibly expands into deep crimson in Agent Mode, or emerald green in Code Mode
+        r = dim * (0.405 + pulse_val * 0.008 + lvl * 0.018) * (1.0 + 0.088 * at + 0.045 * ct)
 
         # Constellation / Mind-Map Star Network backdrop for HUD Center Core (keeps Small Orb Mark 85 look)
         if dim >= 150:
@@ -266,18 +312,18 @@ class ArcReactorWidget(QWidget):
 
         # 2. Circular housing (Deep obsidian-teal normally -> Deep Crimson in Agent Mode)
         housing = QRadialGradient(QPointF(cx, cy), r)
-        housing.setColorAt(0.0, self._lerp_col(QColor(6, 28, 40), QColor(92, 10, 16), at, 242))
-        housing.setColorAt(0.70, self._lerp_col(QColor(4, 18, 28), QColor(48, 5, 10), at, 245))
-        housing.setColorAt(1.0, self._lerp_col(QColor(3, 12, 20), QColor(24, 2, 5), at, 250))
+        housing.setColorAt(0.0, self._lerp_col(self._lerp_col(QColor(6, 28, 40), QColor(92, 10, 16), at), QColor(10, 68, 42), ct, 242))
+        housing.setColorAt(0.70, self._lerp_col(self._lerp_col(QColor(4, 18, 28), QColor(48, 5, 10), at), QColor(5, 38, 24), ct, 245))
+        housing.setColorAt(1.0, self._lerp_col(self._lerp_col(QColor(3, 12, 20), QColor(24, 2, 5), at), QColor(3, 18, 12), ct, 250))
         p.setBrush(housing)
-        p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), int(130 + 80 * at)), max(1.0, r * (0.018 + 0.008 * at))))
+        p.setPen(QPen(QColor(base_color.red(), base_color.green(), base_color.blue(), int(130 + 80 * max(at, ct))), max(1.0, r * (0.018 + 0.008 * max(at, ct)))))
         p.drawEllipse(QPointF(cx, cy), r * 0.96, r * 0.96)
 
-        # 3. Outer glowing stabilizer arcs (cyan normally -> bright scarlet-orange in Agent Mode)
+        # 3. Outer glowing stabilizer arcs (cyan normally -> scarlet-orange in Agent -> bright mint-green in Code)
         p.save()
         p.translate(cx, cy)
         p.rotate(self._angle * 0.45)
-        outer_c = self._lerp_col(QColor(115, 242, 255), QColor(255, 96, 56), at, int(215 + lvl * 40))
+        outer_c = self._lerp_col(self._lerp_col(QColor(115, 242, 255), QColor(255, 96, 56), at), QColor(134, 239, 172), ct, int(215 + lvl * 40))
         outer_pen = QPen(outer_c, max(2.2, r * 0.048))
         outer_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(outer_pen)
@@ -286,7 +332,7 @@ class ArcReactorWidget(QWidget):
         p.drawArc(outer_rect, int(18 * 16), int(146 * 16))
         p.drawArc(outer_rect, int(196 * 16), int(142 * 16))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._lerp_col(QColor(145, 248, 255), QColor(255, 168, 72), at, 225))
+        p.setBrush(self._lerp_col(self._lerp_col(QColor(145, 248, 255), QColor(255, 168, 72), at), QColor(187, 247, 208), ct, 225))
         for k in range(4):
             a = math.radians(171 + k * 4.5)
             p.drawEllipse(QPointF(math.cos(a) * r * 0.96, math.sin(a) * r * 0.96), max(1.0, r * 0.016), max(1.0, r * 0.016))
@@ -302,17 +348,22 @@ class ArcReactorWidget(QWidget):
             p.save()
             p.rotate(ang)
             major = i % 4 == 0
-            tc = self._lerp_col(base_color, QColor(255, 128, 52), at if major else at * 0.4, 210 if major else 110)
+            tc = self._lerp_col(
+                self._lerp_col(base_color, QColor(255, 128, 52), at if major else at * 0.4),
+                QColor(134, 239, 172) if major else QColor(52, 211, 153),
+                ct,
+                210 if major else 110,
+            )
             p.setPen(QPen(tc, max(1.0, r * (0.018 if major else 0.011))))
             p.drawLine(QPointF(0, -r * 0.83), QPointF(0, -r * (0.91 if major else 0.88)))
             p.restore()
         p.restore()
 
-        # 5. Thick segmented energy ring (sky-blue normally -> deep crimson-red in Agent Mode)
+        # 5. Thick segmented energy ring (sky-blue -> crimson-red -> deep emerald green)
         p.save()
         p.translate(cx, cy)
         p.rotate(-self._angle * 1.15)
-        seg_c = self._lerp_col(QColor(38, 175, 255), QColor(215, 28, 34), at, int(175 + pulse_val * 55 + lvl * 35))
+        seg_c = self._lerp_col(self._lerp_col(QColor(38, 175, 255), QColor(215, 28, 34), at), QColor(16, 148, 86), ct, int(175 + pulse_val * 55 + lvl * 35))
         seg_pen = QPen(seg_c, max(3.2, r * 0.095))
         seg_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         p.setPen(seg_pen)
@@ -321,28 +372,28 @@ class ArcReactorWidget(QWidget):
         p.drawArc(seg_rect, int(195 * 16), int(130 * 16))
         p.restore()
 
-        # 6. Amber/orange accent arc + 4 fiery dots
+        # 6. Accent arc + 4 indicator dots (gold -> fiery orange -> bright jade green)
         p.save()
         p.translate(cx, cy)
         p.rotate(self._angle * 0.6)
-        amb_c = self._lerp_col(QColor(248, 194, 58), QColor(255, 148, 38), at, 235)
+        amb_c = self._lerp_col(self._lerp_col(QColor(248, 194, 58), QColor(255, 148, 38), at), QColor(74, 222, 128), ct, 235)
         amber_pen = QPen(amb_c, max(1.6, r * 0.028))
         amber_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(amber_pen)
         amb_rect = QRectF(-r * 0.66, -r * 0.66, r * 1.32, r * 1.32)
         p.drawArc(amb_rect, int(145 * 16), int(72 * 16))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(self._lerp_col(QColor(255, 206, 72), QColor(255, 198, 64), at, 240))
+        p.setBrush(self._lerp_col(self._lerp_col(QColor(255, 206, 72), QColor(255, 198, 64), at), QColor(187, 247, 208), ct, 240))
         for k in range(4):
             a = math.radians(-115 + k * 16)
             p.drawEllipse(QPointF(math.cos(a) * r * 0.65, math.sin(a) * r * 0.65), max(1.2, r * 0.022), max(1.2, r * 0.022))
         p.restore()
 
-        # 7. Inner glowing ring (white-cyan normally -> hot orange-crimson in Agent Mode)
+        # 7. Inner glowing ring (white-cyan -> hot orange-crimson -> soft mint green)
         p.save()
         p.translate(cx, cy)
         p.rotate(self._angle * 1.5)
-        in_c = self._lerp_col(QColor(215, 250, 255), QColor(255, 128, 82), at, 240)
+        in_c = self._lerp_col(self._lerp_col(QColor(215, 250, 255), QColor(255, 128, 82), at), QColor(187, 247, 208), ct, 240)
         inner_pen = QPen(in_c, max(1.5, r * 0.03))
         inner_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(inner_pen)
@@ -360,7 +411,7 @@ class ArcReactorWidget(QWidget):
                 ang = (i / bar_n) * math.pi * 2.0 + self._angle * 0.04
                 wave = 0.45 + 0.55 * abs(math.sin(self._pulse * 2.4 + i * 0.7))
                 bar_len = r * (0.035 + lvl * 0.12 * wave)
-                wc = self._lerp_col(QColor(135, 248, 255), QColor(255, 128, 52), at, int(160 + lvl * 90))
+                wc = self._lerp_col(self._lerp_col(QColor(135, 248, 255), QColor(255, 128, 52), at), QColor(74, 222, 128), ct, int(160 + lvl * 90))
                 p.setPen(QPen(wc, max(1.2, r * 0.018)))
                 p.drawLine(
                     QPointF(math.cos(ang) * r * 0.60, math.sin(ang) * r * 0.60),
@@ -369,15 +420,119 @@ class ArcReactorWidget(QWidget):
             p.restore()
 
         # Static geometric reticle
-        base_r = dim * 0.405 * (1.0 + 0.088 * at)
-        p.setPen(QPen(self._lerp_col(QColor(72, 188, 232), QColor(255, 92, 58), at, 70), 1.0))
+        base_r = dim * 0.405 * (1.0 + 0.088 * at + 0.045 * ct)
+        p.setPen(QPen(self._lerp_col(self._lerp_col(QColor(72, 188, 232), QColor(255, 92, 58), at), QColor(74, 222, 128), ct, 70), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QPointF(cx, cy), base_r * 0.40, base_r * 0.40)
         p.drawEllipse(QPointF(cx, cy), base_r * 0.25, base_r * 0.25)
 
-        # 8. Center: Normal "KAUL" text OR persistent Space Rift + Looking Red-Orange Pixel Eye in Agent Mode!
+        # 8. Center: Agent horizontal rift + eye OR Code vertical rift + ancient Chinese green pixel sword OR Normal "KAUL" text
         ro = self._rift_open
-        if ro > 0.04:
+        cro = getattr(self, "_code_rift_open", 0.0)
+        if cro > 0.04 and ro <= 0.04:
+            # Fade out text smoothly as the vertical green space rift tears open
+            if cro < 0.50:
+                from .ui_icons import KAUL_SHORT_NAME, load_kaul_font
+
+                t_alpha = int(255 * (1.0 - cro / 0.50))
+                font = QFont(load_kaul_font(), 10, QFont.Weight.Bold)
+                font.setPointSizeF(max(5.5, base_r * 0.165))
+                p.setFont(font)
+                p.setPen(QColor(210, 255, 225, t_alpha))
+                p.drawText(QRectF(cx - base_r * 0.56, cy - base_r * 0.18, base_r * 1.12, base_r * 0.36), Qt.AlignmentFlag.AlignCenter, KAUL_SHORT_NAME)
+
+            # Vertical jagged pixel space rift tearing straight down the middle of the green core
+            ease_c = 1.0 - (1.0 - cro) ** 2.6
+            rift_hh = base_r * 0.72 * ease_c
+            rift_hw = max(2.0, base_r * 0.22 * ease_c)
+            p.setPen(Qt.PenStyle.NoPen)
+            pix = max(2.0, round(base_r * 0.040))
+            for ny, jx in self._rift_jags:
+                py = cy + ny * rift_hh
+                px = cx + jx * base_r * 0.28
+                profile = max(0.08, 1.0 - (ny * ny) * 0.90)
+                bw = max(pix, rift_hw * profile)
+                # Outer mint-jade rim
+                p.setBrush(QColor(74, 222, 128, int(210 * ease_c)))
+                p.drawRect(QRectF(px - bw - pix * 0.55, py - pix * 0.72, (bw + pix * 0.55) * 2.0, pix * 1.44))
+                # Deep emerald middle rim
+                p.setBrush(QColor(6, 95, 70, int(245 * ease_c)))
+                p.drawRect(QRectF(px - bw - pix * 0.18, py - pix * 0.64, (bw + pix * 0.18) * 2.0, pix * 1.28))
+                # Abyss forest-black void inside vertical rift
+                p.setBrush(QColor(2, 12, 8, 250))
+                p.drawRect(QRectF(px - bw * 0.84, py - pix * 0.58, bw * 1.68, pix * 1.16))
+
+            # Ancient Chinese green pixel sword (中國古風綠色像素劍): flies out, spins 360°, plants into the core!
+            st_sw = getattr(self, "_sword_t", 0.0)
+            if st_sw > 0.05:
+                if st_sw < 0.72:
+                    fly = st_sw / 0.72
+                    # Fly upward out of the rift and spin one full circle (360°)
+                    sword_y = cy - math.sin(fly * math.pi) * base_r * 0.42
+                    sword_ang = fly * 360.0 + 18.0 * fly
+                    sword_sc = 0.35 + 0.65 * (1.0 - (1.0 - fly) ** 2.2)
+                else:
+                    settle = (st_sw - 0.72) / 0.28
+                    ease_s = 1.0 - (1.0 - settle) ** 3
+                    # Drop crisply downward and plant slightly angled into the center/top of the core
+                    sword_y = cy - (1.0 - ease_s) * base_r * 0.16 + ease_s * base_r * 0.04
+                    sword_ang = 18.0 - ease_s * 6.0  # crisp heroic slant planted on the orb
+                    sword_sc = 1.0
+
+                p.save()
+                p.translate(cx, sword_y)
+                p.rotate(sword_ang)
+                sp = max(2.0, base_r * 0.058 * sword_sc)
+                p.setPen(Qt.PenStyle.NoPen)
+
+                # Soft emerald blade aura
+                blade_aura = QRadialGradient(QPointF(0, 0), sp * 7.5)
+                blade_aura.setColorAt(0.0, QColor(74, 222, 128, 125))
+                blade_aura.setColorAt(1.0, QColor(0, 0, 0, 0))
+                p.setBrush(blade_aura)
+                p.drawEllipse(QPointF(0, 0), sp * 7.5, sp * 7.5)
+
+                # Double-edged Chinese Jian pixel blade (pointing downward into the core)
+                for by_i in range(0, 12):
+                    by = by_i * sp
+                    half_w = sp * (1.05 if by_i < 9 else (0.75 if by_i == 9 else (0.45 if by_i == 10 else 0.18)))
+                    p.setBrush(QColor(34, 197, 94, 248))
+                    p.drawRect(QRectF(-half_w, by, half_w * 2.0, sp + 0.35))
+                    # Bright mint-white center spine ridge
+                    if by_i < 10:
+                        p.setBrush(QColor(220, 252, 231, 245))
+                        p.drawRect(QRectF(-sp * 0.32, by, sp * 0.64, sp + 0.35))
+
+                # Classical upturned cloud-scroll crossguard (古風如意雲紋護手)
+                p.setBrush(QColor(134, 239, 172, 250))
+                p.drawRect(QRectF(-sp * 3.1, -sp * 0.9, sp * 6.2, sp * 1.1))
+                p.setBrush(QColor(6, 95, 70, 250))
+                p.drawRect(QRectF(-sp * 2.4, -sp * 0.65, sp * 4.8, sp * 0.65))
+                # Upturned wingtips on guard
+                p.setBrush(QColor(187, 247, 208, 250))
+                p.drawRect(QRectF(-sp * 3.4, -sp * 1.65, sp * 0.95, sp * 0.95))
+                p.drawRect(QRectF(sp * 2.45, -sp * 1.65, sp * 0.95, sp * 0.95))
+
+                # Deep forest-green wrapped hilt
+                for hy_i in range(1, 5):
+                    p.setBrush(QColor(6, 78, 59, 250) if hy_i % 2 == 1 else QColor(22, 163, 74, 245))
+                    p.drawRect(QRectF(-sp * 0.72, -sp * (0.9 + hy_i * 0.95), sp * 1.44, sp * 0.95))
+
+                # Jade pommel ring at top
+                p.setBrush(QColor(134, 239, 172, 250))
+                p.drawRect(QRectF(-sp * 1.15, -sp * 6.0, sp * 2.3, sp * 1.2))
+                p.setBrush(QColor(4, 24, 16, 250))
+                p.drawRect(QRectF(-sp * 0.55, -sp * 5.65, sp * 1.1, sp * 0.55))
+
+                # Fluttering green silk sword tassel (飄動劍穗)
+                sway = math.sin(self._pulse * 2.2) * sp * 1.1
+                p.setBrush(QColor(74, 222, 128, 235))
+                p.drawRect(QRectF(sp * 1.1 + sway * 0.4, -sp * 5.4, sp * 0.65, sp * 1.9))
+                p.setBrush(QColor(187, 247, 208, 225))
+                p.drawRect(QRectF(sp * 1.25 + sway * 0.8, -sp * 3.7, sp * 0.72, sp * 2.1))
+
+                p.restore()
+        elif ro > 0.04:
             # Fade out text smoothly as the space rift tears open
             if ro < 0.55:
                 from .ui_icons import KAUL_SHORT_NAME, load_kaul_font

@@ -903,42 +903,33 @@ class _OrbPixelTrailOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        # 1) Smooth tapering brushstroke ribbon connecting consecutive trail points
+        # 1) Thick black calligraphy ink stroke matching the Small Orb diameter (~90px)
         n = len(self._particles)
         if n >= 2:
             for i in range(1, n):
-                x0, y0, _sz0, a0, c0 = self._particles[i - 1]
-                x1, y1, _sz1, a1, c1 = self._particles[i]
-                if math.hypot(x1 - x0, y1 - y0) > 130.0:
+                x0, y0, _sz0, a0, _c0 = self._particles[i - 1]
+                x1, y1, _sz1, a1, _c1 = self._particles[i]
+                if math.hypot(x1 - x0, y1 - y0) > 140.0:
                     continue
                 frac = max(0.0, min(1.0, a1 / 245.0))
-                pen = QPen(
-                    QColor(c1.red(), c1.green(), c1.blue(), int(a1 * 0.44)),
-                    max(2.0, 20.0 * frac),
+                ink_pen = QPen(
+                    QColor(4, 6, 10, int(a1 * 0.88)),
+                    max(6.0, 90.0 * frac),
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
                     Qt.PenJoinStyle.RoundJoin,
                 )
-                p.setPen(pen)
-                p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
-                # Inner bright core stroke
-                core_pen = QPen(
-                    QColor(235, 248, 255, int(a1 * 0.38)),
-                    max(1.2, 7.0 * frac),
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                )
-                p.setPen(core_pen)
+                p.setPen(ink_pen)
                 p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
 
-        # 2) Larger, denser pixel square sparks riding along the brushstroke
+        # 2) Mode-colored gradient square pixels layered on top of the black ink stroke
         p.setPen(Qt.PenStyle.NoPen)
         for x, y, sz, alpha, col in self._particles:
             frac = max(0.0, min(1.0, alpha / 245.0))
-            cur_sz = max(3.0, sz * (0.42 + 0.58 * frac))
-            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.92)))
+            cur_sz = max(4.0, sz * (0.48 + 0.52 * frac))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.94)))
             p.drawRect(QRectF(x - cur_sz / 2.0, y - cur_sz / 2.0, cur_sz, cur_sz))
-            p.setBrush(QColor(255, 255, 255, int(alpha * 0.65)))
+            p.setBrush(QColor(min(255, col.red() + 90), min(255, col.green() + 90), min(255, col.blue() + 90), int(alpha * 0.62)))
             p.drawRect(QRectF(x - cur_sz / 4.0, y - cur_sz / 4.0, cur_sz / 2.0, cur_sz / 2.0))
 
 
@@ -1180,16 +1171,20 @@ class FloatingOrbWindow(QWidget):
 
         st = self.reactor.state()
         agent_on = bool(getattr(self.reactor, "_agent_on", False))
-        base = QColor("#ff4238") if agent_on else QColor(STATE_COLORS.get(st, STATE_COLORS["NOMINAL"]))
+        code_on = bool(getattr(self, "_code_on", False))
+        base = QColor("#4ade80") if code_on else (QColor("#ff4238") if agent_on else QColor(STATE_COLORS.get(st, STATE_COLORS["NOMINAL"])))
         pulse = (math.sin(self._pulse) + 1.0) * 0.5
         mic_lvl = getattr(self.reactor, "_smooth_lvl", 0.0)
 
         cx, cy = 84.0, 50.0
-        outer_r = 45.0 + self._hover_t * 2.2 + mic_lvl * 3.5 + (2.5 if agent_on else 0.0)
+        outer_r = 45.0 + self._hover_t * 2.2 + mic_lvl * 3.5 + (2.5 if (agent_on or code_on) else 0.0)
 
-        # Subtle outer holographic aura (blue normally -> fiery crimson-orange in Agent Mode)
+        # Subtle outer holographic aura (blue normal -> crimson-orange agent -> emerald green code)
         aura = QRadialGradient(QPointF(cx, cy), outer_r * 1.28)
-        if agent_on:
+        if code_on:
+            aura.setColorAt(0.0, QColor(74, 222, 128, int(40 + pulse * 18 + self._hover_t * 22 + mic_lvl * 34)))
+            aura.setColorAt(0.68, QColor(6, 95, 70, int(22 + self._hover_t * 16 + mic_lvl * 18)))
+        elif agent_on:
             aura.setColorAt(0.0, QColor(255, 76, 40, int(42 + pulse * 18 + self._hover_t * 22 + mic_lvl * 36)))
             aura.setColorAt(0.68, QColor(180, 18, 22, int(22 + self._hover_t * 16 + mic_lvl * 18)))
         else:
@@ -1202,20 +1197,28 @@ class FloatingOrbWindow(QWidget):
 
         # Circular glass housing behind the K.A.U.L. core
         glass = QRadialGradient(QPointF(cx, cy), outer_r)
-        if agent_on:
+        if code_on:
+            glass.setColorAt(0.0, QColor(10, 82, 48, 62))
+            glass.setColorAt(1.0, QColor(4, 34, 22, 88))
+        elif agent_on:
             glass.setColorAt(0.0, QColor(96, 12, 18, 62))
             glass.setColorAt(1.0, QColor(42, 4, 8, 88))
         else:
             glass.setColorAt(0.0, QColor(0, 160, 255, 28))
             glass.setColorAt(1.0, QColor(0, 110, 210, 44))
         p.setBrush(glass)
-        rim_alpha = int((125 if agent_on else 90) + self._hover_t * 50 + mic_lvl * 30)
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), min(220, rim_alpha)), (1.3 if agent_on else 1.0) + self._hover_t * 0.35))
+        rim_alpha = int((125 if (agent_on or code_on) else 90) + self._hover_t * 50 + mic_lvl * 30)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), min(220, rim_alpha)), (1.3 if (agent_on or code_on) else 1.0) + self._hover_t * 0.35))
         p.drawEllipse(QPointF(cx, cy), outer_r, outer_r)
 
         # Crisp micro corner brackets framing the orb
-        b_col = QColor(255, 148, 72, int(135 + self._hover_t * 65)) if agent_on else QColor(150, 230, 255, int(85 + self._hover_t * 65))
-        p.setPen(QPen(b_col, 1.2 if agent_on else 1.1))
+        if code_on:
+            b_col = QColor(134, 239, 172, int(135 + self._hover_t * 65))
+        elif agent_on:
+            b_col = QColor(255, 148, 72, int(135 + self._hover_t * 65))
+        else:
+            b_col = QColor(150, 230, 255, int(85 + self._hover_t * 65))
+        p.setPen(QPen(b_col, 1.2 if (agent_on or code_on) else 1.1))
         bx, by, bl = 48.0, 44.0, 8.0
         for sx in (-1, 1):
             for sy in (-1, 1):
@@ -1237,24 +1240,26 @@ class FloatingOrbWindow(QWidget):
         pp.lineTo(pill.left(), pill.top() + c)
         pp.closeSubpath()
 
-        p.fillPath(pp, QColor(58, 8, 12, 165) if agent_on else QColor(0, 140, 220, 46))
-        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 195 if (agent_on or self._hovered) else 95), 1.1))
+        pill_bg = QColor(6, 48, 30, 170) if code_on else (QColor(58, 8, 12, 165) if agent_on else QColor(0, 140, 220, 46))
+        p.fillPath(pp, pill_bg)
+        p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), 195 if (code_on or agent_on or self._hovered) else 95), 1.1))
         p.drawPath(pp)
 
         # Tiny vertical connector from orb to pill
         p.drawLine(QPointF(cx, cy + outer_r - 2.0), QPointF(cx, pill.top()))
 
         # Live status text
-        label = "AGENT" if (agent_on and st == "NOMINAL") else (KAUL_SHORT_NAME if st == "NOMINAL" else st[:10])
+        label = "CODE" if (code_on and st == "NOMINAL") else ("AGENT" if (agent_on and st == "NOMINAL") else (KAUL_SHORT_NAME if st == "NOMINAL" else st[:10]))
         p.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
-        p.setPen(QColor(255, 224, 198, 248) if agent_on else QColor(220, 246, 255, 240))
+        txt_col = QColor(220, 252, 231, 248) if code_on else (QColor(255, 224, 198, 248) if agent_on else QColor(220, 246, 255, 240))
+        p.setPen(txt_col)
         p.drawText(QRectF(pill.left() + 6, pill.top() + 1, pill.width() - 34, pill.height() - 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)
 
         # 3 micro LED indicators: Mic Listen | Voice Chat | Sound
         led_states = [
-            (self._is_listen_cb(), QColor(255, 118, 62) if agent_on else QColor(72, 208, 255)),
-            (self._is_voice_chat_cb(), QColor(255, 190, 68) if agent_on else QColor(0, 245, 160)),
-            (self._is_sound_cb(), QColor(255, 76, 56) if agent_on else QColor(246, 200, 95)),
+            (self._is_listen_cb(), QColor(134, 239, 172) if code_on else (QColor(255, 118, 62) if agent_on else QColor(72, 208, 255))),
+            (self._is_voice_chat_cb(), QColor(74, 222, 128) if code_on else (QColor(255, 190, 68) if agent_on else QColor(0, 245, 160))),
+            (self._is_sound_cb(), QColor(52, 211, 153) if code_on else (QColor(255, 76, 56) if agent_on else QColor(246, 200, 95))),
         ]
         p.setPen(Qt.PenStyle.NoPen)
         for idx, (on, led_col) in enumerate(led_states):
@@ -1266,7 +1271,7 @@ class FloatingOrbWindow(QWidget):
                 p.setBrush(led_col)
                 p.drawEllipse(QPointF(lx, ly), 2.3, 2.3)
             else:
-                p.setBrush(QColor(92, 42, 46, 165) if agent_on else QColor(58, 90, 112, 160))
+                p.setBrush(QColor(24, 62, 44, 165) if code_on else (QColor(92, 42, 46, 165) if agent_on else QColor(58, 90, 112, 160)))
                 p.drawEllipse(QPointF(lx, ly), 2.0, 2.0)
 
         # Expanding holographic click ripple + 8 pixel sparks around the orb
@@ -1284,7 +1289,7 @@ class FloatingOrbWindow(QWidget):
                     ang = (k / 8.0) * math.pi * 2.0 + t * 0.9
                     px = cx + math.cos(ang) * (rad + 4.0)
                     py = cy + math.sin(ang) * (rad + 4.0)
-                    p.setBrush(QColor(240, 250, 255, alpha) if k % 2 == 0 else QColor(base.red(), base.green(), base.blue(), alpha))
+                    p.setBrush(QColor(240, 255, 245, alpha) if (code_on and k % 2 == 0) else (QColor(240, 250, 255, alpha) if k % 2 == 0 else QColor(base.red(), base.green(), base.blue(), alpha)))
                     p.drawRect(QRectF(px - sq / 2.0, py - sq / 2.0, sq, sq))
 
     def animate_show(self) -> None:
@@ -1294,7 +1299,9 @@ class FloatingOrbWindow(QWidget):
                 prev.stop()
             except Exception:
                 pass
-        if getattr(self.reactor, "_agent_on", False) and hasattr(self.reactor, "replay_agent_rift"):
+        if getattr(self, "_code_on", False) and hasattr(self.reactor, "replay_code_rift"):
+            self.reactor.replay_code_rift()
+        elif getattr(self.reactor, "_agent_on", False) and hasattr(self.reactor, "replay_agent_rift"):
             self.reactor.replay_agent_rift()
         self.setWindowOpacity(0.0)
         self.show()
@@ -1443,17 +1450,25 @@ class FloatingOrbWindow(QWidget):
             overlay = _OrbPixelTrailOverlay()
             self._pixel_trail_overlay = overlay
         agent_on = bool(getattr(self.reactor, "_agent_on", False))
-        c1 = getattr(self.reactor, "_agent_start" if agent_on else "_theme_start", QColor("#38bdf8"))
-        c2 = getattr(self.reactor, "_agent_end" if agent_on else "_theme_end", QColor("#0d47a1"))
+        code_on = bool(getattr(self, "_code_on", False))
+        if code_on:
+            c1 = QColor("#4ade80")
+            c2 = QColor("#065f46")
+        elif agent_on:
+            c1 = getattr(self.reactor, "_agent_start", QColor("#ff6b6b"))
+            c2 = getattr(self.reactor, "_agent_end", QColor("#8e0000"))
+        else:
+            c1 = getattr(self.reactor, "_theme_start", QColor("#38bdf8"))
+            c2 = getattr(self.reactor, "_theme_end", QColor("#0d47a1"))
 
         dist = math.hypot(dx, dy)
         if dist < 1.5:
             return
-        # Spawn particles BEHIND the orb's trailing edge (opposite drag direction)
+        # Spawn centered behind the orb so the 90px black calligraphy stroke matches Small Orb diameter
         ux, uy = -dx / dist, -dy / dist
-        cx = self.x() + 84.0 + ux * 44.0
-        cy = self.y() + 50.0 + uy * 44.0
-        overlay.spawn(cx + _rnd.uniform(-10, 10), cy + _rnd.uniform(-10, 10), c1, c2)
+        cx = self.x() + 84.0 + ux * 10.0
+        cy = self.y() + 50.0 + uy * 10.0
+        overlay.spawn(cx + _rnd.uniform(-16, 16), cy + _rnd.uniform(-16, 16), c1, c2)
         overlay.stackUnder(self)
         self.raise_()
 

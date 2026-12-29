@@ -1663,6 +1663,7 @@ class JarvisMainWindow(QMainWindow):
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
+            self.config.code_mode = False
             self.config.agent_mode = True
             self.config.full_pc_access = True
             self.config.allow_pc_control = True
@@ -1676,6 +1677,27 @@ class JarvisMainWindow(QMainWindow):
         save_config(self.config)
         self._sync_watch_ui()
         if self.config.agent_mode:
+            if hasattr(self.reactor, "replay_agent_rift"):
+                self.reactor.replay_agent_rift()
+            if self.isVisible():
+                try:
+                    from PySide6.QtCore import QPointF, QRectF
+                    from .startup_splash import KaulPixelAssembleSplash
+
+                    rc_geo = self.reactor.geometry()
+                    g_tl = self.reactor.mapToGlobal(rc_geo.topLeft()) if hasattr(self.reactor, "mapToGlobal") else rc_geo.topLeft()
+                    cx = g_tl.x() + rc_geo.width() * 0.5
+                    cy = g_tl.y() + rc_geo.height() * 0.5
+                    splash = KaulPixelAssembleSplash(
+                        QPointF(cx, cy),
+                        QRectF(cx - 260, cy - 150, 520, 300),
+                        theme_start="#ff6b6b",
+                        theme_end="#8e0000",
+                    )
+                    self._agent_rift_splash = splash
+                    splash.start()
+                except Exception:
+                    pass
             self._speak_any_text("Agent mode opened, Sir.")
 
     def _toggle_full_pc_scope(self) -> None:
@@ -1979,6 +2001,10 @@ QScrollBar::handle:vertical:hover {
                         child_w.update()
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(bool(agent_on and not code_on))
+        if hasattr(self.reactor, "set_code_mode"):
+            self.reactor.set_code_mode(code_on)
+        if hasattr(self.mini_orb.reactor, "set_code_mode"):
+            self.mini_orb.reactor.set_code_mode(code_on)
         self.mini_orb.set_agent_active(agent_on, code_on=code_on)
         if getattr(self, "code_mode_btn", None) is not None:
             self.code_mode_btn.setText("CODE MODE: ON" if code_on else "CODE MODE: OFF")

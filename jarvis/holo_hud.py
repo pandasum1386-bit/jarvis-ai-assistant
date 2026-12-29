@@ -885,6 +885,18 @@ class ReactorFrameWidget(QWidget):
     def set_agent_mode(self, enabled: bool) -> None:
         self.reactor.set_agent_mode(enabled)
 
+    def set_code_mode(self, enabled: bool) -> None:
+        if hasattr(self.reactor, "set_code_mode"):
+            self.reactor.set_code_mode(enabled)
+
+    def replay_agent_rift(self) -> None:
+        if hasattr(self.reactor, "replay_agent_rift"):
+            self.reactor.replay_agent_rift()
+
+    def replay_code_rift(self) -> None:
+        if hasattr(self.reactor, "replay_code_rift"):
+            self.reactor.replay_code_rift()
+
     def set_voice_chat_active(self, active: bool) -> None:
         if hasattr(self.reactor, "set_voice_chat_active"):
             self.reactor.set_voice_chat_active(active)
