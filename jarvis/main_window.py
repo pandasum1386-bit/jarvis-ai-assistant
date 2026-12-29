@@ -1748,14 +1748,22 @@ class JarvisMainWindow(QMainWindow):
         full_pc = bool(self.config.full_pc_access)
         listen_on = bool(self.config.listen_enabled)
         sound_on = bool(self.config.voice_enabled)
+        code_on = bool(getattr(self.config, "code_mode", False))
+        mode_name = "code" if code_on else ("agent" if agent_on else "normal")
         self.reactor.set_watching(watching)
-        self.reactor.set_agent_mode(agent_on)
+        self.reactor.set_agent_mode(bool(agent_on and not code_on))
+        if hasattr(self.reactor, "set_code_mode"):
+            self.reactor.set_code_mode(code_on)
         n_start = getattr(self.config, "normal_theme_start", "#38bdf8")
         n_end = getattr(self.config, "normal_theme_end", "#0d47a1")
         a_start = getattr(self.config, "agent_theme_start", "#ff6b6b")
         a_end = getattr(self.config, "agent_theme_end", "#8e0000")
-        act_start = a_start if agent_on else n_start
-        act_end = a_end if agent_on else n_end
+        if code_on:
+            act_start, act_end = "#4ade80", "#065f46"
+        elif agent_on:
+            act_start, act_end = a_start, a_end
+        else:
+            act_start, act_end = n_start, n_end
         if hasattr(self.reactor, "set_theme_colors"):
             self.reactor.set_theme_colors(n_start, n_end, a_start, a_end)
         if hasattr(self.mini_orb.reactor, "set_theme_colors"):
@@ -1771,13 +1779,18 @@ class JarvisMainWindow(QMainWindow):
             self.mini_orb.set_fps(fps)
         if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_fps"):
             self._click_overlay.set_fps(fps)
-        code_on = bool(getattr(self.config, "code_mode", False))
-        mode_name = "code" if code_on else ("agent" if agent_on else "normal")
         from .holo_hud import set_hud_mode
 
         set_hud_mode(mode_name)
+        if getattr(self, "agent_task_bar", None) is not None and hasattr(self.agent_task_bar, "apply_mode_theme"):
+            self.agent_task_bar.apply_mode_theme(mode_name)
         if getattr(self, "typing_pet", None) is not None and hasattr(self.typing_pet, "set_mode"):
             self.typing_pet.set_mode(mode_name)
+        # Repaint all custom-drawn panels, bars, gauges, and radar immediately
+        for _w in self.findChildren(QWidget):
+            if _w.isVisible():
+                _w.update()
+        self.update()
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
             is_default_blue = (

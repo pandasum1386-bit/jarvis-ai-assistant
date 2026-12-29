@@ -234,33 +234,33 @@ class ChamferPanel(QFrame):
         rect = QRectF(1.5, 1.5, self.width() - 3.0, self.height() - 3.0)
         path = make_chamfer_path(rect, self._cut)
 
-        # Dark translucent glass fill with subtle top sheen
+        # Dynamic translucent glass fill matched to active mode (Blue / Deep Crimson / Emerald Green)
         grad = QLinearGradient(0, 0, 0, self.height())
-        grad.setColorAt(0.0, QColor(12, 29, 48, 224))
-        grad.setColorAt(0.28, QColor(7, 18, 32, 218))
-        grad.setColorAt(1.0, QColor(5, 12, 22, 232))
+        grad.setColorAt(0.0, QColor(min(255, COL_BG_DARK.red() + 8), min(255, COL_BG_DARK.green() + 10), min(255, COL_BG_DARK.blue() + 12), 224))
+        grad.setColorAt(0.28, QColor(COL_BG_DARK.red(), COL_BG_DARK.green(), COL_BG_DARK.blue(), 218))
+        grad.setColorAt(1.0, QColor(COL_BG_DEEP.red(), COL_BG_DEEP.green(), COL_BG_DEEP.blue(), 232))
         p.fillPath(path, grad)
 
-        # Outer steel-blue chamfer border
-        p.setPen(QPen(QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 195), 1.4))
+        # Outer chamfer border follows live mode accent
+        p.setPen(QPen(QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 195), 1.4))
         p.drawPath(path)
 
         # Inner subtle corner hairline accent
         inner_path = make_chamfer_path(rect.adjusted(3.5, 3.5, -3.5, -3.5), max(4.0, self._cut - 2.5))
-        p.setPen(QPen(QColor(115, 215, 255, 58), 0.9))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 58), 0.9))
         p.drawPath(inner_path)
 
         # Top glowing underline bar
         top_w = min(self.width() * 0.42, 110.0)
-        p.setPen(QPen(QColor(145, 235, 255, 210), 2.0))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 210), 2.0))
         p.drawLine(QPointF(rect.x() + self._cut + 2, rect.y() + 1.0), QPointF(rect.x() + self._cut + top_w, rect.y() + 1.0))
 
         # Divider under header
         div_y = 31.0
         div_grad = QLinearGradient(12, div_y, self.width() - 12, div_y)
-        div_grad.setColorAt(0.0, QColor(88, 192, 245, 160))
-        div_grad.setColorAt(0.7, QColor(88, 192, 245, 65))
-        div_grad.setColorAt(1.0, QColor(88, 192, 245, 0))
+        div_grad.setColorAt(0.0, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 160))
+        div_grad.setColorAt(0.7, QColor(COL_STEEL.red(), COL_STEEL.green(), COL_STEEL.blue(), 65))
+        div_grad.setColorAt(1.0, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 0))
         p.setPen(QPen(div_grad, 1.0))
         p.drawLine(QPointF(12, div_y), QPointF(self.width() - 12, div_y))
 
@@ -300,11 +300,11 @@ class SegmentedBarWidget(QWidget):
 
         # Top text row
         p.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
-        p.setPen(QColor(214, 240, 255))
+        p.setPen(QColor(238, 245, 255))
         p.drawText(QRectF(0, 0, w * 0.55, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._label)
 
         p.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
-        p.setPen(COL_AMBER if self._warn_amber else QColor(148, 224, 255))
+        p.setPen(COL_AMBER if self._warn_amber else COL_CYAN_BRIGHT)
         p.drawText(QRectF(w * 0.45, 0, w * 0.55, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self._value_text)
 
         # Segmented bar
@@ -313,7 +313,8 @@ class SegmentedBarWidget(QWidget):
         gap = 2.0
         seg_w = max(2.0, (w - gap * (self._segments - 1)) / self._segments)
         active = int(round((self._pct / 100.0) * self._segments))
-        base_col = COL_AMBER if self._warn_amber else QColor(62, 198, 255)
+        base_col = COL_AMBER if self._warn_amber else COL_CYAN
+        dim_col = QColor(COL_STEEL.red(), COL_STEEL.green(), COL_STEEL.blue(), 88)
         for i in range(self._segments):
             x = i * (seg_w + gap)
             r = QRectF(x, y, seg_w, bh)
@@ -323,7 +324,7 @@ class SegmentedBarWidget(QWidget):
                     c = COL_CYAN_BRIGHT
                 p.fillRect(r, c)
             else:
-                p.fillRect(r, QColor(42, 74, 102, 85))
+                p.fillRect(r, dim_col)
 
 
 class CpuCores3DWidget(QWidget):
@@ -1150,11 +1151,11 @@ class ClickRippleOverlay(QWidget):
             alpha = int((1.0 - t) * 165)
             y = (h * ease) if opening else (h * (1.0 - ease))
             grad = QLinearGradient(0, y - 28, 0, y + 28)
-            grad.setColorAt(0.0, QColor(0, 212, 255, 0))
-            grad.setColorAt(0.5, QColor(120, 238, 255, alpha))
-            grad.setColorAt(1.0, QColor(0, 212, 255, 0))
+            grad.setColorAt(0.0, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 0))
+            grad.setColorAt(0.5, QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), alpha))
+            grad.setColorAt(1.0, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 0))
             p.fillRect(QRectF(0, y - 28, w, 56), grad)
-            p.setPen(QPen(QColor(180, 248, 255, min(255, alpha + 50)), 1.6))
+            p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), min(255, alpha + 50)), 1.6))
             p.drawLine(QPointF(0, y), QPointF(w, y))
             # Subtle pixel accent squares riding along the sweep line
             p.setPen(Qt.PenStyle.NoPen)
@@ -1162,7 +1163,7 @@ class ClickRippleOverlay(QWidget):
             px_x = step * 0.5
             while px_x < w:
                 sq = 5.0 if int(px_x / step) % 2 == 0 else 3.5
-                p.setBrush(QColor(220, 248, 255, alpha))
+                p.setBrush(QColor(240, 248, 255, alpha))
                 p.drawRect(QRectF(px_x - sq / 2.0, y - sq / 2.0, sq, sq))
                 px_x += step
 
@@ -1171,7 +1172,7 @@ class ClickRippleOverlay(QWidget):
             max_r = min(w, h) * 0.42
             rad = (max_r * ease) if opening else (max_r * (1.0 - ease))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(72, 198, 255, alpha), 2.0))
+            p.setPen(QPen(QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), alpha), 2.0))
             p.drawEllipse(QPointF(cx, cy), rad, rad)
 
         # Glowing particle-burst click animation (replaces plain line rings)
@@ -1239,18 +1240,12 @@ class AgentTaskBarWidget(ChamferPanel):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("AGENT MIND & TASK BAR", "READY", parent=parent, cut=10.0, accent=COL_EMERALD, closable=True)
-        self._mind_label = QLabel("🧠 Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
+        self._mind_label = QLabel("Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
         self._mind_label.setWordWrap(True)
-        self._mind_label.setStyleSheet(
-            "color: #a8f5ff; background: rgba(0, 42, 64, 150); "
-            "border: 1px solid rgba(0, 229, 255, 0.35); border-radius: 4px; "
-            "padding: 4px 7px; font-family: Consolas, 'Microsoft YaHei UI'; font-size: 10px;"
-        )
         self.body_layout.addWidget(self._mind_label)
 
-        self._goal_label = QLabel("Agent Mode active — JARVIS will plan, think, and loop until done.")
+        self._goal_label = QLabel("Agent Mode active — K.A.U.L. will plan, think, and loop until done.")
         self._goal_label.setWordWrap(True)
-        self._goal_label.setStyleSheet("color: #cceeff; font-size: 10px; font-weight: 600;")
         self.body_layout.addWidget(self._goal_label)
 
         self._progress_bar = SegmentedBarWidget("Progress", "0%", segments=24)
@@ -1259,28 +1254,45 @@ class AgentTaskBarWidget(ChamferPanel):
         self._steps_label = QLabel("Waiting for task...")
         self._steps_label.setWordWrap(True)
         self._steps_label.setTextFormat(Qt.TextFormat.RichText)
-        self._steps_label.setStyleSheet("color: #9ad0ec; font-size: 10px; line-height: 1.35;")
         self.body_layout.addWidget(self._steps_label)
+        self.apply_mode_theme("normal")
+
+    def apply_mode_theme(self, mode: str) -> None:
+        m = (mode or "normal").lower()
+        if m == "agent":
+            bg, bd, fg, sub, mut = "rgba(62, 10, 14, 175)", "rgba(255, 107, 107, 0.50)", "#ffe4e0", "#ffd0c8", "#ff9e92"
+        elif m == "code":
+            bg, bd, fg, sub, mut = "rgba(6, 46, 28, 175)", "rgba(74, 222, 128, 0.50)", "#dcfce7", "#bbf7d0", "#86efac"
+        else:
+            bg, bd, fg, sub, mut = "rgba(0, 42, 64, 150)", "rgba(0, 229, 255, 0.35)", "#a8f5ff", "#cceeff", "#9ad0ec"
+        self._mind_label.setStyleSheet(
+            f"color: {fg}; background: {bg}; border: 1px solid {bd}; border-radius: 4px; "
+            "padding: 4px 7px; font-family: Consolas, 'Microsoft YaHei UI'; font-size: 10px;"
+        )
+        self._goal_label.setStyleSheet(f"color: {sub}; font-size: 10px; font-weight: 600;")
+        self._steps_label.setStyleSheet(f"color: {mut}; font-size: 10px; line-height: 1.35;")
+        self.update()
 
     def set_thinking(self, text: str) -> None:
         clean = (text or "").strip().replace("\n", " ")
         if len(clean) > 220:
             clean = clean[:217] + "..."
-        self._mind_label.setText(clean or "🧠 Thinking...")
+        self._mind_label.setText(clean or "Thinking...")
 
     def reset_idle(self, planning: bool = False) -> None:
+        acc_hex = COL_CYAN_BRIGHT.name()
         if planning:
             self.set_right_text("THINKING...")
-            self._mind_label.setText("🧠 Planning how to complete your goal autonomously...")
+            self._mind_label.setText("Planning how to complete your goal autonomously...")
             self._goal_label.setText("Analyzing request & building task checklist...")
             self._progress_bar.set_value(8.0, "PLAN")
-            self._steps_label.setText("<span style='color:#7ae2ff;'>▶ Planning steps...</span>")
+            self._steps_label.setText(f"<span style='color:{acc_hex};'>▶ Planning steps...</span>")
         else:
             self.set_right_text("READY")
-            self._mind_label.setText("🧠 Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
-            self._goal_label.setText("Agent Mode active — JARVIS will plan, think, and loop until done.")
+            self._mind_label.setText("Mind: Ready — autonomous SEE → THINK → WONDER → DO loop.")
+            self._goal_label.setText("Agent Mode active — K.A.U.L. will plan, think, and loop until done.")
             self._progress_bar.set_value(0.0, "0%")
-            self._steps_label.setText("<span style='color:#7eb8d6;'>Waiting for task...</span>")
+            self._steps_label.setText(f"<span style='color:{acc_hex};'>Waiting for task...</span>")
 
     def set_plan(self, goal: str, steps: list) -> None:
         if not steps:
@@ -1448,10 +1460,10 @@ class MiniRingGaugeWidget(QWidget):
             cy = 24.0
             rad = 17.0
             rect = QRectF(cx - rad, cy - rad, rad * 2, rad * 2)
-            p.setPen(QPen(QColor(22, 74, 102, 130), 2.8))
+            p.setPen(QPen(QColor(COL_STEEL.red(), COL_STEEL.green(), COL_STEEL.blue(), 130), 2.8))
             p.drawEllipse(rect)
 
-            col = COL_AMBER if val >= 85.0 else QColor(0, 232, 255)
+            col = COL_AMBER if val >= 85.0 else COL_CYAN
             arc_pen = QPen(col, 3.0)
             arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(arc_pen)
@@ -1459,16 +1471,16 @@ class MiniRingGaugeWidget(QWidget):
             p.drawArc(rect, 90 * 16, span)
 
             p.setFont(QFont("Consolas", 8, QFont.Weight.Bold))
-            p.setPen(QColor(230, 250, 255))
+            p.setPen(QColor(238, 248, 255))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{int(val)}")
 
             p.setFont(QFont("Consolas", 7))
-            p.setPen(QColor(115, 195, 224))
+            p.setPen(COL_CYAN_BRIGHT)
             p.drawText(QRectF(cx - 24, 44, 48, 12), Qt.AlignmentFlag.AlignCenter, lbl)
 
 
 class BigCoreRingWidget(QWidget):
-    """Large glowing circular INTEGRITY / CORE gauge (top-right of photo-2.png)."""
+    """Large glowing circular INTEGRITY / CORE gauge (top-right)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1503,32 +1515,32 @@ class BigCoreRingWidget(QWidget):
 
         # Outer halo
         halo = QRadialGradient(QPointF(cx, cy), rad + 12)
-        halo.setColorAt(0.65, QColor(0, 224, 255, 45))
+        halo.setColorAt(0.65, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 48))
         halo.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(halo)
         p.drawEllipse(QPointF(cx, cy), rad + 12, rad + 12)
 
-        p.setBrush(QColor(4, 14, 24, 200))
-        p.setPen(QPen(QColor(22, 82, 112, 150), 3.0))
+        p.setBrush(QColor(COL_BG_DEEP.red(), COL_BG_DEEP.green(), COL_BG_DEEP.blue(), 205))
+        p.setPen(QPen(QColor(COL_STEEL.red(), COL_STEEL.green(), COL_STEEL.blue(), 155), 3.0))
         p.drawEllipse(rect)
 
-        arc_pen = QPen(QColor(95, 242, 255, 240), 4.0)
+        arc_pen = QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 240), 4.0)
         arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(arc_pen)
         p.drawArc(rect, int((90 - self._angle * 0.25) * 16), int(-360.0 * (self._value / 100.0) * 16))
 
         p.setFont(QFont("Consolas", 18, QFont.Weight.Bold))
-        p.setPen(QColor(235, 252, 255))
+        p.setPen(QColor(240, 250, 255))
         p.drawText(QRectF(cx - 34, cy - 18, 68, 24), Qt.AlignmentFlag.AlignCenter, f"{int(self._value)}")
 
         p.setFont(QFont("Consolas", 7, QFont.Weight.Bold))
-        p.setPen(QColor(118, 206, 236))
+        p.setPen(COL_CYAN_BRIGHT)
         p.drawText(QRectF(cx - 38, cy + 8, 76, 14), Qt.AlignmentFlag.AlignCenter, self._label)
 
 
 class RadarWidget(QWidget):
-    """Animated rotating cyan radar sweep (upper-left of photo-2.png)."""
+    """Animated rotating radar sweep synced to active mode colors."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1553,13 +1565,13 @@ class RadarWidget(QWidget):
         cx, cy = w * 0.5, (h - 18.0) * 0.5
         R = min(w * 0.36, (h - 24.0) * 0.45)
 
-        p.setBrush(QColor(4, 16, 28, 160))
-        p.setPen(QPen(QColor(48, 164, 214, 130), 1.1))
+        p.setBrush(QColor(COL_BG_DEEP.red(), COL_BG_DEEP.green(), COL_BG_DEEP.blue(), 170))
+        p.setPen(QPen(QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 135), 1.1))
         for f in (1.0, 0.66, 0.33):
             p.drawEllipse(QPointF(cx, cy), R * f, R * f)
             p.setBrush(Qt.BrushStyle.NoBrush)
 
-        p.setPen(QPen(QColor(48, 164, 214, 70), 0.8))
+        p.setPen(QPen(QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 75), 0.8))
         p.drawLine(QPointF(cx - R, cy), QPointF(cx + R, cy))
         p.drawLine(QPointF(cx, cy - R), QPointF(cx, cy + R))
 
@@ -1571,15 +1583,15 @@ class RadarWidget(QWidget):
         cone.moveTo(0, 0)
         cone.arcTo(QRectF(-R, -R, R * 2, R * 2), 0, 42)
         cone.closeSubpath()
-        p.fillPath(cone, QColor(0, 224, 255, 42))
-        p.setPen(QPen(QColor(135, 246, 255, 215), 1.5))
+        p.fillPath(cone, QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 46))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 215), 1.5))
         p.drawLine(QPointF(0, 0), QPointF(R, 0))
         p.restore()
 
         # Subtle target blips
         p.setPen(Qt.PenStyle.NoPen)
         for bx, by in ((-0.42, -0.25), (0.38, -0.35), (-0.22, 0.48)):
-            p.setBrush(QColor(120, 245, 255, 200))
+            p.setBrush(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 210))
             p.drawEllipse(QPointF(cx + bx * R, cy + by * R), 2.3, 2.3)
 
         p.setFont(QFont("Consolas", 7))
