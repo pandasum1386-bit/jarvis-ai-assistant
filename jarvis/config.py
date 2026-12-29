@@ -190,6 +190,7 @@ class JarvisConfig:
     agent_theme_start: str = "#ff6b6b"   # Light red
     agent_theme_end: str = "#8e0000"     # Deep red
     animation_fps: int = 60              # 30, 60, 90, 120, or 165 Hz
+    window_rift_anim_enabled: bool = True  # Button -> converge -> big space rift -> pixel window trace
     auto_check_updates: bool = True
     ui_language: str = "zh-TW"  # "zh-TW" (matching screenshots) or "en"
     user_email: str = ""

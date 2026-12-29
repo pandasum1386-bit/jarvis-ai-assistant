@@ -625,30 +625,32 @@ class _OrbPixelTrailOverlay(QWidget):
         # Interpolate smoothly along drag path so fast drags never leave gaps
         prev = self._last_spawn
         self._last_spawn = (lx, ly)
-        steps = 1
+        steps = 2
         px0, py0 = lx, ly
         if prev is not None:
             dist = math.hypot(lx - prev[0], ly - prev[1])
-            if dist < 240.0:
+            if dist < 260.0:
                 px0, py0 = prev
-                steps = max(1, min(8, int(dist / 6.0)))
+                steps = max(2, min(14, int(dist / 3.5)))
 
         for s_i in range(1, steps + 1):
             frac = s_i / steps
             ix = px0 + (lx - px0) * frac
             iy = py0 + (ly - py0) * frac
-            ox = _rnd.uniform(-6.0, 6.0)
-            oy = _rnd.uniform(-6.0, 6.0)
-            mix = _rnd.random()
-            col = QColor(
-                int(c_start.red() * (1 - mix) + c_end.red() * mix),
-                int(c_start.green() * (1 - mix) + c_end.green() * mix),
-                int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
-            )
-            self._particles.append([ix + ox, iy + oy, _rnd.choice((5.0, 7.0, 9.0)), 235.0, col])
+            # Spawn denser, bigger pixel sparks around the trailing ribbon
+            for _ in range(2):
+                ox = _rnd.uniform(-12.0, 12.0)
+                oy = _rnd.uniform(-12.0, 12.0)
+                mix = _rnd.random()
+                col = QColor(
+                    int(c_start.red() * (1 - mix) + c_end.red() * mix),
+                    int(c_start.green() * (1 - mix) + c_end.green() * mix),
+                    int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
+                )
+                self._particles.append([ix + ox, iy + oy, _rnd.choice((8.0, 11.0, 14.0, 17.0)), 245.0, col])
 
-        if len(self._particles) > 220:
-            self._particles = self._particles[-220:]
+        if len(self._particles) > 480:
+            self._particles = self._particles[-480:]
         if not self.isVisible():
             self.show()
         if not self._timer.isActive():
@@ -657,7 +659,7 @@ class _OrbPixelTrailOverlay(QWidget):
     def _tick(self) -> None:
         nxt = []
         for pt in self._particles:
-            pt[3] -= 5.5  # Long graceful fading trail (~3x longer)
+            pt[3] -= 4.8  # Long graceful fading trail
             if pt[3] > 6.0:
                 nxt.append(pt)
         self._particles = nxt
@@ -680,12 +682,12 @@ class _OrbPixelTrailOverlay(QWidget):
             for i in range(1, n):
                 x0, y0, _sz0, a0, c0 = self._particles[i - 1]
                 x1, y1, _sz1, a1, c1 = self._particles[i]
-                if math.hypot(x1 - x0, y1 - y0) > 120.0:
+                if math.hypot(x1 - x0, y1 - y0) > 130.0:
                     continue
-                frac = max(0.0, min(1.0, a1 / 235.0))
+                frac = max(0.0, min(1.0, a1 / 245.0))
                 pen = QPen(
-                    QColor(c1.red(), c1.green(), c1.blue(), int(a1 * 0.42)),
-                    max(1.5, 16.0 * frac),
+                    QColor(c1.red(), c1.green(), c1.blue(), int(a1 * 0.44)),
+                    max(2.0, 20.0 * frac),
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
                     Qt.PenJoinStyle.RoundJoin,
@@ -694,24 +696,22 @@ class _OrbPixelTrailOverlay(QWidget):
                 p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
                 # Inner bright core stroke
                 core_pen = QPen(
-                    QColor(235, 248, 255, int(a1 * 0.35)),
-                    max(1.0, 5.5 * frac),
+                    QColor(235, 248, 255, int(a1 * 0.38)),
+                    max(1.2, 7.0 * frac),
                     Qt.PenStyle.SolidLine,
                     Qt.PenCapStyle.RoundCap,
                 )
                 p.setPen(core_pen)
                 p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
 
-        # 2) Crisp pixel square sparks riding along the brushstroke
+        # 2) Larger, denser pixel square sparks riding along the brushstroke
         p.setPen(Qt.PenStyle.NoPen)
-        for idx, (x, y, sz, alpha, col) in enumerate(self._particles):
-            if idx % 2 != 0:
-                continue
-            frac = max(0.0, min(1.0, alpha / 235.0))
-            cur_sz = max(2.0, sz * (0.45 + 0.55 * frac))
-            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.9)))
+        for x, y, sz, alpha, col in self._particles:
+            frac = max(0.0, min(1.0, alpha / 245.0))
+            cur_sz = max(3.0, sz * (0.42 + 0.58 * frac))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.92)))
             p.drawRect(QRectF(x - cur_sz / 2.0, y - cur_sz / 2.0, cur_sz, cur_sz))
-            p.setBrush(QColor(255, 255, 255, int(alpha * 0.6)))
+            p.setBrush(QColor(255, 255, 255, int(alpha * 0.65)))
             p.drawRect(QRectF(x - cur_sz / 4.0, y - cur_sz / 4.0, cur_sz / 2.0, cur_sz / 2.0))
 
 

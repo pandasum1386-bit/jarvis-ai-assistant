@@ -2200,6 +2200,8 @@ class JarvisMainWindow(QMainWindow):
     # Actions
     # ------------------------------------------------------------------
     def _play_pixel_assemble(self, target_rect) -> None:
+        if not bool(getattr(self.config, "window_rift_anim_enabled", True)):
+            return
         try:
             from PySide6.QtCore import QPointF, QRectF
             from .startup_splash import KaulPixelAssembleSplash

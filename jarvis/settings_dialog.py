@@ -1014,6 +1014,16 @@ class SettingsDialog(QDialog):
         fps_row.addStretch(1)
         lay.addLayout(fps_row)
 
+        rift_chk = QCheckBox("Enable pixel space-rift animation when opening windows (button -> rift -> trace)")
+        rift_chk.setChecked(bool(getattr(self._config, "window_rift_anim_enabled", True)))
+        rift_chk.setStyleSheet("color: #dbeeff; font-size: 12px; margin-top: 6px;")
+
+        def _on_rift_toggled(checked: bool) -> None:
+            self._config.window_rift_anim_enabled = bool(checked)
+
+        rift_chk.toggled.connect(_on_rift_toggled)
+        lay.addWidget(rift_chk)
+
         lay.addStretch(1)
         _refresh_previews()
         return w
