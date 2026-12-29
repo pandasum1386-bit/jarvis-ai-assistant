@@ -440,7 +440,7 @@ class VoiceWaveWidget(QWidget):
         self.setFixedHeight(44)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._timer = QTimer(self)
-        self._timer.setInterval(85)
+        self._timer.setInterval(120)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -525,13 +525,13 @@ class HolographicCoreWidget(QWidget):
         self.setMinimumSize(260, 260)
 
         self._timer = QTimer(self)
-        self._timer.setInterval(75)
+        self._timer.setInterval(110)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
     def set_state(self, state: str) -> None:
         self._state = (state or "NOMINAL").upper()
-        target_ms = 75 if self._state == "NOMINAL" else 33
+        target_ms = 110 if self._state == "NOMINAL" else 50
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():
@@ -1010,7 +1010,7 @@ class ClickRippleOverlay(QWidget):
         self._sweeps: List[list] = []   # [opening: bool, progress 0..1]
 
         self._timer = QTimer(self)
-        self._timer.setInterval(16)  # 60 FPS while active, 0% CPU when idle
+        self._timer.setInterval(33)  # 30 FPS while active, 0% CPU when idle
         self._timer.timeout.connect(self._tick)
 
     def spawn(self, pos: QPointF | object) -> None:

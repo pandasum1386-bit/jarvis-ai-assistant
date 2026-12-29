@@ -38,13 +38,13 @@ class ArcReactorWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self._timer = QTimer(self)
-        self._timer.setInterval(75)  # ~13 FPS idle, 30 FPS active
+        self._timer.setInterval(100)  # ~10 FPS idle, 20 FPS active (smooth & low CPU)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
-        target_ms = 75 if self._state == "NOMINAL" else 33
+        target_ms = 100 if self._state == "NOMINAL" else 50
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():

@@ -68,12 +68,12 @@ from .voice import VoiceEngine, listen_once
 
 MAIN_QSS = """
 QWidget#rootFrame {
-    background-color: transparent;
+    background-color: rgba(2, 8, 16, 135);
     border: 1px solid rgba(0, 212, 255, 0.35);
     border-radius: 4px;
 }
 QWidget#topBezel {
-    background-color: rgba(3, 12, 22, 165);
+    background-color: rgba(2, 8, 16, 220);
     border-bottom: 1px solid rgba(0, 212, 255, 0.25);
 }
 QFrame#clockCard {
@@ -81,22 +81,22 @@ QFrame#clockCard {
     border: none;
 }
 QFrame#statusPill {
-    background-color: rgba(4, 15, 26, 180);
+    background-color: rgba(3, 10, 20, 225);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#promptBar {
-    background-color: rgba(3, 13, 24, 185);
+    background-color: rgba(2, 9, 18, 228);
     border: 1.2px solid rgba(0, 216, 255, 0.55);
     border-radius: 4px;
 }
 QFrame#chatOverlay {
-    background-color: rgba(3, 12, 22, 195);
+    background-color: rgba(2, 8, 16, 232);
     border: 1px solid rgba(0, 212, 255, 0.45);
     border-radius: 4px;
 }
 QFrame#card {
-    background-color: rgba(4, 16, 28, 175);
+    background-color: rgba(3, 10, 20, 220);
     border: 1px solid rgba(0, 200, 245, 0.32);
     border-radius: 4px;
 }
@@ -230,7 +230,7 @@ QPushButton#sendBtn:disabled {
     border-color: #244a66;
 }
 QTextBrowser#chatView {
-    background-color: rgba(4, 12, 24, 188);
+    background-color: rgba(3, 9, 18, 230);
     border: 1px solid rgba(72, 178, 240, 0.30);
     border-radius: 10px;
     padding: 12px 14px;
@@ -240,8 +240,8 @@ QTextBrowser#chatView {
     selection-background-color: rgba(0, 212, 255, 0.32);
 }
 QTextBrowser#toolLog {
-    background-color: rgba(3, 9, 17, 165);
-    border: 1px solid rgba(64, 156, 220, 0.2);
+    background-color: rgba(2, 7, 14, 218);
+    border: 1px solid rgba(64, 156, 220, 0.22);
     border-radius: 6px;
     color: #96d8f5;
     font-family: "Consolas", "Courier New", monospace;
@@ -249,7 +249,7 @@ QTextBrowser#toolLog {
     padding: 4px;
 }
 QPlainTextEdit#inputBox {
-    background-color: rgba(7, 22, 40, 175);
+    background-color: rgba(5, 16, 30, 222);
     color: #f4fcff;
     border: 1.2px solid rgba(72, 184, 245, 0.72);
     border-radius: 7px;

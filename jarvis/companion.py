@@ -514,7 +514,7 @@ class FloatingOrbWindow(QWidget):
             return
         st = self.reactor.state()
         fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING") or self._hovered or bool(self._click_ripples)
-        target_ms = 33 if fast else 80
+        target_ms = 50 if fast else 100
         if self._orb_timer.interval() != target_ms:
             self._orb_timer.setInterval(target_ms)
         dt = target_ms / 33.0

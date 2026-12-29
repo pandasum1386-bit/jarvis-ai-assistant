@@ -568,16 +568,32 @@ class JarvisAIClient:
                 payload["messages"] = messages
                 resp = requests.post(url, headers=headers, json=payload, timeout=120)
 
-            if not resp.ok and resp.status_code in (400, 404, 422):
+            if not resp.ok and resp.status_code in (429, 500, 502, 503, 504):
+                # Step A: transient 5xx/429 retry
+                if on_tool_log:
+                    on_tool_log("http_retry", f"HTTP {resp.status_code}; retrying with lighter payload...")
+                _time.sleep(0.55)
+                resp = requests.post(url, headers=headers, json=payload, timeout=120)
+
+            if not resp.ok and resp.status_code in (400, 404, 422, 500, 502, 503):
                 err_low = resp.text.lower()
-                # Fallback 1: endpoint rejected tools/function calling (common on Gemma E4B / small local / reasoner models)
-                if ("tool" in err_low or "reasoner" in err_low or small_local) and "tools" in payload:
+                # Step B: drop Ollama-specific options and compact prompt context on 500/400
+                if resp.status_code in (500, 502, 503) or "options" in err_low or "num_ctx" in err_low:
+                    payload.pop("options", None)
+                    char_budget = max(2_400, int(char_budget * 0.55))
+                    messages = self._prune_openai_messages(messages, max_chars=char_budget)
+                    payload["messages"] = messages
+                    resp = requests.post(url, headers=headers, json=payload, timeout=120)
+                # Step C: endpoint rejected tools/function calling or threw 500 in tool template
+                if not resp.ok and ("tool" in err_low or "reasoner" in err_low or small_local or resp.status_code == 500) and "tools" in payload:
+                    if on_tool_log:
+                        on_tool_log("tools_fallback", f"HTTP {resp.status_code} with tools; retrying in JSON-text mode")
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
                     resp = requests.post(url, headers=headers, json=payload, timeout=120)
-                # Fallback 2: endpoint rejected image_url (text-only model) -> retry via OCR
-                if not resp.ok and use_image_vision and image_b64_jpeg and any(
-                    k in resp.text.lower() for k in ("image", "vision", "multimodal", "content")
+                # Step D: endpoint rejected image_url (text-only model) -> retry via OCR
+                if not resp.ok and use_image_vision and image_b64_jpeg and (
+                    resp.status_code == 500 or any(k in resp.text.lower() for k in ("image", "vision", "multimodal", "content"))
                 ):
                     use_image_vision = False
                     ocr_text = extract_text_from_jpeg_b64(image_b64_jpeg)
