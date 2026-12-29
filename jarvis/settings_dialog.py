@@ -47,7 +47,7 @@ DIALOG_QSS = """
 QDialog {
     background-color: #060e1c;
     color: #f4f8ff;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
 }
 QTabWidget::pane {
     border: 1px solid rgba(255, 255, 255, 0.18);

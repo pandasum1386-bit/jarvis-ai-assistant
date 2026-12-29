@@ -41,22 +41,18 @@ _ICON_CACHE: Dict[tuple, QIcon] = {}
 
 
 def load_kaul_font() -> str:
-    """Load bundled AaYuanWeiTuSi rounded font and return its family name."""
+    """Return crisp, high-legibility UI font family for both English and Chinese text."""
     global _LOADED_FONT_FAMILY
     if _LOADED_FONT_FAMILY is not None:
         return _LOADED_FONT_FAMILY
-
-    font_path = Path(__file__).resolve().parent / "assets" / "fonts" / "AaYuanWeiTuSi-2.ttf"
-    if font_path.exists():
-        try:
-            fid = QFontDatabase.addApplicationFont(str(font_path))
-            if fid >= 0:
-                fams = QFontDatabase.applicationFontFamilies(fid)
-                if fams:
-                    _LOADED_FONT_FAMILY = fams[0]
-                    return _LOADED_FONT_FAMILY
-        except Exception:
-            pass
+    try:
+        fams = set(QFontDatabase.families())
+        for preferred in ("Microsoft YaHei UI", "Segoe UI", "PingFang TC", "Noto Sans CJK TC"):
+            if preferred in fams:
+                _LOADED_FONT_FAMILY = preferred
+                return _LOADED_FONT_FAMILY
+    except Exception:
+        pass
     _LOADED_FONT_FAMILY = "Segoe UI"
     return _LOADED_FONT_FAMILY
 

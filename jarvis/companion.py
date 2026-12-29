@@ -213,23 +213,25 @@ QFrame#pillFrame {
     border-radius: 18px;
 }
 QLineEdit#quickInput {
-    background-color: rgba(12, 28, 52, 200);
-    color: #f4f8ff;
+    background-color: rgba(12, 28, 52, 215);
+    color: #ffffff;
     border: 1.2px solid rgba(255, 255, 255, 0.22);
     border-radius: 14px;
     padding: 8px 14px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 13px;
 }
 QLineEdit#quickInput:focus {
-    border-color: #0a84ff;
-    background-color: rgba(14, 34, 62, 230);
+    border-color: #38bdf8;
+    background-color: rgba(14, 34, 62, 238);
 }
 QPushButton {
-    background-color: rgba(18, 40, 72, 205);
-    color: #f4f8ff;
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background-color: rgba(18, 40, 72, 215);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.20);
     border-radius: 12px;
-    padding: 4px 10px;
+    padding: 3px 10px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 10px;
     font-weight: 600;
 }
@@ -296,7 +298,7 @@ class QuickAskBar(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(660)
+        self.setFixedWidth(740)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -968,9 +970,9 @@ class FloatingOrbWindow(QWidget):
         mic = "ON" if self._is_listen_cb() else "MUTED"
         snd = "ON" if self._is_sound_cb() else "OFF"
         tip = (
-            f"J.A.R.V.I.S. ({w})\n"
+            f"K.A.U.L. ({w})\n"
             f"Voice Chat: {vc}  |  Mic: {mic}  |  Sound: {snd}\n"
-            "• Click: Quick Ask Bar (Ctrl+Shift+J)\n"
+            "• Click: Quick Ask Bar\n"
             "• Double-Click: Open Full HUD\n"
             "• Right-Click: Companion Menu\n"
             "• Drag: Move anywhere"
@@ -984,19 +986,25 @@ class FloatingOrbWindow(QWidget):
         self.update()
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._last_orb_pos = self.pos()
             self._moved = False
         elif event.button() == Qt.MouseButton.RightButton:
             self._show_context_menu(event.globalPosition().toPoint())
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._drag_pos is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_pos)
+            prev = getattr(self, "_last_orb_pos", self.pos())
+            nxt = event.globalPosition().toPoint() - self._drag_pos
+            dx = nxt.x() - prev.x()
+            dy = nxt.y() - prev.y()
+            self.move(nxt)
+            self._last_orb_pos = nxt
             self._moved = True
-            self._emit_drag_pixel_trail()
+            self._emit_drag_pixel_trail(dx, dy)
             if self._on_orb_moved:
                 self._on_orb_moved(self.pos())
 
-    def _emit_drag_pixel_trail(self) -> None:
+    def _emit_drag_pixel_trail(self, dx: float = 0.0, dy: float = 0.0) -> None:
         import random as _rnd
 
         overlay = getattr(self, "_pixel_trail_overlay", None)
@@ -1006,9 +1014,17 @@ class FloatingOrbWindow(QWidget):
         agent_on = bool(getattr(self.reactor, "_agent_on", False))
         c1 = getattr(self.reactor, "_agent_start" if agent_on else "_theme_start", QColor("#38bdf8"))
         c2 = getattr(self.reactor, "_agent_end" if agent_on else "_theme_end", QColor("#0d47a1"))
-        cx = self.x() + 84
-        cy = self.y() + 50
-        overlay.spawn(cx + _rnd.uniform(-16, 16), cy + _rnd.uniform(-16, 16), c1, c2)
+
+        dist = math.hypot(dx, dy)
+        if dist < 1.5:
+            return
+        # Spawn particles BEHIND the orb's trailing edge (opposite drag direction)
+        ux, uy = -dx / dist, -dy / dist
+        cx = self.x() + 84.0 + ux * 44.0
+        cy = self.y() + 50.0 + uy * 44.0
+        overlay.spawn(cx + _rnd.uniform(-10, 10), cy + _rnd.uniform(-10, 10), c1, c2)
+        overlay.stackUnder(self)
+        self.raise_()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:

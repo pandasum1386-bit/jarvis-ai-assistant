@@ -104,7 +104,7 @@ QFrame#card {
 }
 QLabel {
     color: #f4f8ff;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
 }
 QLabel#titleText {
     color: #ffffff;
@@ -141,7 +141,7 @@ QPushButton {
     padding: 5px 10px;
     font-size: 10px;
     font-weight: 600;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
 }
 QPushButton:hover {
     background-color: rgba(10, 132, 255, 195);
@@ -223,7 +223,7 @@ QPushButton#sendBtn {
     border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 14px;
     padding: 8px 18px;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 1px;
@@ -246,7 +246,7 @@ QTextBrowser#chatView {
     border-radius: 14px;
     padding: 12px 14px;
     color: #f4f8ff;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 13px;
     selection-background-color: rgba(10, 132, 255, 0.38);
 }
@@ -266,7 +266,7 @@ QPlainTextEdit#inputBox {
     border-radius: 14px;
     padding: 8px 14px;
     font-size: 13px;
-    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
 }
 QPlainTextEdit#inputBox:focus {
     border: 1.6px solid #38bdf8;
