@@ -1979,6 +1979,33 @@ class JarvisMainWindow(QMainWindow):
             self.quick_bar.hide()
         if getattr(self, "typing_pet", None) is not None:
             self.typing_pet.hide()
+
+        _did_quit = {"done": False}
+
+        def _do_quit() -> None:
+            if _did_quit["done"]:
+                return
+            _did_quit["done"] = True
+            try:
+                self.close()
+            except Exception:
+                pass
+            app_inst = QApplication.instance()
+            if app_inst is not None:
+                rel = getattr(app_inst, "_release_single_instance", None)
+                if callable(rel):
+                    try:
+                        rel()
+                    except Exception:
+                        pass
+                try:
+                    app_inst.processEvents()
+                except Exception:
+                    pass
+                app_inst.quit()
+            # Ensure no lingering background hook/audio thread keeps KAUL.exe alive on Windows
+            os._exit(0)
+
         try:
             from .startup_splash import KaulShutdownSplash
 
@@ -1986,16 +2013,13 @@ class JarvisMainWindow(QMainWindow):
             ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
             te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
 
-            def _do_quit() -> None:
-                self.close()
-                QApplication.quit()
-
             splash = KaulShutdownSplash(on_finished=_do_quit, theme_start=ts, theme_end=te)
             self._shutdown_splash = splash
             splash.start()
+            # Safety fallback so the app can never stay hidden/stuck if the splash timer stalls
+            QTimer.singleShot(2500, _do_quit)
         except Exception:
-            self.close()
-            QApplication.quit()
+            _do_quit()
 
     # ------------------------------------------------------------------
     # Telemetry & Badges
@@ -2960,6 +2984,14 @@ class JarvisMainWindow(QMainWindow):
         self.mini_orb.close()
         if getattr(self, "tray_icon", None) is not None:
             self.tray_icon.hide()
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            rel = getattr(app_inst, "_release_single_instance", None)
+            if callable(rel):
+                try:
+                    rel()
+                except Exception:
+                    pass
         super().closeEvent(event)
 
     # ------------------------------------------------------------------
