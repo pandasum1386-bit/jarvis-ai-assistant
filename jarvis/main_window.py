@@ -395,6 +395,7 @@ class JarvisMainWindow(QMainWindow):
             on_done_speaking=self._finish_speaking_now,
             is_agent_mode_cb=lambda: bool(self.config.agent_mode),
             window_actions=self._get_window_actions(),
+            on_file_dropped=self._on_quick_bar_file_dropped,
         )
         self.typing_pet = VirtualKeyboardPetWidget()
         self._key_pet_listener = GlobalKeyboardPetListener(self)
@@ -2884,6 +2885,44 @@ QScrollBar::handle:vertical:hover {
     # ------------------------------------------------------------------
     # Chat send & background AI worker
     # ------------------------------------------------------------------
+    def _on_quick_bar_file_dropped(self, file_path: str) -> None:
+        p = Path(file_path)
+        if not p.exists() or not p.is_file():
+            return
+        ext = p.suffix.lower()
+        if ext in {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}:
+            try:
+                import base64
+
+                b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                self._attached_image_b64 = b64
+                self._attached_image_desc = p.name
+                self._append_tool_log("file_relay", f"Attached image from QuickAsk drop: {p.name}")
+            except Exception as exc:
+                self._append_tool_log("file_relay", f"Image read failed: {exc}")
+            self._send_quick_command(f"Please analyze this image file: {p.name}")
+            return
+        # Document / text / code / PDF / generic file analysis
+        self._append_tool_log("file_relay", f"Analyzing dropped file: {p.name}")
+        snippet = ""
+        try:
+            if ext in {".txt", ".md", ".py", ".js", ".ts", ".json", ".csv", ".log", ".html", ".css", ".yml", ".yaml", ".xml", ".ini"}:
+                snippet = p.read_text(encoding="utf-8", errors="ignore")[:3000]
+            elif ext == ".pdf":
+                try:
+                    import pypdf  # type: ignore
+
+                    reader = pypdf.PdfReader(str(p))
+                    snippet = "\n".join((pg.extract_text() or "") for pg in reader.pages[:4])[:3000]
+                except Exception:
+                    snippet = ""
+        except Exception:
+            snippet = ""
+        if snippet.strip():
+            self._send_quick_command(f"Please analyze the file '{p.name}' ({p}):\n\n{snippet}")
+        else:
+            self._send_quick_command(f"Please inspect and summarize the file '{p.name}' located at {p}.")
+
     def _send_quick_command(self, text: str) -> None:
         """Handle a prompt typed into the floating Quick Ask Bar beside the orb."""
         self._dispatch_user_prompt(text)

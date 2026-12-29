@@ -279,6 +279,7 @@ class QuickAskBar(QWidget):
         on_done_speaking: Optional[Callable[[], None]] = None,
         is_agent_mode_cb: Optional[Callable[[], bool]] = None,
         window_actions: Optional[list] = None,
+        on_file_dropped: Optional[Callable[[str], None]] = None,
     ) -> None:
         super().__init__(None)
         self._on_submit = on_submit
@@ -291,6 +292,7 @@ class QuickAskBar(QWidget):
         self._on_done_speaking = on_done_speaking
         self._is_agent_mode_cb = is_agent_mode_cb or (lambda: False)
         self._window_actions = list(window_actions or [])
+        self._on_file_dropped = on_file_dropped
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -298,6 +300,7 @@ class QuickAskBar(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAcceptDrops(True)
         self.setFixedWidth(740)
 
         outer = QVBoxLayout(self)
@@ -573,6 +576,33 @@ class QuickAskBar(QWidget):
         anim.start()
         self.input_edit.setFocus()
 
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:
+        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
+        if not urls:
+            event.ignore()
+            return
+        local = urls[0].toLocalFile()
+        if local and callable(self._on_file_dropped):
+            event.acceptProposedAction()
+            try:
+                self._on_file_dropped(local)
+            except Exception:
+                pass
+        else:
+            event.ignore()
+
     def animate_hide(self) -> None:
         if not self.isVisible():
             return
@@ -779,8 +809,14 @@ class FloatingOrbWindow(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(168, 150)
+
+        from .file_relay import FileRelayWindow
+
+        self.file_relay = FileRelayWindow()
+        self._drop_hover = False
 
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
         self.reactor = ArcReactorWidget(self, size=84, show_label=False)
@@ -833,6 +869,9 @@ class FloatingOrbWindow(QWidget):
                 "font-size: 9px; font-weight: bold; letter-spacing: 0.8px; }"
                 "QPushButton:hover { background-color: rgba(14, 48, 82, 220); border-color: #7ee4ff; }"
             )
+        relay = getattr(self, "file_relay", None)
+        if relay is not None and hasattr(relay, "set_theme"):
+            relay.set_theme(bool(active))
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -1018,8 +1057,14 @@ class FloatingOrbWindow(QWidget):
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._fade_anim = anim
         anim.start()
+        if getattr(self, "file_relay", None) is not None and self.file_relay.store.count() > 0:
+            self.file_relay.anchor_below(self.pos(), self.width(), self.height())
+            self.file_relay.show()
 
     def animate_hide(self) -> None:
+        if getattr(self, "file_relay", None) is not None:
+            self.file_relay.hide()
+            self.file_relay.delete_zone.hide_zone()
         if not self.isVisible():
             return
         prev = getattr(self, "_fade_anim", None)
@@ -1037,6 +1082,65 @@ class FloatingOrbWindow(QWidget):
         self._fade_anim = anim
         anim.start()
 
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self._drop_hover = True
+            self.update()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, _event) -> None:
+        self._drop_hover = False
+        self.update()
+
+    def dropEvent(self, event) -> None:
+        self._drop_hover = False
+        self.update()
+        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
+        local_paths = [u.toLocalFile() for u in urls if u.toLocalFile()]
+        if not local_paths:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        relay = getattr(self, "file_relay", None)
+        if relay is None:
+            return
+        from .file_relay import KaulFileSwallowSplash
+
+        agent_on = bool(getattr(self.reactor, "_agent_on", False))
+        ts = "#ff6b6b" if agent_on else "#38bdf8"
+        te = "#8e0000" if agent_on else "#0d47a1"
+        orb_center = QPointF(self.x() + 84.0, self.y() + 50.0)
+        drop_g = self.mapToGlobal(event.position().toPoint())
+        drop_pt = QPointF(drop_g.x(), drop_g.y())
+
+        def _process_files() -> None:
+            for lp in local_paths:
+                if relay.store.is_relay_file(lp):
+                    entry = relay.store.find_by_relay_path(lp)
+                    if entry is not None:
+                        _ok, msg = relay.store.restore_file(str(entry.get("id", "")))
+                        relay.toast_requested.emit(msg)
+                else:
+                    _ok, msg, _entry = relay.store.add_file(lp)
+                    relay.toast_requested.emit(msg)
+            relay.refresh()
+            if relay.store.count() > 0:
+                relay.anchor_below(self.pos(), self.width(), self.height())
+                relay.show()
+                relay.raise_()
+
+        splash = KaulFileSwallowSplash(orb_center, drop_pt, theme_start=ts, theme_end=te, on_finished=_process_files)
+        self._swallow_splash = splash
+        splash.start()
+
     def update_tooltip(self) -> None:
         w = "WATCHING SCREEN" if self._is_watching_cb() else "WATCH PAUSED"
         vc = "ON" if self._is_voice_chat_cb() else "OFF"
@@ -1048,6 +1152,7 @@ class FloatingOrbWindow(QWidget):
             "• Click: Quick Ask Bar\n"
             "• Double-Click: Open Full HUD\n"
             "• Right-Click: Companion Menu\n"
+            "• Drop File: Move into File Relay (max 10)\n"
             "• Drag: Move anywhere"
         )
         self.setToolTip(tip)
@@ -1074,6 +1179,8 @@ class FloatingOrbWindow(QWidget):
             self._last_orb_pos = nxt
             self._moved = True
             self._emit_drag_pixel_trail(dx, dy)
+            if getattr(self, "file_relay", None) is not None and self.file_relay.isVisible():
+                self.file_relay.anchor_below(self.pos(), self.width(), self.height())
             if self._on_orb_moved:
                 self._on_orb_moved(self.pos())
 
