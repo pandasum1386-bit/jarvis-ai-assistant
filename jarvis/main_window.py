@@ -422,6 +422,7 @@ class JarvisMainWindow(QMainWindow):
             on_toggle_agent=self._cycle_mode,
             is_agent_cb=lambda: bool(self.config.agent_mode),
             on_open_code_launcher=self._open_code_app_launcher,
+            on_toggle_code_window=self._toggle_code_window,
             is_code_cb=lambda: bool(getattr(self.config, "code_mode", False)),
             window_actions=self._get_window_actions(),
         )
@@ -1693,12 +1694,16 @@ class JarvisMainWindow(QMainWindow):
 
         def _apply() -> None:
             self._sync_watch_ui()
-            if next_m == "agent" and hasattr(self.reactor, "replay_agent_rift"):
-                self.reactor.replay_agent_rift()
             if next_m == "agent":
                 self._speak_any_text("Agent mode opened, Sir.")
 
-        self._run_mode_transition(prev_m, next_m, _apply)
+        def _after_sweep() -> None:
+            if next_m == "agent" and hasattr(self.reactor, "replay_agent_rift"):
+                self.reactor.replay_agent_rift()
+                if hasattr(self.mini_orb.reactor, "replay_agent_rift"):
+                    self.mini_orb.reactor.replay_agent_rift()
+
+        self._run_mode_transition(prev_m, next_m, _apply, on_finished=_after_sweep)
 
     def _toggle_full_pc_scope(self) -> None:
         self._toggle_agent_mode()
@@ -2985,6 +2990,22 @@ QScrollBar::handle:vertical:hover {
         )
         self._code_rift_splash = splash
         splash.start()
+
+    def _toggle_code_window(self) -> None:
+        """Open or hide the independent CODE WINDOW from the tiny button beside CODE DESK on Small Orb."""
+        orb = getattr(self, "mini_orb", None)
+        if orb is None or getattr(orb, "code_review", None) is None:
+            return
+        cw = orb.code_review
+        if not getattr(self, "_code_scan_connected", False):
+            self._code_scan_connected = True
+            cw.scan_requested.connect(self._on_code_window_scan)
+        if cw.isVisible():
+            cw.hide()
+            return
+        cw.anchor_above(orb.pos(), orb.width())
+        cw.show()
+        cw.raise_()
 
     def _poll_code_app_visibility(self) -> None:
         """Show/hide independent CODE WINDOW strictly when Code Mode is ON & a coding app is focused (independent of Small Orb)."""

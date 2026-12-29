@@ -805,16 +805,9 @@ class KaulPixelAssembleSplash(QWidget):
 
 
 class KaulModeTransitionSplash(QWidget):
-    """Full-window space-rift pixel transition for mode switches.
+    """Sleek bottom-to-top glowing horizontal scanline sweep for mode switches."""
 
-    - expand (to 'agent' or 'code'): center rift erupts with dense target-color pixels blocking
-      the whole window, calls on_midpoint() under full cover, then clears to reveal the new mode.
-    - absorb (to 'normal'): spawns dense previous-mode color pixels ('agent' red/orange, 'code'
-      green/mint, or both) across the window, sucks them all back into the center space rift,
-      calls on_midpoint() to restore Normal Blue mode, and seals the rift shut.
-    """
-
-    TOTAL_SEC = 1.05
+    TOTAL_SEC = 0.62
 
     def __init__(
         self,
@@ -826,7 +819,6 @@ class KaulModeTransitionSplash(QWidget):
         super().__init__(None)
         self._target_mode = (target_mode or "normal").lower()
         self._prev_mode = (prev_mode or "normal").lower()
-        self._absorb = self._target_mode == "normal"
         self._on_midpoint = on_midpoint
         self._on_finished = on_finished
         self._midpoint_done = False
@@ -844,52 +836,20 @@ class KaulModeTransitionSplash(QWidget):
         screen = QApplication.primaryScreen()
         geo = screen.geometry() if screen is not None else QRectF(0, 0, 1280, 720).toRect()
         self.setGeometry(geo)
-        self._cx = float(self.width()) * 0.5
-        self._cy = float(self.height()) * 0.5
 
-        # Choose color palette pairs
-        def _pair(m: str) -> tuple[QColor, QColor]:
-            if m == "agent":
-                return QColor("#ff6b6b"), QColor("#8e0000")
-            if m == "code":
-                return QColor("#4ade80"), QColor("#065f46")
-            return QColor("#38bdf8"), QColor("#0d47a1")
-
-        self._rift_light, self._rift_deep = _pair(self._target_mode)
-        self._prev_pairs: List[tuple[QColor, QColor]] = []
-        if self._absorb:
-            if self._prev_mode == "agent":
-                self._prev_pairs = [_pair("agent")]
-            elif self._prev_mode == "code":
-                self._prev_pairs = [_pair("code")]
-            else:
-                self._prev_pairs = [_pair("agent"), _pair("code")]
+        if self._target_mode == "agent":
+            self._c_light, self._c_deep = QColor("#ff6b6b"), QColor("#8e0000")
+        elif self._target_mode == "code":
+            self._c_light, self._c_deep = QColor("#4ade80"), QColor("#065f46")
         else:
-            self._prev_pairs = [_pair(self._target_mode)]
+            self._c_light, self._c_deep = QColor("#38bdf8"), QColor("#0d47a1")
 
-        # Build dense grid of large pixel blocks covering the entire window
         rng = random.Random(int(time.monotonic() * 1000) & 0xFFFF)
-        self._blocks: List[list] = []
-        cols, rows = 15, 9
-        cw = float(self.width()) / cols
-        ch = float(self.height()) / rows
-        for r in range(rows):
-            for c in range(cols):
-                tx = (c + 0.5) * cw + rng.uniform(-cw * 0.28, cw * 0.28)
-                ty = (r + 0.5) * ch + rng.uniform(-ch * 0.28, ch * 0.28)
-                sz = max(cw, ch) * rng.uniform(0.95, 1.38)
-                c1, c2 = self._prev_pairs[(r + c) % len(self._prev_pairs)]
-                mix = rng.random()
-                col = QColor(
-                    int(c1.red() * (1 - mix) + c2.red() * mix),
-                    int(c1.green() * (1 - mix) + c2.green() * mix),
-                    int(c1.blue() * (1 - mix) + c2.blue() * mix),
-                )
-                dist_norm = math.hypot((tx - self._cx) / max(1.0, self._cx), (ty - self._cy) / max(1.0, self._cy))
-                delay = min(0.24, dist_norm * 0.16 + rng.uniform(0.0, 0.05))
-                self._blocks.append([tx, ty, sz, col, delay])
+        self._sparks: List[list] = [
+            [rng.random(), rng.uniform(-18.0, 22.0), rng.choice((2.5, 3.5, 4.5, 6.0)), rng.uniform(0.55, 1.0)]
+            for _ in range(28)
+        ]
 
-        self._rift_pts = [(-1.0 + i * 0.1, (rng.random() - 0.5) * 26.0) for i in range(21)]
         self._start_ts = time.monotonic()
         self._timer = QTimer(self)
         self._timer.setInterval(16)
@@ -914,7 +874,7 @@ class KaulModeTransitionSplash(QWidget):
 
     def _tick(self) -> None:
         elapsed = time.monotonic() - self._start_ts
-        if elapsed >= self.TOTAL_SEC * (0.48 if self._absorb else 0.44):
+        if elapsed >= self.TOTAL_SEC * 0.44:
             self._fire_midpoint()
         if elapsed >= self.TOTAL_SEC:
             self._timer.stop()
@@ -932,73 +892,47 @@ class KaulModeTransitionSplash(QWidget):
 
     def paintEvent(self, _event) -> None:
         t = min(1.0, (time.monotonic() - self._start_ts) / self.TOTAL_SEC)
-        cx, cy = self._cx, self._cy
+        ease = 1.0 - (1.0 - t) ** 2.1
+        w, h = float(self.width()), float(self.height())
+        scan_y = h * (1.0 - ease)
+        env = math.sin(min(1.0, t) * math.pi)
+        alpha_main = int(255 * max(0.0, min(1.0, env * 1.18)))
+
         p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         p.setPen(Qt.PenStyle.NoPen)
 
-        # Full-window pixel curtain blocking/clearing OR being absorbed back into center rift
-        for tx, ty, sz, col, delay in self._blocks:
-            if not self._absorb:
-                # EXPAND: erupt from center rift -> cover whole screen -> disperse & fade
-                if t < 0.48:
-                    lt = max(0.0, min(1.0, (t - delay * 0.5) / max(0.18, 0.44 - delay * 0.5)))
-                    ease = 1.0 - (1.0 - lt) ** 2.6
-                    x = cx + (tx - cx) * ease
-                    y = cy + (ty - cy) * ease
-                    cur_sz = sz * (0.28 + 0.82 * ease)
-                    alpha = int(min(248, 80 + 185 * ease))
-                else:
-                    lt = min(1.0, (t - 0.48) / 0.52)
-                    x = tx + (tx - cx) * lt * 0.14
-                    y = ty + (ty - cy) * lt * 0.14
-                    cur_sz = sz * (1.10 - lt * 0.58)
-                    alpha = int(246 * (1.0 - lt ** 1.45))
-            else:
-                # ABSORB: previous-mode pixels flood screen -> sucked into center rift!
-                if t < 0.20:
-                    lt = t / 0.20
-                    x, y = tx, ty
-                    cur_sz = sz * (0.75 + 0.28 * lt)
-                    alpha = int(238 * lt)
-                else:
-                    lt = max(0.0, min(1.0, (t - 0.20 - delay * 0.45) / max(0.24, 0.72 - delay * 0.45)))
-                    ease = lt ** 2.2
-                    x = tx + (cx - tx) * ease
-                    y = ty + (cy - ty) * ease
-                    cur_sz = max(6.0, sz * (1.03 - ease * 0.88))
-                    alpha = int(242 * (1.0 - ease * 0.72))
+        # Soft trailing tint band directly beneath the sweeping line
+        trail_h = min(160.0, h * 0.22)
+        grad = QLinearGradient(QPointF(0.0, scan_y), QPointF(0.0, scan_y + trail_h))
+        grad.setColorAt(0.0, QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), int(alpha_main * 0.42)))
+        grad.setColorAt(0.32, QColor(self._c_deep.red(), self._c_deep.green(), self._c_deep.blue(), int(alpha_main * 0.20)))
+        grad.setColorAt(1.0, QColor(self._c_deep.red(), self._c_deep.green(), self._c_deep.blue(), 0))
+        p.fillRect(QRectF(0.0, scan_y, w, trail_h), grad)
 
-            if alpha > 4:
-                p.setBrush(QColor(col.red(), col.green(), col.blue(), alpha))
-                p.drawRect(QRectF(x - cur_sz / 2.0, y - cur_sz / 2.0, cur_sz, cur_sz))
-                p.setBrush(QColor(255, 255, 255, int(alpha * 0.28)))
-                p.drawRect(QRectF(x - cur_sz / 4.0, y - cur_sz / 4.0, cur_sz / 2.0, cur_sz / 2.0))
+        # Subtle upper pre-glow ahead of the line
+        pre_h = 34.0
+        pre_grad = QLinearGradient(QPointF(0.0, scan_y - pre_h), QPointF(0.0, scan_y))
+        pre_grad.setColorAt(0.0, QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), 0))
+        pre_grad.setColorAt(1.0, QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), int(alpha_main * 0.26)))
+        p.fillRect(QRectF(0.0, scan_y - pre_h, w, pre_h), pre_grad)
 
-        # Center pixel space rift (vertical for Code Mode, horizontal for Agent/Normal)
-        rift_env = math.sin(t * math.pi)
-        if rift_env > 0.04:
-            if self._target_mode == "code":
-                half_h = float(self.height()) * 0.44 * rift_env
-                half_w = 54.0 * rift_env
-                for ny, jx in self._rift_pts:
-                    py = round((cy + ny * half_h) / 6) * 6
-                    px = round((cx + jx * rift_env) / 6) * 6
-                    bw = max(6.0, half_w * (1.0 - abs(ny) * 0.70))
-                    p.setBrush(QColor(self._rift_light.red(), self._rift_light.green(), self._rift_light.blue(), int(220 * rift_env)))
-                    p.drawRect(QRectF(px - bw, py - 8, bw * 2, 16))
-                    p.setBrush(QColor(245, 255, 248, int(248 * rift_env)))
-                    p.drawRect(QRectF(px - 6, py - 6, 12, 12))
-            else:
-                half_w = float(self.width()) * 0.42 * rift_env
-                half_h = 56.0 * rift_env
-                for nx, jy in self._rift_pts:
-                    px = round((cx + nx * half_w) / 6) * 6
-                    py = round((cy + jy * rift_env) / 6) * 6
-                    bh = max(6.0, half_h * (1.0 - abs(nx) * 0.70))
-                    p.setBrush(QColor(self._rift_light.red(), self._rift_light.green(), self._rift_light.blue(), int(220 * rift_env)))
-                    p.drawRect(QRectF(px - 8, py - bh, 16, bh * 2))
-                    p.setBrush(QColor(245, 252, 255, int(248 * rift_env)))
-                    p.drawRect(QRectF(px - 6, py - 6, 12, 12))
+        # Crisp glowing horizontal beam line
+        p.setBrush(QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), int(alpha_main * 0.85)))
+        p.drawRect(QRectF(0.0, scan_y - 4.0, w, 8.0))
+        p.setBrush(QColor(255, 255, 255, int(alpha_main * 0.96)))
+        p.drawRect(QRectF(0.0, scan_y - 1.5, w, 3.0))
+
+        # Delicate pixel sparks riding the scanline
+        for fx, oy, sz, strength in self._sparks:
+            sx = fx * w
+            sy = scan_y + oy * (0.6 + 0.6 * t)
+            sa = int(alpha_main * strength * 0.85)
+            p.setBrush(QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), sa))
+            p.drawRect(QRectF(sx - sz * 0.5, sy - sz * 0.5, sz, sz))
+            p.setBrush(QColor(255, 255, 255, int(sa * 0.72)))
+            p.drawRect(QRectF(sx - sz * 0.22, sy - sz * 0.22, sz * 0.44, sz * 0.44))
+
 
 
 

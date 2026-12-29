@@ -836,7 +836,7 @@ class QuickAskBar(QWidget):
 
 
 class _OrbPixelTrailOverlay(QWidget):
-    """Click-through screen overlay displaying fading pixel squares behind a dragged Small Orb (0% CPU when idle)."""
+    """Click-through overlay emitting subtle constellation / mind-map stars around a dragged Small Orb (0% CPU when idle)."""
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -852,7 +852,7 @@ class _OrbPixelTrailOverlay(QWidget):
         self._particles: list = []  # [x, y, size, alpha, QColor]
         self._last_spawn: Optional[tuple] = None
         self._timer = QTimer(self)
-        self._timer.setInterval(16)  # Silky 60 FPS pixel trail
+        self._timer.setInterval(20)
         self._timer.timeout.connect(self._tick)
 
     def spawn(self, gx: float, gy: float, c_start: QColor, c_end: QColor) -> None:
@@ -865,35 +865,24 @@ class _OrbPixelTrailOverlay(QWidget):
         lx = gx - geo.x()
         ly = gy - geo.y()
 
-        # Interpolate smoothly along drag path so fast drags never leave gaps
         prev = self._last_spawn
+        if prev is not None and math.hypot(lx - prev[0], ly - prev[1]) < 16.0:
+            return
         self._last_spawn = (lx, ly)
-        steps = 2
-        px0, py0 = lx, ly
-        if prev is not None:
-            dist = math.hypot(lx - prev[0], ly - prev[1])
-            if dist < 260.0:
-                px0, py0 = prev
-                steps = max(2, min(14, int(dist / 3.5)))
 
-        for s_i in range(1, steps + 1):
-            frac = s_i / steps
-            ix = px0 + (lx - px0) * frac
-            iy = py0 + (ly - py0) * frac
-            # Spawn denser, bigger pixel sparks around the trailing ribbon
-            for _ in range(2):
-                ox = _rnd.uniform(-12.0, 12.0)
-                oy = _rnd.uniform(-12.0, 12.0)
-                mix = _rnd.random()
-                col = QColor(
-                    int(c_start.red() * (1 - mix) + c_end.red() * mix),
-                    int(c_start.green() * (1 - mix) + c_end.green() * mix),
-                    int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
-                )
-                self._particles.append([ix + ox, iy + oy, _rnd.choice((8.0, 11.0, 14.0, 17.0)), 245.0, col])
+        for _ in range(_rnd.randint(1, 2)):
+            ang = _rnd.random() * math.pi * 2.0
+            rad = _rnd.uniform(24.0, 68.0)
+            mix = _rnd.random()
+            col = QColor(
+                int(c_start.red() * (1 - mix) + c_end.red() * mix),
+                int(c_start.green() * (1 - mix) + c_end.green() * mix),
+                int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
+            )
+            self._particles.append([lx + math.cos(ang) * rad, ly + math.sin(ang) * rad, _rnd.choice((3.0, 4.0, 5.0)), 220.0, col])
 
-        if len(self._particles) > 480:
-            self._particles = self._particles[-480:]
+        if len(self._particles) > 44:
+            self._particles = self._particles[-44:]
         if not self.isVisible():
             self.show()
         if not self._timer.isActive():
@@ -902,7 +891,7 @@ class _OrbPixelTrailOverlay(QWidget):
     def _tick(self) -> None:
         nxt = []
         for pt in self._particles:
-            pt[3] -= 4.8  # Long graceful fading trail
+            pt[3] -= 5.2
             if pt[3] > 6.0:
                 nxt.append(pt)
         self._particles = nxt
@@ -919,34 +908,32 @@ class _OrbPixelTrailOverlay(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        # 1) Thick black calligraphy ink stroke matching the Small Orb diameter (~90px)
+        # 1) Delicate constellation / mind-map connecting lines between nearby stars
         n = len(self._particles)
-        if n >= 2:
-            for i in range(1, n):
-                x0, y0, _sz0, a0, _c0 = self._particles[i - 1]
-                x1, y1, _sz1, a1, _c1 = self._particles[i]
-                if math.hypot(x1 - x0, y1 - y0) > 140.0:
+        max_dist = 82.0
+        for i in range(n):
+            x0, y0, _s0, a0, c0 = self._particles[i]
+            for j in range(i + 1, n):
+                x1, y1, _s1, a1, _c1 = self._particles[j]
+                d = math.hypot(x1 - x0, y1 - y0)
+                if d > max_dist:
                     continue
-                frac = max(0.0, min(1.0, a1 / 245.0))
-                ink_pen = QPen(
-                    QColor(4, 6, 10, int(a1 * 0.88)),
-                    max(6.0, 90.0 * frac),
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                    Qt.PenJoinStyle.RoundJoin,
-                )
-                p.setPen(ink_pen)
+                strength = (1.0 - d / max_dist) * min(a0, a1) / 220.0
+                la = int(125 * strength)
+                if la <= 3:
+                    continue
+                p.setPen(QPen(QColor(c0.red(), c0.green(), c0.blue(), la), 1.0))
                 p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
 
-        # 2) Mode-colored gradient square pixels layered on top of the black ink stroke
+        # 2) Subtle glowing star nodes
         p.setPen(Qt.PenStyle.NoPen)
         for x, y, sz, alpha, col in self._particles:
-            frac = max(0.0, min(1.0, alpha / 245.0))
-            cur_sz = max(4.0, sz * (0.48 + 0.52 * frac))
-            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.94)))
-            p.drawRect(QRectF(x - cur_sz / 2.0, y - cur_sz / 2.0, cur_sz, cur_sz))
-            p.setBrush(QColor(min(255, col.red() + 90), min(255, col.green() + 90), min(255, col.blue() + 90), int(alpha * 0.62)))
-            p.drawRect(QRectF(x - cur_sz / 4.0, y - cur_sz / 4.0, cur_sz / 2.0, cur_sz / 2.0))
+            ai = int(max(0.0, min(255.0, alpha)))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(ai * 0.42)))
+            p.drawEllipse(QPointF(x, y), sz * 1.45, sz * 1.45)
+            p.setBrush(QColor(245, 252, 255, ai))
+            p.drawRect(QRectF(x - sz * 0.45, y - sz * 0.45, sz * 0.9, sz * 0.9))
+
 
 
 class FloatingOrbWindow(QWidget):
@@ -975,6 +962,7 @@ class FloatingOrbWindow(QWidget):
         on_toggle_agent: Optional[Callable[[], None]] = None,
         is_agent_cb: Optional[Callable[[], bool]] = None,
         on_open_code_launcher: Optional[Callable[[], None]] = None,
+        on_toggle_code_window: Optional[Callable[[], None]] = None,
         is_code_cb: Optional[Callable[[], bool]] = None,
         window_actions: Optional[list] = None,
     ) -> None:
@@ -1000,6 +988,7 @@ class FloatingOrbWindow(QWidget):
         self._on_toggle_agent = on_toggle_agent
         self._is_agent_cb = is_agent_cb or (lambda: False)
         self._on_open_code_launcher = on_open_code_launcher
+        self._on_toggle_code_window = on_toggle_code_window
         self._is_code_cb = is_code_cb or (lambda: False)
         self._code_on = False
         self._window_actions = list(window_actions or [])
@@ -1020,7 +1009,7 @@ class FloatingOrbWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(168, 150)
+        self.setFixedSize(172, 150)
 
         from .code_mode import CodeReviewOverlay
         from .file_relay import FileRelayWindow
@@ -1032,27 +1021,39 @@ class FloatingOrbWindow(QWidget):
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
         self.reactor = ArcReactorWidget(self, size=84, show_label=False)
         self.reactor.setFixedSize(84, 84)
-        self.reactor.move(42, 8)
+        self.reactor.move(44, 8)
 
-        # 3-way mode cycle button (NORMAL -> AGENT -> CODE) + super-tiny Code App Launcher button
+        # 3-way mode cycle button (NORMAL -> AGENT -> CODE) + CODE DESK launcher + CODE WINDOW toggle
         self.orb_agent_btn = QPushButton("NORMAL", self)
-        self.orb_agent_btn.setGeometry(26, 124, 92, 20)
+        self.orb_agent_btn.setGeometry(14, 124, 92, 20)
         self.orb_agent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.orb_agent_btn.setToolTip("Click to cycle: NORMAL -> AGENT -> CODE MODE")
         if self._on_toggle_agent:
             self.orb_agent_btn.clicked.connect(self._on_toggle_agent)
 
         self.code_launch_btn = QPushButton("", self)
-        self.code_launch_btn.setGeometry(122, 124, 22, 20)
+        self.code_launch_btn.setGeometry(110, 124, 22, 20)
         self.code_launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.code_launch_btn.setIcon(make_vector_icon("code", "#7ee8ff", 11))
-        self.code_launch_btn.setToolTip("Open Code App Launcher (VS Code / Arduino IDE / Custom)")
+        self.code_launch_btn.setToolTip("Open CODE DESK (VS Code / Arduino IDE / Python IDLE / Custom)")
         self.code_launch_btn.setStyleSheet(
             "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
             "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
         )
         if self._on_open_code_launcher:
             self.code_launch_btn.clicked.connect(self._on_open_code_launcher)
+
+        self.code_win_btn = QPushButton("", self)
+        self.code_win_btn.setGeometry(136, 124, 22, 20)
+        self.code_win_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.code_win_btn.setIcon(make_vector_icon("terminal", "#7ee8ff", 10))
+        self.code_win_btn.setToolTip("Open / Toggle CODE WINDOW")
+        self.code_win_btn.setStyleSheet(
+            "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
+            "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
+        )
+        if self._on_toggle_code_window:
+            self.code_win_btn.clicked.connect(self._on_toggle_code_window)
 
         self.set_agent_active(bool(self._is_agent_cb()))
 
@@ -1103,25 +1104,31 @@ class FloatingOrbWindow(QWidget):
                 "QPushButton:hover { background-color: rgba(14, 48, 82, 220); border-color: #7ee4ff; }"
             )
         cb_btn = getattr(self, "code_launch_btn", None)
+        cw_btn = getattr(self, "code_win_btn", None)
+        if code_on:
+            ico_c = "#86efac"
+            s_css = (
+                "QPushButton { background-color: rgba(6, 48, 30, 225); border: 1px solid rgba(74, 222, 128, 0.85); border-radius: 10px; }"
+                "QPushButton:hover { background-color: rgba(22, 101, 52, 238); border-color: #bbf7d0; }"
+            )
+        elif active:
+            ico_c = "#ff9c6e"
+            s_css = (
+                "QPushButton { background-color: rgba(58, 10, 14, 225); border: 1px solid rgba(255, 96, 68, 0.80); border-radius: 10px; }"
+                "QPushButton:hover { background-color: rgba(168, 28, 32, 238); border-color: #ffbe8a; }"
+            )
+        else:
+            ico_c = "#7ee8ff"
+            s_css = (
+                "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
+                "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
+            )
         if cb_btn is not None:
-            if code_on:
-                cb_btn.setIcon(make_vector_icon("code", "#86efac", 11))
-                cb_btn.setStyleSheet(
-                    "QPushButton { background-color: rgba(6, 48, 30, 225); border: 1px solid rgba(74, 222, 128, 0.85); border-radius: 10px; }"
-                    "QPushButton:hover { background-color: rgba(22, 101, 52, 238); border-color: #bbf7d0; }"
-                )
-            elif active:
-                cb_btn.setIcon(make_vector_icon("code", "#ff9c6e", 11))
-                cb_btn.setStyleSheet(
-                    "QPushButton { background-color: rgba(58, 10, 14, 225); border: 1px solid rgba(255, 96, 68, 0.80); border-radius: 10px; }"
-                    "QPushButton:hover { background-color: rgba(168, 28, 32, 238); border-color: #ffbe8a; }"
-                )
-            else:
-                cb_btn.setIcon(make_vector_icon("code", "#7ee8ff", 11))
-                cb_btn.setStyleSheet(
-                    "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
-                    "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
-                )
+            cb_btn.setIcon(make_vector_icon("code", ico_c, 11))
+            cb_btn.setStyleSheet(s_css)
+        if cw_btn is not None:
+            cw_btn.setIcon(make_vector_icon("terminal", ico_c, 10))
+            cw_btn.setStyleSheet(s_css)
         relay = getattr(self, "file_relay", None)
         if relay is not None and hasattr(relay, "set_theme"):
             relay.set_theme(bool(active and not code_on), code_on=bool(code_on))

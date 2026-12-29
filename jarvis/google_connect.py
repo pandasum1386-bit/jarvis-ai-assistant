@@ -123,12 +123,29 @@ class GoogleConnectDialog(QDialog):
         self._config = config
         self.setWindowTitle("Connect Gmail & Google Calendar")
         self.resize(520, 260)
+        _code_on = bool(getattr(config, "code_mode", False))
+        _agent_on = bool(getattr(config, "agent_mode", False)) and not _code_on
+        if _code_on:
+            _bg, _fg, _lbl, _inp, _ibd, _btn, _bbg, _hbg = (
+                "#061c12", "#ecfdf5", "#a7f3d0", "#0b2e1e", "#228b5b",
+                "#dcfce7", "rgba(74,222,128,46)", "rgba(74,222,128,90)",
+            )
+        elif _agent_on:
+            _bg, _fg, _lbl, _inp, _ibd, _btn, _bbg, _hbg = (
+                "#1c0608", "#fff0ee", "#ffc2b8", "#2d0b10", "#b83232",
+                "#ffe4e0", "rgba(255,107,107,46)", "rgba(255,107,107,90)",
+            )
+        else:
+            _bg, _fg, _lbl, _inp, _ibd, _btn, _bbg, _hbg = (
+                "#061322", "#dff4ff", "#bceeff", "#0a2036", "#1e6288",
+                "#bff6ff", "rgba(0,229,255,32)", "rgba(0,229,255,70)",
+            )
         self.setStyleSheet(
-            "QDialog { background: #061322; color: #dff4ff; font-family: 'Segoe UI'; }"
-            "QLabel { color: #bceeff; font-size: 11px; }"
-            "QLineEdit { background: #0a2036; color: #e8fbff; border: 1px solid #1e6288; border-radius: 4px; padding: 5px; }"
-            "QPushButton { background: rgba(0,229,255,32); color: #bff6ff; border: 1px solid rgba(0,229,255,140); border-radius: 4px; padding: 5px 12px; font-weight: bold; }"
-            "QPushButton:hover { background: rgba(0,229,255,70); }"
+            f"QDialog {{ background: {_bg}; color: {_fg}; font-family: 'Microsoft YaHei UI', 'Segoe UI'; }}"
+            f"QLabel {{ color: {_lbl}; font-size: 11px; }}"
+            f"QLineEdit {{ background: {_inp}; color: {_fg}; border: 1px solid {_ibd}; border-radius: 6px; padding: 5px; }}"
+            f"QPushButton {{ background: {_bbg}; color: {_btn}; border: 1px solid {_ibd}; border-radius: 6px; padding: 5px 12px; font-weight: bold; }}"
+            f"QPushButton:hover {{ background: {_hbg}; }}"
         )
 
         lay = QVBoxLayout(self)

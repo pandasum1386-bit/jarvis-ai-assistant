@@ -236,9 +236,10 @@ class CodeAppLauncherDialog(QWidget):
         lay.setContentsMargins(18, 14, 18, 16)
         lay.setSpacing(12)
 
+        self.setWindowTitle("CODE DESK")
         # Header + top-right X close button
         hdr = QHBoxLayout()
-        title = QLabel("CODE MODE  ·  選擇要開啟的編程軟體")
+        title = QLabel("CODE DESK  ·  選擇要開啟的編程軟體")
         title.setStyleSheet("color: #ecfdf5; font-size: 13px; font-weight: bold; border: none; background: transparent;")
         close_btn = QPushButton("✕")
         close_btn.setFixedSize(28, 28)

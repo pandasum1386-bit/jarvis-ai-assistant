@@ -530,26 +530,30 @@ class VoiceChatHudWidget(QWidget):
         lay.addWidget(self.ai_box)
 
     def set_live_active(self, active: bool) -> None:
+        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+
+        _acc = _H_GREEN.name()
+        _muted = _H_CYAN.name()
         if active:
             self.toggle_btn.setText("STOP")
-            self.toggle_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0;")
+            self.toggle_btn.setStyleSheet(f"color: {_acc}; border-color: {_acc};")
             self.status_lbl.setText("● LISTENING (粵語 / EN)")
-            self.status_lbl.setStyleSheet("color: #00f5a0; font: bold 9px 'Consolas';")
+            self.status_lbl.setStyleSheet(f"color: {_acc}; font: bold 9px 'Consolas';")
         else:
             self.toggle_btn.setText("START")
             self.toggle_btn.setStyleSheet("")
             self.status_lbl.setText("● IDLE • 粵語 / EN")
-            self.status_lbl.setStyleSheet("color: #7ccbe6; font: bold 9px 'Consolas';")
+            self.status_lbl.setStyleSheet(f"color: {_muted}; font: bold 9px 'Consolas';")
 
     def set_user_speech(self, text: str) -> None:
         clean = (text or "").strip()
         if clean:
-            self.you_box.setText(f"🎤 YOU (廣東話): {clean}")
+            self.you_box.setText(f"YOU (廣東話): {clean}")
 
     def set_ai_reply(self, text: str) -> None:
         clean = (text or "").strip()
         if clean:
-            self.ai_box.setText(f"🤖 J.A.R.V.I.S. (EN): {clean}")
+            self.ai_box.setText(f"K.A.U.L. (EN): {clean}")
 
 
 class BatteryStatusWidget(QWidget):
@@ -561,11 +565,13 @@ class BatteryStatusWidget(QWidget):
         lay.setContentsMargins(2, 2, 2, 2)
         lay.setSpacing(4)
 
+        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+
         top = QHBoxLayout()
         self.pct_lbl = QLabel("--%")
-        self.pct_lbl.setStyleSheet("color: #00f5a0; font: bold 18px 'Consolas';")
+        self.pct_lbl.setStyleSheet(f"color: {_H_GREEN.name()}; font: bold 18px 'Consolas';")
         self.state_lbl = QLabel("CHECKING...")
-        self.state_lbl.setStyleSheet("color: #9de8ff; font: bold 9px 'Consolas';")
+        self.state_lbl.setStyleSheet(f"color: {_H_CYAN.name()}; font: bold 9px 'Consolas';")
         top.addWidget(self.pct_lbl)
         top.addStretch(1)
         top.addWidget(self.state_lbl)
@@ -579,7 +585,7 @@ class BatteryStatusWidget(QWidget):
         lay.addWidget(self.bar)
 
         self.detail_lbl = QLabel("Reading power sensor...")
-        self.detail_lbl.setStyleSheet("color: #7ccbe6; font: 9px 'Consolas';")
+        self.detail_lbl.setStyleSheet(f"color: {_H_CYAN.name()}; font: 9px 'Consolas';")
         lay.addWidget(self.detail_lbl)
 
         self._timer = QTimer(self)
@@ -591,6 +597,10 @@ class BatteryStatusWidget(QWidget):
     def _refresh(self) -> None:
         if not self.isVisible() and self.pct_lbl.text() != "--%":
             return
+        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+
+        _c_cyan = _H_CYAN.name()
+        _c_green = _H_GREEN.name()
         try:
             import psutil
 
@@ -599,10 +609,10 @@ class BatteryStatusWidget(QWidget):
             bat = None
         if bat is None:
             self.pct_lbl.setText("AC")
-            self.pct_lbl.setStyleSheet("color: #00e5ff; font: bold 18px 'Consolas';")
+            self.pct_lbl.setStyleSheet(f"color: {_c_cyan}; font: bold 18px 'Consolas';")
             self.state_lbl.setText("DESKTOP POWER")
             self.bar.setValue(100)
-            self.bar.setStyleSheet("QProgressBar::chunk { background-color: #00e5ff; border-radius: 3px; }")
+            self.bar.setStyleSheet(f"QProgressBar::chunk {{ background-color: {_c_cyan}; border-radius: 3px; }}")
             self.detail_lbl.setText("No battery detected • Direct AC")
             return
         pct = max(0, min(100, int(round(bat.percent))))
@@ -610,7 +620,7 @@ class BatteryStatusWidget(QWidget):
         self.bar.setValue(pct)
         if bat.power_plugged:
             state = "CHARGING" if pct < 100 else "PLUGGED IN"
-            color = "#00f5a0"
+            color = _c_green
         elif pct <= 20:
             state = "LOW BATTERY"
             color = "#ff5c77"
@@ -619,7 +629,7 @@ class BatteryStatusWidget(QWidget):
             color = "#ffb800"
         else:
             state = "ON BATTERY"
-            color = "#48d0ff"
+            color = _c_cyan
         self.pct_lbl.setStyleSheet(f"color: {color}; font: bold 18px 'Consolas';")
         self.state_lbl.setText(state)
         self.bar.setStyleSheet(f"QProgressBar::chunk {{ background-color: {color}; border-radius: 3px; }}")

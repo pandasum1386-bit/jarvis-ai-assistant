@@ -116,15 +116,19 @@ class WebResultsWindow(QWidget):
         self.query_lbl.setWordWrap(True)
         lay.addWidget(self.query_lbl)
 
-        self.conclusion_lbl = QLabel("🧠 J.A.R.V.I.S. CONCLUSION & EXPLANATION")
-        self.conclusion_lbl.setStyleSheet("color: #00f5a0; font: bold 10px 'Consolas'; letter-spacing: 1.4px;")
+        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+
+        _c_acc = _H_GREEN.name()
+        _c_bd = _H_CYAN.name()
+        self.conclusion_lbl = QLabel("K.A.U.L. CONCLUSION & EXPLANATION")
+        self.conclusion_lbl.setStyleSheet(f"color: {_c_acc}; font: bold 10px 'Consolas'; letter-spacing: 1.4px;")
         lay.addWidget(self.conclusion_lbl)
 
         self.conclusion_box = QTextBrowser()
         self.conclusion_box.setMaximumHeight(130)
         self.conclusion_box.setStyleSheet(
-            "background: rgba(0, 42, 54, 190); border: 1px solid rgba(0, 245, 160, 110); "
-            "border-radius: 6px; color: #e8fff8; font: 12px 'Segoe UI'; padding: 6px;"
+            f"background: rgba(8, 16, 26, 200); border: 1px solid {_c_bd}; "
+            "border-radius: 6px; color: #f4f8ff; font: 12px 'Microsoft YaHei UI', 'Segoe UI'; padding: 6px;"
         )
         lay.addWidget(self.conclusion_box)
 
