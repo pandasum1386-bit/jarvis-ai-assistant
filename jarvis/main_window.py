@@ -2011,10 +2011,20 @@ QScrollBar::handle:vertical:hover {
             listen_on=listen_on,
             sound_on=sound_on,
         )
+        if mode_name == "agent":
+            _on_bg, _on_fg, _on_bdr = "rgba(92, 14, 18, 235)", "#ffbe8a", "#ff6b6b"
+            _hi_bg, _hi_fg, _hi_bdr = "rgba(138, 20, 22, 238)", "#ffe2d8", "#ff8a5c"
+        elif mode_name == "code":
+            _on_bg, _on_fg, _on_bdr = "rgba(6, 56, 36, 235)", "#86efac", "#4ade80"
+            _hi_bg, _hi_fg, _hi_bdr = "rgba(10, 82, 52, 238)", "#dcfce7", "#86efac"
+        else:
+            _on_bg, _on_fg, _on_bdr = "rgba(6, 36, 48, 225)", "#00e5ff", "rgba(0, 229, 255, 0.7)"
+            _hi_bg, _hi_fg, _hi_bdr = "rgba(6, 48, 38, 235)", "#00f5a0", "rgba(0, 245, 160, 0.85)"
+
         if getattr(self, "listen_btn", None) is not None:
             self.listen_btn.setText("MIC LISTEN: ON" if listen_on else "MIC LISTEN: OFF")
             self.listen_btn.setStyleSheet(
-                "background-color: rgba(6, 36, 48, 225); color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.7);"
+                f"background-color: {_on_bg}; color: {_on_fg}; border: 1px solid {_on_bdr};"
                 if listen_on
                 else "background-color: rgba(48, 16, 24, 225); color: #ff8599; border: 1px solid rgba(255, 77, 109, 0.55);"
             )
@@ -2024,14 +2034,14 @@ QScrollBar::handle:vertical:hover {
             self._top_mic_pill.setText("Microphone open" if listen_on else "Microphone closed")
             self._top_mic_pill.setIcon(make_vector_icon("mic" if listen_on else "mic_off", "#ffffff" if listen_on else "#ff99a8", 13))
             self._top_mic_pill.setStyleSheet(
-                "background-color: rgba(14, 34, 62, 220); color: #ffffff; border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 14px;"
+                f"background-color: {_on_bg}; color: #ffffff; border: 1px solid {_on_bdr}; border-radius: 14px;"
                 if listen_on
                 else "background-color: rgba(42, 16, 26, 220); color: #ff99a8; border: 1px solid rgba(255, 92, 112, 0.55); border-radius: 14px;"
             )
         if getattr(self, "sound_btn", None) is not None:
             self.sound_btn.setText("SOUND: ON" if sound_on else "SOUND: OFF")
             self.sound_btn.setStyleSheet(
-                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.78);"
+                f"background-color: {_hi_bg}; color: {_hi_fg}; border: 1px solid {_hi_bdr};"
                 if sound_on
                 else ""
             )
@@ -2040,7 +2050,11 @@ QScrollBar::handle:vertical:hover {
         mode_lbl = self.config.screen_watch_mode.upper()
         self.watch_btn.setText(f"{mode_lbl} WATCH: ON" if watching else "WATCH: OFF")
         self.watch_btn.setStyleSheet(
-            "background-color: rgba(48, 36, 8, 220); color: #ffd147; border: 1px solid rgba(255, 190, 26, 0.72);"
+            (
+                f"background-color: {_on_bg}; color: {_on_fg}; border: 1px solid {_on_bdr};"
+                if mode_name in ("agent", "code")
+                else "background-color: rgba(48, 36, 8, 220); color: #ffd147; border: 1px solid rgba(255, 190, 26, 0.72);"
+            )
             if watching
             else ""
         )
@@ -2048,7 +2062,7 @@ QScrollBar::handle:vertical:hover {
             all_on = bool(agent_on and full_pc and self.config.allow_pc_control)
             self.agent_mode_btn.setText("AGENT MODE: ON (SKYDIVE)" if all_on else ("AGENT MODE: ON" if agent_on else "AGENT MODE: OFF"))
             self.agent_mode_btn.setStyleSheet(
-                "background-color: rgba(6, 48, 38, 235); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.85);"
+                "background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff6b6b, stop:1 #8e0000); color: #ffffff; border: 1px solid #ff9c8a;"
                 if (all_on or agent_on)
                 else ""
             )
@@ -2061,7 +2075,7 @@ QScrollBar::handle:vertical:hover {
         if getattr(self, "scope_btn", None) is not None:
             self.scope_btn.setText("SCOPE: FULL PC" if full_pc else "SCOPE: FOLDER")
             self.scope_btn.setStyleSheet(
-                "background-color: rgba(54, 28, 8, 235); color: #ffab40; border: 1px solid rgba(255, 171, 64, 0.82);"
+                f"background-color: {_on_bg}; color: {_on_fg}; border: 1px solid {_on_bdr};"
                 if full_pc
                 else ""
             )
@@ -2069,7 +2083,7 @@ QScrollBar::handle:vertical:hover {
             pc_on = bool(self.config.allow_pc_control)
             self.pc_control_btn.setText("PC CURSOR: ON" if pc_on else "PC CURSOR: OFF")
             self.pc_control_btn.setStyleSheet(
-                "background-color: rgba(8, 46, 36, 220); color: #00f5a0; border: 1px solid rgba(0, 245, 160, 0.72);"
+                f"background-color: {_hi_bg}; color: {_hi_fg}; border: 1px solid {_hi_bdr};"
                 if pc_on
                 else ""
             )
@@ -2077,7 +2091,7 @@ QScrollBar::handle:vertical:hover {
         if getattr(self, "key_pet_btn", None) is not None:
             self.key_pet_btn.setText("KEY PET: ON" if pet_on else "KEY PET: OFF")
             self.key_pet_btn.setStyleSheet(
-                "background-color: rgba(6, 36, 56, 235); color: #7fe6ff; border: 1px solid rgba(0, 212, 255, 0.85);"
+                f"background-color: {_on_bg}; color: {_on_fg}; border: 1px solid {_on_bdr};"
                 if pet_on
                 else ""
             )
@@ -2178,9 +2192,13 @@ QScrollBar::handle:vertical:hover {
         src_rect = QRectF(self.geometry())
         orb_pos = self.mini_orb.pos()
         target_pt = QPointF(orb_pos.x() + 84.0, orb_pos.y() + 50.0)
+        code_on = bool(getattr(self.config, "code_mode", False))
         agent_on = bool(getattr(self.config, "agent_mode", False))
-        ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
-        te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+        if code_on:
+            ts, te = "#4ade80", "#065f46"
+        else:
+            ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+            te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
 
         self.hide()
 
@@ -2264,9 +2282,13 @@ QScrollBar::handle:vertical:hover {
         try:
             from .startup_splash import KaulShutdownSplash
 
+            code_on = bool(getattr(self.config, "code_mode", False))
             agent_on = bool(getattr(self.config, "agent_mode", False))
-            ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
-            te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+            if code_on:
+                ts, te = "#4ade80", "#065f46"
+            else:
+                ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+                te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
 
             splash = KaulShutdownSplash(on_finished=_do_quit, theme_start=ts, theme_end=te)
             self._shutdown_splash = splash
@@ -2453,9 +2475,13 @@ QScrollBar::handle:vertical:hover {
                 origin = QPointF(g.x(), g.y())
             else:
                 origin = QPointF(self.x() + self.width() * 0.5, self.y() + self.height() * 0.5)
+            code_on = bool(getattr(self.config, "code_mode", False))
             agent_on = bool(getattr(self.config, "agent_mode", False))
-            ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
-            te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+            if code_on:
+                ts, te = "#4ade80", "#065f46"
+            else:
+                ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+                te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
             splash = KaulPixelAssembleSplash(origin, QRectF(target_rect), theme_start=ts, theme_end=te)
             self._assemble_splash = splash
             splash.start()

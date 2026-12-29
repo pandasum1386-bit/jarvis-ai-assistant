@@ -135,8 +135,45 @@ class SettingsDialog(QDialog):
         self._icon_path = icon_path
         self.setWindowTitle("K.A.U.L. // Keeping All Users Lazy — Settings")
         self.setMinimumWidth(620)
-        self.setStyleSheet(DIALOG_QSS)
         self._config = JarvisConfig.from_dict(config.to_dict())
+        _code_on = bool(getattr(self._config, "code_mode", False))
+        _agent_on = bool(getattr(self._config, "agent_mode", False))
+        if _code_on:
+            self.setStyleSheet(
+                DIALOG_QSS
+                + """
+QDialog { background-color: #041810; color: #ecfdf5; }
+QTabWidget::pane { background-color: #062216; border: 1px solid rgba(74, 222, 128, 0.45); }
+QTabBar::tab { background-color: #082e1e; color: #bbf7d0; border: 1px solid rgba(74, 222, 128, 0.25); }
+QTabBar::tab:selected { background-color: #065f46; color: #ffffff; border-color: #4ade80; }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox { background-color: #062418; color: #ecfdf5; border: 1px solid rgba(74, 222, 128, 0.42); }
+QLineEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #4ade80; }
+QPushButton { background-color: #0a3c26; color: #dcfce7; border: 1px solid rgba(74, 222, 128, 0.48); }
+QPushButton:hover { background-color: #166534; border-color: #86efac; }
+QPushButton#primaryBtn { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4ade80, stop:1 #065f46); border-color: #86efac; }
+QPushButton#primaryBtn:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #86efac, stop:1 #047857); }
+QCheckBox { color: #dcfce7; }
+"""
+            )
+        elif _agent_on:
+            self.setStyleSheet(
+                DIALOG_QSS
+                + """
+QDialog { background-color: #180407; color: #ffeae4; }
+QTabWidget::pane { background-color: #22060a; border: 1px solid rgba(255, 86, 60, 0.45); }
+QTabBar::tab { background-color: #2e080c; color: #ffd0c4; border: 1px solid rgba(255, 86, 60, 0.25); }
+QTabBar::tab:selected { background-color: #8e0000; color: #ffffff; border-color: #ff6b6b; }
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox { background-color: #28070b; color: #ffeae4; border: 1px solid rgba(255, 92, 68, 0.42); }
+QLineEdit:focus, QPlainTextEdit:focus { border: 1.5px solid #ff6b6b; }
+QPushButton { background-color: #3d0a10; color: #ffe2da; border: 1px solid rgba(255, 92, 68, 0.48); }
+QPushButton:hover { background-color: #8e1418; border-color: #ff9c7a; }
+QPushButton#primaryBtn { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff6b6b, stop:1 #8e0000); border-color: #ff9c8a; }
+QPushButton#primaryBtn:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff8578, stop:1 #b00000); }
+QCheckBox { color: #ffe2da; }
+"""
+            )
+        else:
+            self.setStyleSheet(DIALOG_QSS)
         self.test_finished.connect(self._on_test_result)
         self.models_fetched.connect(self._on_models_fetched)
 
@@ -144,7 +181,8 @@ class SettingsDialog(QDialog):
         layout.setSpacing(12)
 
         header = QLabel("K.A.U.L. SYSTEM CONFIGURATION")
-        header.setStyleSheet("color: #f4f8ff; font-size: 15px; font-weight: bold; letter-spacing: 0.8px;")
+        hdr_col = "#86efac" if _code_on else ("#ff9c8a" if _agent_on else "#f4f8ff")
+        header.setStyleSheet(f"color: {hdr_col}; font-size: 15px; font-weight: bold; letter-spacing: 0.8px;")
         layout.addWidget(header)
 
         tabs = QTabWidget()

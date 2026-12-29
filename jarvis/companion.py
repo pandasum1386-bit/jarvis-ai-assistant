@@ -566,12 +566,28 @@ class QuickAskBar(QWidget):
         if not self._window_actions:
             return
         menu = QMenu(self)
-        menu.setStyleSheet(
-            "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; border-radius: 6px; padding: 4px; }"
-            "QMenu::item { padding: 6px 16px; border-radius: 4px; }"
-            "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
-            "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
-        )
+        tm = getattr(self, "_theme_mode", "normal")
+        if tm == "agent":
+            menu.setStyleSheet(
+                "QMenu { background-color: #200508; color: #ffe8e2; border: 1.5px solid #ff5c5c; border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 16px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #6b1218; color: #ffd4c4; }"
+                "QMenu::separator { height: 1px; background: rgba(255, 92, 68, 0.38); margin: 4px 8px; }"
+            )
+        elif tm == "code":
+            menu.setStyleSheet(
+                "QMenu { background-color: #051c12; color: #ecfdf5; border: 1.5px solid #4ade80; border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 16px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #0e5034; color: #bbf7d0; }"
+                "QMenu::separator { height: 1px; background: rgba(74, 222, 128, 0.38); margin: 4px 8px; }"
+            )
+        else:
+            menu.setStyleSheet(
+                "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 16px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
+                "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
+            )
         for label, cb in self._window_actions:
             if label == "---":
                 menu.addSeparator()
@@ -1371,8 +1387,13 @@ class FloatingOrbWindow(QWidget):
         from .file_relay import KaulFileSwallowSplash
 
         agent_on = bool(getattr(self.reactor, "_agent_on", False))
-        ts = "#ff6b6b" if agent_on else "#38bdf8"
-        te = "#8e0000" if agent_on else "#0d47a1"
+        code_on = bool(getattr(self, "_code_on", False))
+        if code_on:
+            ts, te = "#4ade80", "#065f46"
+        elif agent_on:
+            ts, te = "#ff6b6b", "#8e0000"
+        else:
+            ts, te = "#38bdf8", "#0d47a1"
         orb_center = QPointF(self.x() + 84.0, self.y() + 50.0)
         drop_g = self.mapToGlobal(event.position().toPoint())
         drop_pt = QPointF(drop_g.x(), drop_g.y())
