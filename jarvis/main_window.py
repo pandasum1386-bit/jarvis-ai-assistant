@@ -1727,6 +1727,13 @@ class JarvisMainWindow(QMainWindow):
             self.quick_bar.set_theme_gradient(act_start, act_end)
         if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_theme_colors"):
             self._click_overlay.set_theme_colors(act_start, act_end)
+        fps = int(getattr(self.config, "animation_fps", 60) or 60)
+        if hasattr(self.reactor, "set_fps"):
+            self.reactor.set_fps(fps)
+        if hasattr(self.mini_orb, "set_fps"):
+            self.mini_orb.set_fps(fps)
+        if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_fps"):
+            self._click_overlay.set_fps(fps)
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
             from PySide6.QtGui import QColor as _QC

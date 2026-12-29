@@ -841,6 +841,14 @@ class ReactorFrameWidget(QWidget):
         if hasattr(self.reactor, "set_theme_colors"):
             self.reactor.set_theme_colors(normal_start, normal_end, agent_start, agent_end)
 
+    def set_fps(self, fps: int) -> None:
+        clamped = max(30, min(165, int(fps or 60)))
+        ms = max(6, int(round(1000.0 / clamped)))
+        if self._timer.interval() != ms:
+            self._timer.setInterval(ms)
+        if hasattr(self.reactor, "set_fps"):
+            self.reactor.set_fps(clamped)
+
     def set_mic_level(self, level: float) -> None:
         self.reactor.set_mic_level(level)
 
@@ -1154,6 +1162,12 @@ class ClickRippleOverlay(QWidget):
     def set_theme_colors(self, start_hex: str, end_hex: str) -> None:
         self._theme_start = QColor(start_hex)
         self._theme_end = QColor(end_hex)
+
+    def set_fps(self, fps: int) -> None:
+        clamped = max(30, min(165, int(fps or 60)))
+        ms = max(6, int(round(1000.0 / clamped)))
+        if self._timer.interval() != ms:
+            self._timer.setInterval(ms)
 
 
 class AgentTaskBarWidget(ChamferPanel):

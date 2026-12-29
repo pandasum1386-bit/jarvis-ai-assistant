@@ -184,11 +184,12 @@ class JarvisConfig:
     send_with_ctrl_enter: bool = False  # False = Enter sends, True = Ctrl+Enter sends
     prevent_sleep: bool = False
 
-    # K.A.U.L. Customizable UI Gradient Theme Colors
+    # K.A.U.L. Customizable UI Gradient Theme Colors & Refresh Rate
     normal_theme_start: str = "#38bdf8"  # Light blue
     normal_theme_end: str = "#0d47a1"    # Deep blue
     agent_theme_start: str = "#ff6b6b"   # Light red
     agent_theme_end: str = "#8e0000"     # Deep red
+    animation_fps: int = 60              # 30, 60, 90, 120, or 165 Hz
     auto_check_updates: bool = True
     ui_language: str = "zh-TW"  # "zh-TW" (matching screenshots) or "en"
     user_email: str = ""

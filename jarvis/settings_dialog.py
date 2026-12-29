@@ -985,6 +985,35 @@ class SettingsDialog(QDialog):
         preset_row.addWidget(slate_btn)
         preset_row.addStretch(1)
         lay.addLayout(preset_row)
+
+        fps_lbl = QLabel("Animation Refresh Rate (FPS / Hz)")
+        fps_lbl.setStyleSheet("font-weight: bold; color: #ffffff; font-size: 13px;")
+        lay.addWidget(fps_lbl)
+
+        fps_row = QHBoxLayout()
+        fps_combo = QComboBox()
+        for val, text in (
+            (30, "30 FPS (Battery Saver)"),
+            (60, "60 FPS (Smooth Default)"),
+            (90, "90 Hz (Ultra Smooth)"),
+            (120, "120 Hz (High Refresh)"),
+            (165, "165 Hz (Max Refresh)"),
+        ):
+            fps_combo.addItem(text, val)
+        cur_fps = int(getattr(self._config, "animation_fps", 60) or 60)
+        idx = fps_combo.findData(cur_fps)
+        fps_combo.setCurrentIndex(idx if idx >= 0 else 1)
+
+        def _on_fps_changed(i: int) -> None:
+            v = fps_combo.itemData(i)
+            if v is not None:
+                self._config.animation_fps = int(v)
+
+        fps_combo.currentIndexChanged.connect(_on_fps_changed)
+        fps_row.addWidget(fps_combo)
+        fps_row.addStretch(1)
+        lay.addLayout(fps_row)
+
         lay.addStretch(1)
         _refresh_previews()
         return w

@@ -57,10 +57,17 @@ class ArcReactorWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self._last_tick_ts = 0.0
+        self._fps_ms = 16
         self._timer = QTimer(self)
-        self._timer.setInterval(16)  # 60 FPS HUD core & constellation drift
+        self._timer.setInterval(self._fps_ms)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+
+    def set_fps(self, fps: int) -> None:
+        clamped = max(30, min(165, int(fps or 60)))
+        self._fps_ms = max(6, int(round(1000.0 / clamped)))
+        if self._timer.interval() != self._fps_ms:
+            self._timer.setInterval(self._fps_ms)
 
     def set_theme_colors(self, normal_start: str, normal_end: str, agent_start: str, agent_end: str) -> None:
         self._theme_start = QColor(normal_start or "#38bdf8")
@@ -72,9 +79,8 @@ class ArcReactorWidget(QWidget):
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
-        target_ms = 16
-        if self._timer.interval() != target_ms:
-            self._timer.setInterval(target_ms)
+        if self._timer.interval() != self._fps_ms:
+            self._timer.setInterval(self._fps_ms)
         if self.isVisible():
             self.update()
 

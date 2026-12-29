@@ -848,12 +848,23 @@ class FloatingOrbWindow(QWidget):
         except Exception:
             self.setWindowOpacity(1.0)
 
+    def set_fps(self, fps: int) -> None:
+        clamped = max(30, min(165, int(fps or 60)))
+        self._fps_ms = max(6, int(round(1000.0 / clamped)))
+        if self._orb_timer.interval() != self._fps_ms:
+            self._orb_timer.setInterval(self._fps_ms)
+        if hasattr(self.reactor, "set_fps"):
+            self.reactor.set_fps(clamped)
+        trail = getattr(self, "_pixel_trail_overlay", None)
+        if trail is not None and hasattr(trail, "_timer"):
+            trail._timer.setInterval(self._fps_ms)
+
     def _tick_orb(self) -> None:
         if not self.isVisible():
             return
         st = self.reactor.state()
         fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING") or self._hovered or bool(self._click_ripples)
-        target_ms = 16
+        target_ms = getattr(self, "_fps_ms", 16)
         if self._orb_timer.interval() != target_ms:
             self._orb_timer.setInterval(target_ms)
         dt = target_ms / 33.0
