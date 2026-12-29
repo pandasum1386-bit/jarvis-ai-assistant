@@ -1734,6 +1734,9 @@ class JarvisMainWindow(QMainWindow):
             self.mini_orb.set_fps(fps)
         if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_fps"):
             self._click_overlay.set_fps(fps)
+        from .holo_hud import set_hud_agent_mode
+
+        set_hud_agent_mode(agent_on)
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
             is_default_blue = (
@@ -1743,6 +1746,104 @@ class JarvisMainWindow(QMainWindow):
             )
             if is_default_blue:
                 next_qss = MAIN_QSS
+            elif agent_on:
+                next_qss = MAIN_QSS + """
+QWidget#rootFrame {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(36, 4, 8, 226),
+        stop:0.55 rgba(68, 8, 12, 224),
+        stop:1 rgba(26, 3, 6, 234));
+    border: 1.5px solid rgba(255, 86, 56, 0.78);
+    border-radius: 18px;
+}
+QWidget#topBezel {
+    background-color: rgba(28, 4, 8, 236);
+    border-bottom: 1.4px solid rgba(255, 108, 52, 0.58);
+}
+QFrame#statusPill {
+    background-color: rgba(44, 7, 11, 232);
+    border: 1px solid rgba(255, 92, 62, 0.58);
+}
+QFrame#promptBar {
+    background-color: rgba(34, 6, 10, 236);
+    border: 1.5px solid rgba(255, 96, 48, 0.72);
+}
+QFrame#chatOverlay {
+    background-color: rgba(26, 4, 8, 238);
+    border: 1px solid rgba(255, 86, 60, 0.45);
+}
+QFrame#card {
+    background-color: rgba(38, 6, 10, 232);
+    border: 1px solid rgba(255, 96, 64, 0.48);
+}
+QPushButton {
+    background-color: rgba(68, 11, 16, 212);
+    color: #ffe8e0;
+    border: 1px solid rgba(255, 98, 64, 0.52);
+}
+QPushButton:hover {
+    background-color: rgba(196, 36, 36, 224);
+    border-color: #ff9c42;
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: #b81922;
+}
+QPushButton#pillBtn {
+    background-color: rgba(58, 10, 14, 210);
+    color: #ffded4;
+    border: 1px solid rgba(255, 108, 58, 0.48);
+}
+QPushButton#pillBtn:hover {
+    background-color: rgba(176, 32, 34, 220);
+    border-color: #ffaa4c;
+    color: #ffffff;
+}
+QPushButton#toolBtn {
+    background-color: rgba(66, 12, 16, 215);
+    color: #ffded4;
+    border: 1px solid rgba(255, 96, 56, 0.55);
+}
+QPushButton#toolBtn:hover {
+    background-color: rgba(208, 46, 38, 225);
+    border-color: #ffb24d;
+    color: #ffffff;
+}
+QPushButton#sendBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff6d2e, stop:1 #a60a14);
+    border: 1px solid rgba(255, 178, 86, 0.72);
+    color: #ffffff;
+}
+QPushButton#sendBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff8838, stop:1 #cc1420);
+}
+QTextBrowser#chatView {
+    background-color: rgba(22, 4, 7, 238);
+    border: 1.2px solid rgba(255, 92, 58, 0.52);
+    color: #ffece4;
+    selection-background-color: rgba(255, 86, 48, 0.45);
+}
+QTextBrowser#toolLog {
+    background-color: rgba(16, 3, 6, 234);
+    border: 1px solid rgba(255, 82, 52, 0.36);
+    color: #ffccb8;
+}
+QPlainTextEdit#inputBox {
+    background-color: rgba(34, 6, 10, 234);
+    color: #fff2ec;
+    border: 1.4px solid rgba(255, 96, 58, 0.52);
+}
+QPlainTextEdit#inputBox:focus {
+    border: 1.6px solid #ff8c3a;
+    background-color: rgba(46, 8, 12, 242);
+}
+QScrollBar::handle:vertical {
+    background: rgba(255, 92, 56, 0.62);
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(255, 148, 56, 0.92);
+}
+"""
             else:
                 from PySide6.QtGui import QColor as _QC
 
@@ -1760,6 +1861,10 @@ class JarvisMainWindow(QMainWindow):
             if getattr(self, "_last_root_qss", None) != next_qss:
                 self._last_root_qss = next_qss
                 root_w.setStyleSheet(next_qss)
+                self.update()
+                for child_w in root_w.findChildren(QWidget):
+                    if child_w.isVisible():
+                        child_w.update()
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.set_agent_active(agent_on)

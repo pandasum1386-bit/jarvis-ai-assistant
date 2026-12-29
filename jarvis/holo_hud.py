@@ -46,14 +46,46 @@ COL_BG_DEEP = QColor(4, 11, 20, 234)
 
 STATE_GLOW_COLORS = {
     "NOMINAL": QColor(24, 168, 255),
-    "AGENT": QColor(0, 245, 160),
+    "AGENT": QColor(255, 68, 52),
     "THINKING": QColor(78, 224, 255),
     "SCANNING": QColor(246, 200, 95),
-    "EXECUTING": QColor(0, 245, 160),
+    "EXECUTING": QColor(255, 108, 42),
     "LISTENING": QColor(80, 185, 255),
     "SPEAKING": QColor(0, 255, 210),
     "ERROR": QColor(255, 88, 102),
 }
+
+
+def set_hud_agent_mode(enabled: bool) -> None:
+    """Switch all shared holographic HUD widget colors in-place between Normal Blue and Agent Crimson/Orange."""
+    if enabled:
+        COL_CYAN.setRgb(255, 78, 58)          # Bright scarlet-red accent
+        COL_CYAN_BRIGHT.setRgb(255, 152, 76)  # Ember orange-red highlight
+        COL_STEEL.setRgb(148, 30, 38)         # Deep crimson structural edge
+        COL_AMBER.setRgb(255, 190, 68)        # Fiery amber-gold complement
+        COL_EMERALD.setRgb(255, 104, 48)      # Hot ember orange (replaces green in Agent Mode)
+        COL_RED.setRgb(255, 52, 68)
+        COL_BG_DARK.setRgb(28, 5, 8, 224)     # Deep crimson glass
+        COL_BG_DEEP.setRgb(18, 3, 6, 238)     # Darker wine-obsidian glass
+        STATE_GLOW_COLORS["NOMINAL"].setRgb(255, 72, 54)
+        STATE_GLOW_COLORS["THINKING"].setRgb(255, 138, 48)
+        STATE_GLOW_COLORS["EXECUTING"].setRgb(255, 88, 38)
+        STATE_GLOW_COLORS["LISTENING"].setRgb(255, 118, 68)
+        STATE_GLOW_COLORS["SPEAKING"].setRgb(255, 174, 62)
+    else:
+        COL_CYAN.setRgb(0, 212, 255)
+        COL_CYAN_BRIGHT.setRgb(120, 238, 255)
+        COL_STEEL.setRgb(58, 138, 198)
+        COL_AMBER.setRgb(246, 200, 95)
+        COL_EMERALD.setRgb(0, 245, 160)
+        COL_RED.setRgb(255, 88, 102)
+        COL_BG_DARK.setRgb(5, 14, 26, 216)
+        COL_BG_DEEP.setRgb(4, 11, 20, 234)
+        STATE_GLOW_COLORS["NOMINAL"].setRgb(24, 168, 255)
+        STATE_GLOW_COLORS["THINKING"].setRgb(78, 224, 255)
+        STATE_GLOW_COLORS["EXECUTING"].setRgb(0, 245, 160)
+        STATE_GLOW_COLORS["LISTENING"].setRgb(80, 185, 255)
+        STATE_GLOW_COLORS["SPEAKING"].setRgb(0, 255, 210)
 
 
 def make_chamfer_path(rect: QRectF, cut: float = 12.0) -> QPainterPath:
@@ -898,9 +930,9 @@ class ReactorFrameWidget(QWidget):
         p.setBrush(Qt.BrushStyle.NoBrush)
 
         # Thin static outer rings
-        p.setPen(QPen(c(70), 1.0))
+        p.setPen(QPen(c(90), 1.0))
         p.drawEllipse(QPointF(cx, cy), R * 1.08, R * 1.08)
-        p.setPen(QPen(QColor(150, 220, 255, 40), 0.8))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 52), 0.9))
         p.drawEllipse(QPointF(cx, cy), R * 1.34, R * 1.34)
 
         # Slowly rotating dashed compass ring with degree ticks
@@ -909,12 +941,12 @@ class ReactorFrameWidget(QWidget):
         p.rotate(self._angle)
         for i in range(72):
             major = i % 6 == 0
-            p.setPen(QPen(c(150 if major else 55), 1.3 if major else 0.8))
+            p.setPen(QPen(c(175 if major else 65), 1.4 if major else 0.85))
             ang = math.radians(i * 5)
             r1 = R * (1.15 if major else 1.18)
             r2 = R * 1.22
             p.drawLine(QPointF(math.cos(ang) * r1, math.sin(ang) * r1), QPointF(math.cos(ang) * r2, math.sin(ang) * r2))
-        arc_pen = QPen(c(185), 2.2)
+        arc_pen = QPen(c(210), 2.3)
         arc_pen.setCapStyle(Qt.PenCapStyle.FlatCap)
         p.setPen(arc_pen)
         rr = R * 1.27
@@ -926,7 +958,7 @@ class ReactorFrameWidget(QWidget):
         p.save()
         p.translate(cx, cy)
         p.rotate(-self._angle * 1.6)
-        p.setPen(QPen(QColor(200, 245, 255, 90), 1.0))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 110), 1.1))
         r3 = R * 1.40
         for k in range(4):
             p.drawArc(QRectF(-r3, -r3, r3 * 2, r3 * 2), int((k * 90 + 20) * 16), int(30 * 16))
@@ -935,7 +967,7 @@ class ReactorFrameWidget(QWidget):
         # Degree labels (static)
         font = QFont("Consolas", 7)
         p.setFont(font)
-        p.setPen(QColor(126, 184, 214, 150))
+        p.setPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 185))
         for deg in (0, 90, 180, 270):
             a = math.radians(deg - 90)
             tx = cx + math.cos(a) * R * 1.50
@@ -945,7 +977,7 @@ class ReactorFrameWidget(QWidget):
         # Corner brackets
         half = R * 1.62
         bl = R * 0.22
-        p.setPen(QPen(QColor(150, 225, 255, 175), 1.6))
+        p.setPen(QPen(QColor(COL_CYAN_BRIGHT.red(), COL_CYAN_BRIGHT.green(), COL_CYAN_BRIGHT.blue(), 195), 1.7))
         for sx in (-1, 1):
             for sy in (-1, 1):
                 x0, y0 = cx + sx * half, cy + sy * half * 0.86
@@ -953,7 +985,7 @@ class ReactorFrameWidget(QWidget):
                 p.drawLine(QPointF(x0, y0), QPointF(x0, y0 - sy * bl))
 
         # Long hairline connectors reaching to the side panels
-        conn_pen = QPen(QColor(120, 205, 245, 95), 1.0)
+        conn_pen = QPen(QColor(COL_CYAN.red(), COL_CYAN.green(), COL_CYAN.blue(), 115), 1.1)
         for sx in (-1, 1):
             for sy in (-1, 1):
                 a = math.radians(-40 if sy < 0 else 40)
