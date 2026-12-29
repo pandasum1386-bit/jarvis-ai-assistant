@@ -127,22 +127,47 @@ def contains_cjk(text: str, min_chars: int = 2) -> bool:
 
 
 def needs_english_translation(text: str) -> bool:
-    """Return True if text contains non-English script (CJK, Japanese, Korean, etc.) that should be translated to English for speech."""
+    """Return True if text contains any non-English script (CJK, Japanese, Korean, etc.) that should be translated to English for speech."""
     if not text:
         return False
-    if contains_cjk(text):
+    if contains_cjk(text, min_chars=1):
         return True
     non_ascii = sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
-    return non_ascii >= 3
+    return non_ascii >= 2
 
 
 def translate_to_english(text: str, config: Optional[object] = None) -> str:
-    """Translate any non-English text to natural spoken English (LLM first, Google Translate fallback)."""
+    """Translate all non-English text into natural spoken English in one pass (fast Google Translate first, LLM fallback)."""
     src = (text or "").strip()
     if not src or not needs_english_translation(src):
         return src
 
-    # 1) Fast lightweight LLM translation if config is available
+    # 1) Fast one-pass HTTP translation (avoids hitting local Ollama HTTP 500 / latency)
+    try:
+        import urllib.parse
+        import requests
+
+        q = urllib.parse.quote(src[:1600])
+        r = requests.get(
+            f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={q}",
+            timeout=6,
+        )
+        if r.ok:
+            data = r.json()
+            if isinstance(data, list) and data and isinstance(data[0], list):
+                translated = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
+                if translated and not contains_cjk(translated, min_chars=1):
+                    return translated
+                if translated:
+                    # Strip any rare untranslated leftover CJK chars if English content is present
+                    en_only = re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+", " ", translated)
+                    en_only = re.sub(r"\s+", " ", en_only).strip()
+                    if en_only:
+                        return en_only
+    except Exception:
+        pass
+
+    # 2) Fallback: lightweight LLM translation if offline or Google Translate failed
     if config is not None:
         try:
             import requests
@@ -164,41 +189,26 @@ def translate_to_english(text: str, config: Optional[object] = None) -> str:
                             {
                                 "role": "user",
                                 "content": (
-                                    "Translate the following text into natural, concise spoken English. "
-                                    "Output ONLY the English translation:\n\n" + src[:700]
+                                    "Translate ALL of the following text into natural, concise spoken English. "
+                                    "Do NOT leave any Chinese characters. Output ONLY the English translation:\n\n" + src[:1200]
                                 ),
                             }
                         ],
-                        "max_tokens": 300,
+                        "max_tokens": 400,
                         "temperature": 0.2,
                     },
-                    timeout=8,
+                    timeout=12,
                 )
                 if resp.ok:
                     out = str(resp.json()["choices"][0]["message"].get("content") or "").strip()
-                    if out and not needs_english_translation(out):
-                        return out
+                    if out:
+                        en_only = re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+", " ", out)
+                        en_only = re.sub(r"\s+", " ", en_only).strip()
+                        if en_only:
+                            return en_only
         except Exception:
             pass
 
-    # 2) Fast free HTTP fallback
-    try:
-        import urllib.parse
-        import requests
-
-        q = urllib.parse.quote(src[:800])
-        r = requests.get(
-            f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={q}",
-            timeout=5,
-        )
-        if r.ok:
-            data = r.json()
-            if isinstance(data, list) and data and isinstance(data[0], list):
-                translated = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
-                if translated:
-                    return translated
-    except Exception:
-        pass
     return src
 
 
@@ -429,8 +439,14 @@ class VoiceEngine:
                         translated = strip_markdown_for_speech(translate_to_english(full_text, config=config))
                         if translated:
                             full_text = translated
-                        # Never force an English-only voice to read leftover Chinese characters
-                        use_auto = contains_cjk(full_text, min_chars=1)
+                        # Always speak in English when translate_to_en is enabled; strip any rare leftover CJK chars
+                        # so the English TTS voice never stutters or repeats letters.
+                        if contains_cjk(full_text, min_chars=1):
+                            stripped_en = re.sub(r"[\u4e00-\u9fff]+", " ", full_text)
+                            stripped_en = re.sub(r"\s+", " ", stripped_en).strip()
+                            if stripped_en:
+                                full_text = stripped_en
+                        use_auto = False
 
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [
