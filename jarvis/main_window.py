@@ -593,10 +593,10 @@ class JarvisMainWindow(QMainWindow):
 
         # --- Main 3-Column Starry Holographic Body (Modular HUD) ---
         from .hud_modules import (
+            BatteryStatusWidget,
             ChronoTimerWidget,
+            DeviceInfoWidget,
             FloatingModuleWindow,
-            NetworkMonitorWidget,
-            PcSpecWidget,
             QuickNotesWidget,
             VoiceChatHudWidget,
             WeatherYuenLongWidget,
@@ -605,10 +605,10 @@ class JarvisMainWindow(QMainWindow):
         self._mod_widgets: Dict[str, List[QWidget]] = {}
         self._mod_labels: Dict[str, str] = {
             "telemetry_radar": "Telemetry & Radar",
-            "pc_spec": "PC Spec & Usage",
+            "battery_mod": "Battery & Power (電量顯示)",
+            "device_mod": "Device Info (設備顯示)",
             "weather_yuenlong": "5-Day Weather (Yuen Long)",
             "voice_chat_mod": "Live Voice Chat (粵語 → EN)",
-            "network_mod": "Network Monitor",
             "chrono_mod": "Mission Chrono",
             "storage_alerts": "Storage & Alerts",
             "controls_ecg": "Systems & Controls + ECG",
@@ -634,7 +634,7 @@ class JarvisMainWindow(QMainWindow):
         left_col = QVBoxLayout()
         left_col.setSpacing(8)
 
-        # Module 1: Telemetry & Radar
+        # Module 1: Telemetry & Radar (CPU, RAM, Drive C, Network Down/Up — consolidated, no duplicates)
         self.mini_rings = MiniRingGaugeWidget()
         self.mini_rings.setFixedWidth(286)
         left_col.addWidget(self.mini_rings)
@@ -657,19 +657,19 @@ class JarvisMainWindow(QMainWindow):
         left_col.addWidget(sys_panel)
         _reg_mod("telemetry_radar", self.mini_rings, self.radar_widget, sys_panel)
 
-        # Module 2: PC Spec & Usage (with pop-out window button)
-        pc_panel = BracketPanel("PC SPEC & USAGE", "HARDWARE", closable=True)
-        pc_panel.setFixedWidth(286)
-        pc_panel.body_layout.addWidget(PcSpecWidget(on_popout=self._open_pc_spec_window))
-        left_col.addWidget(pc_panel)
-        _reg_mod("pc_spec", pc_panel)
+        # Module 2: Battery & Power (電量顯示)
+        bat_panel = BracketPanel("BATTERY & POWER", "LIVE", closable=True)
+        bat_panel.setFixedWidth(286)
+        bat_panel.body_layout.addWidget(BatteryStatusWidget())
+        left_col.addWidget(bat_panel)
+        _reg_mod("battery_mod", bat_panel)
 
-        # Module 3: Network Monitor
-        net_panel = BracketPanel("NETWORK UPLINK", "LIVE", closable=True)
-        net_panel.setFixedWidth(286)
-        net_panel.body_layout.addWidget(NetworkMonitorWidget())
-        left_col.addWidget(net_panel)
-        _reg_mod("network_mod", net_panel)
+        # Module 3: Device Info (設備顯示 + pop-out full spec window button)
+        dev_panel = BracketPanel("DEVICE INFO", "HARDWARE", closable=True)
+        dev_panel.setFixedWidth(286)
+        dev_panel.body_layout.addWidget(DeviceInfoWidget(on_popout=self._open_pc_spec_window))
+        left_col.addWidget(dev_panel)
+        _reg_mod("device_mod", dev_panel)
 
         # Module 4: Mission Chrono
         chrono_panel = BracketPanel("MISSION CHRONO", "TIMER", closable=True)

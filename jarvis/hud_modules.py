@@ -551,3 +551,128 @@ class VoiceChatHudWidget(QWidget):
         if clean:
             self.ai_box.setText(f"🤖 J.A.R.V.I.S. (EN): {clean}")
 
+
+class BatteryStatusWidget(QWidget):
+    """Live battery percentage, charging state, and remaining time display (電量顯示)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(4)
+
+        top = QHBoxLayout()
+        self.pct_lbl = QLabel("--%")
+        self.pct_lbl.setStyleSheet("color: #00f5a0; font: bold 18px 'Consolas';")
+        self.state_lbl = QLabel("CHECKING...")
+        self.state_lbl.setStyleSheet("color: #9de8ff; font: bold 9px 'Consolas';")
+        top.addWidget(self.pct_lbl)
+        top.addStretch(1)
+        top.addWidget(self.state_lbl)
+        lay.addLayout(top)
+
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setValue(0)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(8)
+        lay.addWidget(self.bar)
+
+        self.detail_lbl = QLabel("Reading power sensor...")
+        self.detail_lbl.setStyleSheet("color: #7ccbe6; font: 9px 'Consolas';")
+        lay.addWidget(self.detail_lbl)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(5000)
+        self._timer.timeout.connect(self._refresh)
+        self._timer.start()
+        self._refresh()
+
+    def _refresh(self) -> None:
+        if not self.isVisible() and self.pct_lbl.text() != "--%":
+            return
+        try:
+            import psutil
+
+            bat = psutil.sensors_battery()
+        except Exception:
+            bat = None
+        if bat is None:
+            self.pct_lbl.setText("AC")
+            self.pct_lbl.setStyleSheet("color: #00e5ff; font: bold 18px 'Consolas';")
+            self.state_lbl.setText("DESKTOP POWER")
+            self.bar.setValue(100)
+            self.bar.setStyleSheet("QProgressBar::chunk { background-color: #00e5ff; border-radius: 3px; }")
+            self.detail_lbl.setText("No battery detected • Direct AC")
+            return
+        pct = max(0, min(100, int(round(bat.percent))))
+        self.pct_lbl.setText(f"{pct}%")
+        self.bar.setValue(pct)
+        if bat.power_plugged:
+            state = "CHARGING" if pct < 100 else "PLUGGED IN"
+            color = "#00f5a0"
+        elif pct <= 20:
+            state = "LOW BATTERY"
+            color = "#ff5c77"
+        elif pct <= 45:
+            state = "ON BATTERY"
+            color = "#ffb800"
+        else:
+            state = "ON BATTERY"
+            color = "#48d0ff"
+        self.pct_lbl.setStyleSheet(f"color: {color}; font: bold 18px 'Consolas';")
+        self.state_lbl.setText(state)
+        self.bar.setStyleSheet(f"QProgressBar::chunk {{ background-color: {color}; border-radius: 3px; }}")
+        secs = getattr(bat, "secsleft", None)
+        if not bat.power_plugged and isinstance(secs, (int, float)) and secs > 0 and secs < 86400 * 7:
+            hrs = int(secs // 3600)
+            mins = int((secs % 3600) // 60)
+            self.detail_lbl.setText(f"Est. remaining: {hrs}h {mins:02d}m")
+        else:
+            self.detail_lbl.setText("External AC adapter connected" if bat.power_plugged else "Running on battery")
+
+
+class DeviceInfoWidget(QWidget):
+    """Compact device identity & hardware summary card (設備顯示)."""
+
+    specs_ready = Signal(object)
+
+    def __init__(self, parent: QWidget | None = None, on_popout: Optional[Callable[[], None]] = None) -> None:
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        lay.setSpacing(4)
+
+        self.info_lbl = QLabel("Scanning device...")
+        self.info_lbl.setWordWrap(True)
+        self.info_lbl.setStyleSheet("color: #c8f2ff; font: 10px 'Consolas'; line-height: 1.35;")
+        lay.addWidget(self.info_lbl)
+
+        if on_popout is not None:
+            btn = QPushButton("OPEN FULL SPEC WINDOW")
+            btn.clicked.connect(on_popout)
+            lay.addWidget(btn)
+
+        self.specs_ready.connect(self._apply_specs)
+        threading.Thread(target=self._load_specs, daemon=True).start()
+
+    def _load_specs(self) -> None:
+        info = detect_pc_specs()
+        try:
+            info["host"] = platform.node() or "PC"
+            info["arch"] = platform.machine() or "x64"
+        except Exception:
+            info["host"] = "PC"
+            info["arch"] = "x64"
+        self.specs_ready.emit(info)
+
+    def _apply_specs(self, info: object) -> None:
+        if not isinstance(info, dict):
+            return
+        self.info_lbl.setText(
+            f"HOST : {info.get('host', 'PC')} ({info.get('arch', '')})\n"
+            f"OS   : {info.get('os', '')}\n"
+            f"CPU  : {info.get('cpu', '')}\n"
+            f"GPU  : {info.get('gpu', '')}\n"
+            f"RAM  : {info.get('ram', '')}"
+        )

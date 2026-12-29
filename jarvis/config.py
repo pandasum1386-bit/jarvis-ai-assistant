@@ -152,7 +152,8 @@ class JarvisConfig:
     hud_modules: list[str] = field(
         default_factory=lambda: [
             "telemetry_radar",
-            "pc_spec",
+            "battery_mod",
+            "device_mod",
             "weather_yuenlong",
             "voice_chat_mod",
             "storage_alerts",

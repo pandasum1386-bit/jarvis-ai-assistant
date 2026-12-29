@@ -126,23 +126,46 @@ def contains_cjk(text: str, min_chars: int = 2) -> bool:
     return cjk_count >= min_chars
 
 
+_TRANSLATE_CACHE: Dict[str, str] = {}
+_NON_ENGLISH_RE = re.compile(
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]"
+)
+
+
+def _contains_non_english_script(text: str) -> bool:
+    """Return True if text contains ANY non-English script (CJK, JP, KR, Cyrillic, Arabic, Thai)."""
+    return bool(text and _NON_ENGLISH_RE.search(text))
+
+
 def needs_english_translation(text: str) -> bool:
-    """Return True if text contains any non-English script (CJK, Japanese, Korean, etc.) that should be translated to English for speech."""
+    """Return True if text contains any non-English script that must be translated to English before speaking."""
     if not text:
         return False
-    if contains_cjk(text, min_chars=1):
+    if _contains_non_english_script(text) or contains_cjk(text, min_chars=1):
         return True
     non_ascii = sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
     return non_ascii >= 2
 
 
 def translate_to_english(text: str, config: Optional[object] = None) -> str:
-    """Translate all non-English text into natural spoken English in one pass (fast Google Translate first, LLM fallback)."""
+    """Translate all non-English text into natural spoken English with caching and fast 3.5s timeout."""
     src = (text or "").strip()
     if not src or not needs_english_translation(src):
         return src
 
-    # 1) Fast one-pass HTTP translation (avoids hitting local Ollama HTTP 500 / latency)
+    cached = _TRANSLATE_CACHE.get(src)
+    if cached:
+        return cached
+
+    def _cache_and_return(val: str) -> str:
+        clean = re.sub(r"\s+", " ", val).strip()
+        if clean:
+            if len(_TRANSLATE_CACHE) >= 256:
+                _TRANSLATE_CACHE.pop(next(iter(_TRANSLATE_CACHE)))
+            _TRANSLATE_CACHE[src] = clean
+        return clean
+
+    # 1) Fast one-pass HTTP translation (3.5s timeout for instant speech)
     try:
         import urllib.parse
         import requests
@@ -150,24 +173,22 @@ def translate_to_english(text: str, config: Optional[object] = None) -> str:
         q = urllib.parse.quote(src[:1600])
         r = requests.get(
             f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q={q}",
-            timeout=6,
+            timeout=3.5,
         )
         if r.ok:
             data = r.json()
             if isinstance(data, list) and data and isinstance(data[0], list):
                 translated = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]).strip()
-                if translated and not contains_cjk(translated, min_chars=1):
-                    return translated
                 if translated:
-                    # Strip any rare untranslated leftover CJK chars if English content is present
-                    en_only = re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+", " ", translated)
+                    en_only = _NON_ENGLISH_RE.sub(" ", translated)
+                    en_only = re.sub(r"[\u3000-\u303f\uff00-\uffef]+", " ", en_only)
                     en_only = re.sub(r"\s+", " ", en_only).strip()
                     if en_only:
-                        return en_only
+                        return _cache_and_return(en_only)
     except Exception:
         pass
 
-    # 2) Fallback: lightweight LLM translation if offline or Google Translate failed
+    # 2) Fallback: lightweight LLM translation if offline or HTTP translate failed
     if config is not None:
         try:
             import requests
@@ -189,27 +210,42 @@ def translate_to_english(text: str, config: Optional[object] = None) -> str:
                             {
                                 "role": "user",
                                 "content": (
-                                    "Translate ALL of the following text into natural, concise spoken English. "
-                                    "Do NOT leave any Chinese characters. Output ONLY the English translation:\n\n" + src[:1200]
+                                    "Translate ALL text to natural spoken English. "
+                                    "Output ONLY English:\n\n" + src[:900]
                                 ),
                             }
                         ],
-                        "max_tokens": 400,
-                        "temperature": 0.2,
+                        "max_tokens": 300,
+                        "temperature": 0.1,
                     },
-                    timeout=12,
+                    timeout=8,
                 )
                 if resp.ok:
                     out = str(resp.json()["choices"][0]["message"].get("content") or "").strip()
                     if out:
-                        en_only = re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+", " ", out)
+                        en_only = _NON_ENGLISH_RE.sub(" ", out)
+                        en_only = re.sub(r"[\u3000-\u303f\uff00-\uffef]+", " ", en_only)
                         en_only = re.sub(r"\s+", " ", en_only).strip()
                         if en_only:
-                            return en_only
+                            return _cache_and_return(en_only)
         except Exception:
             pass
 
     return src
+
+
+def ensure_strict_english_for_speech(text: str, config: Optional[object] = None) -> str:
+    """Guarantee text is strictly English before TTS speaks it: translate if non-English, then strip any leftover non-English chars."""
+    s = (text or "").strip()
+    if not s:
+        return ""
+    if needs_english_translation(s):
+        s = translate_to_english(s, config=config)
+    s = strip_markdown_for_speech(s)
+    if _contains_non_english_script(s):
+        s = _NON_ENGLISH_RE.sub(" ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+    return s
 
 
 def detect_speech_language(text: str, preferred_chinese: str = "yue") -> str:
@@ -435,18 +471,12 @@ class VoiceEngine:
                     eng = (engine or "piper").lower()
                     full_text = clean
                     use_auto = auto_lang
-                    if translate_to_en and needs_english_translation(full_text):
-                        translated = strip_markdown_for_speech(translate_to_english(full_text, config=config))
-                        if translated:
-                            full_text = translated
-                        # Always speak in English when translate_to_en is enabled; strip any rare leftover CJK chars
-                        # so the English TTS voice never stutters or repeats letters.
-                        if contains_cjk(full_text, min_chars=1):
-                            stripped_en = re.sub(r"[\u4e00-\u9fff]+", " ", full_text)
-                            stripped_en = re.sub(r"\s+", " ", stripped_en).strip()
-                            if stripped_en:
-                                full_text = stripped_en
+                    if translate_to_en:
                         use_auto = False
+                        # Fast path: short text translates in one pass; long text translates per sentence
+                        # so sentence 1 starts speaking IMMEDIATELY ("秒講嘢").
+                        if len(full_text) <= 160:
+                            full_text = ensure_strict_english_for_speech(full_text, config=config)
 
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [
@@ -459,6 +489,10 @@ class VoiceEngine:
                         if self._stop_event.is_set():
                             break
                         spoken_text = sentence
+                        if translate_to_en:
+                            spoken_text = ensure_strict_english_for_speech(spoken_text, config=config)
+                            if not spoken_text or not re.search(r"[A-Za-z0-9]", spoken_text):
+                                continue
 
                         segments = split_speech_segments(
                             spoken_text,

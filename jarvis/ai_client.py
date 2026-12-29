@@ -244,19 +244,19 @@ class JarvisAIClient:
         s_policy = getattr(self.config, "sandbox_policy", "workspace_write")
         ptc_hint = " Use run_python_ptc to batch multiple file/grep/shell steps in one call." if h_mode == "ptc" else ""
         if is_local:
-            agent = " | AGENT: SEE->THINK->WONDER->DO until ALL steps done." if getattr(self.config, "agent_mode", False) else ""
+            agent = " | AGENT: SEE->THINK->WONDER->DO until ALL done." if getattr(self.config, "agent_mode", False) else ""
             base = (
                 f"{self.config.system_prompt.strip()[:120]}{agent}\n"
-                f"Scope: {scope} | Mode: {h_mode}. Prefer Skydive mouse/keys over shell.{ptc_hint}"
+                f"Scope:{scope}|{h_mode}. NO shell/cmd unless strictly necessary; use blue cursor/keys (list_ui_buttons->click_ui_button).{ptc_hint}"
             )
         else:
             agent = (
-                " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step of the user's request. "
-                "2) Loop SEE -> THINK -> WONDER -> DO using Skydive visual mouse/keyboard (capture_screen -> click_mouse / type_text / press_hotkey) "
-                "and direct tools (launch_app, open_website, read_file, write_file, edit_file). "
-                "Avoid run_shell/PowerShell unless a task truly requires shell commands. "
-                "3) If ANY bug or error appears, fix and re-test until it succeeds. "
-                "4) Update update_task_plan until EVERY step is 'done'. Never ask the user to say 'go'."
+                " | AGENT MODE: 1) Call update_task_plan FIRST with EVERY step. "
+                "2) Loop SEE -> THINK -> WONDER -> DO using the blue AI cursor & keyboard like a human user "
+                "(capture_screen -> list_ui_buttons -> click_ui_button -> click_mouse / type_text / press_hotkey / scroll_screen) "
+                "and direct tools (launch_app, open_website, read_file, write_file). "
+                "NO shell/cmd/PowerShell unless strictly necessary with zero GUI way. "
+                "3) Fix & re-test any bug until done. 4) Update update_task_plan until ALL done."
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
@@ -267,7 +267,7 @@ class JarvisAIClient:
             )
             base = (
                 f"{self.config.system_prompt.strip()}{agent}{wa_note}\n"
-                f"Scope:{scope}|{h_mode}/{s_policy}.{ptc_hint} Skydive mouse/keys>shell."
+                f"Scope:{scope}|{h_mode}/{s_policy}.{ptc_hint} NO shell/cmd unless needed; use blue cursor/keys."
             )
         style = "\nStyle: 1 short sentence, zero fluff, minimal punctuation."
         return (
@@ -547,7 +547,7 @@ class JarvisAIClient:
                 "stream": False,
             }
             if is_ollama:
-                payload["keep_alive"] = "20m"
+                payload["keep_alive"] = "30m"
                 payload["options"] = {"num_ctx": 8192 if small_local else 8192}
             if not is_reasoner:
                 payload["temperature"] = self.config.temperature
