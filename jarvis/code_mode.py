@@ -74,6 +74,7 @@ def default_coding_apps() -> List[Dict[str, str]]:
     return [
         {"name": "VS Code", "path": "", "kind": "vscode"},
         {"name": "Arduino IDE", "path": "", "kind": "arduino"},
+        {"name": "Python IDLE", "path": "", "kind": "python"},
     ]
 
 
@@ -95,6 +96,13 @@ def _common_candidates(name: str, kind: str = "") -> List[Path]:
             pfx86 / "Arduino" / "arduino.exe",
             pf / "Arduino" / "arduino.exe",
         ]
+    if "python" in low or "idle" in low:
+        cands: List[Path] = []
+        for ver in ("Python313", "Python312", "Python311", "Python310", "Python39"):
+            cands.append(local / "Programs" / "Python" / ver / "pythonw.exe")
+            cands.append(pf / ver / "pythonw.exe")
+            cands.append(Path(f"C:\\{ver}\\pythonw.exe"))
+        return cands
     return []
 
 
@@ -118,6 +126,10 @@ def detect_installed_coding_app(name: str, configured_path: str = "", kind: str 
             return found
     if "arduino" in low:
         found = shutil.which("arduino") or shutil.which("arduino-ide")
+        if found:
+            return found
+    if "python" in low or "idle" in low:
+        found = shutil.which("pythonw") or shutil.which("python") or shutil.which("py")
         if found:
             return found
     return ""
@@ -174,12 +186,16 @@ def launch_coding_app(name: str, configured_path: str = "", kind: str = "") -> t
     if not target:
         return False, f"找不到 {name} 路徑，請在 Settings 中手動指定執行檔。"
     try:
+        low_kind = (kind or name).lower()
+        cmd = [target]
+        if ("python" in low_kind or "idle" in low_kind) and Path(target).stem.lower() in ("python", "pythonw", "py"):
+            cmd = [target, "-m", "idlelib"]
         if sys.platform.startswith("win") and target.lower().endswith((".exe", ".bat", ".cmd")):
-            subprocess.Popen([target], close_fds=True)
-        elif sys.platform.startswith("win"):
+            subprocess.Popen(cmd, close_fds=True)
+        elif sys.platform.startswith("win") and len(cmd) == 1:
             os.startfile(target)  # type: ignore[attr-defined]
         else:
-            subprocess.Popen([target], close_fds=True)
+            subprocess.Popen(cmd, close_fds=True)
         return True, f"正在開啟 {name}…"
     except Exception as exc:
         return False, f"開啟 {name} 失敗: {exc}"

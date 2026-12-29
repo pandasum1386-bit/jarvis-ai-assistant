@@ -13,6 +13,7 @@ class TestCodeMode(unittest.TestCase):
         names = [a["name"] for a in apps]
         self.assertIn("VS Code", names)
         self.assertIn("Arduino IDE", names)
+        self.assertIn("Python IDLE", names)
 
     def test_window_title_detection(self) -> None:
         self.assertTrue(is_coding_window_title("main.py - jarvis_ai - Visual Studio Code"))
