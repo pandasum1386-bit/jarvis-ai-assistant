@@ -209,8 +209,8 @@ class CodeAppLauncherDialog(QWidget):
         root.setObjectName("codeLauncherRoot")
         root.setStyleSheet(
             "QFrame#codeLauncherRoot { "
-            "background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 rgba(8,26,56,242), stop:1 rgba(4,12,28,248)); "
-            "border: 1.6px solid rgba(56, 189, 248, 0.82); border-radius: 18px; }"
+            "background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 rgba(6,52,34,244), stop:1 rgba(4,20,14,248)); "
+            "border: 1.6px solid rgba(74, 222, 128, 0.85); border-radius: 18px; }"
         )
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -223,14 +223,14 @@ class CodeAppLauncherDialog(QWidget):
         # Header + top-right X close button
         hdr = QHBoxLayout()
         title = QLabel("CODE MODE  ·  選擇要開啟的編程軟體")
-        title.setStyleSheet("color: #eaf6ff; font-size: 13px; font-weight: bold; border: none; background: transparent;")
+        title.setStyleSheet("color: #ecfdf5; font-size: 13px; font-weight: bold; border: none; background: transparent;")
         close_btn = QPushButton("✕")
         close_btn.setFixedSize(28, 28)
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.setStyleSheet(
-            "QPushButton { background: rgba(255,255,255,0.08); color: #d8eeff; border: 1px solid rgba(255,255,255,0.22); "
+            "QPushButton { background: rgba(74,222,128,0.14); color: #dcfce7; border: 1px solid rgba(74,222,128,0.35); "
             "border-radius: 14px; font-size: 12px; font-weight: bold; }"
-            "QPushButton:hover { background: #e03131; color: #ffffff; border-color: #ff8787; }"
+            "QPushButton:hover { background: #15803d; color: #ffffff; border-color: #86efac; }"
         )
         close_btn.clicked.connect(self.close)
         hdr.addWidget(title)
@@ -239,7 +239,7 @@ class CodeAppLauncherDialog(QWidget):
         lay.addLayout(hdr)
 
         sub = QLabel("點選下方圖示直接啟動，或按右上角 ✕ 關閉（如果你已經打開了）")
-        sub.setStyleSheet("color: #9ed4f5; font-size: 11px; border: none; background: transparent;")
+        sub.setStyleSheet("color: #86efac; font-size: 11px; border: none; background: transparent;")
         lay.addWidget(sub)
 
         # App cards grid (VS Code, Arduino IDE, + custom apps from Settings)
@@ -267,10 +267,10 @@ class CodeAppLauncherDialog(QWidget):
             card.setFixedSize(128, 108)
             card.setCursor(Qt.CursorShape.PointingHandCursor)
             card.setStyleSheet(
-                "QPushButton { background: rgba(14, 38, 72, 215); border: 1.2px solid rgba(56, 189, 248, 0.45); "
-                "border-radius: 14px; color: #f4faff; }"
-                "QPushButton:hover { background: rgba(24, 72, 128, 238); border-color: #7ee8ff; }"
-                "QPushButton:pressed { background: rgba(10, 132, 255, 225); }"
+                "QPushButton { background: rgba(8, 48, 30, 222); border: 1.2px solid rgba(74, 222, 128, 0.48); "
+                "border-radius: 14px; color: #ecfdf5; }"
+                "QPushButton:hover { background: rgba(16, 92, 56, 240); border-color: #86efac; }"
+                "QPushButton:pressed { background: rgba(6, 95, 70, 235); }"
             )
             cl = QVBoxLayout(card)
             cl.setContentsMargins(8, 10, 8, 8)
@@ -283,7 +283,7 @@ class CodeAppLauncherDialog(QWidget):
             if resolved and Path(resolved).exists():
                 icon_lbl.setPixmap(get_file_thumbnail(resolved, size=48))
             else:
-                icon_lbl.setPixmap(make_vector_icon("code", "#5ecbff", 36).pixmap(36, 36))
+                icon_lbl.setPixmap(make_vector_icon("code", "#4ade80", 36).pixmap(36, 36))
             cl.addWidget(icon_lbl, 0, Qt.AlignmentFlag.AlignHCenter)
 
             lbl = QLabel(nm if len(nm) <= 14 else nm[:12] + "…")
@@ -357,8 +357,8 @@ class CodeReviewOverlay(QWidget):
         root = QFrame(self)
         root.setObjectName("codeReviewRoot")
         root.setStyleSheet(
-            "QFrame#codeReviewRoot { background-color: rgba(6, 18, 38, 236); "
-            "border: 1.5px solid rgba(56, 189, 248, 0.78); border-radius: 14px; }"
+            "QFrame#codeReviewRoot { background-color: rgba(4, 24, 16, 238); "
+            "border: 1.5px solid rgba(74, 222, 128, 0.80); border-radius: 14px; }"
         )
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -370,15 +370,15 @@ class CodeReviewOverlay(QWidget):
 
         hdr = QHBoxLayout()
         self._title_lbl = QLabel("CODE WINDOW")
-        self._title_lbl.setStyleSheet("color: #7ee8ff; font-size: 11px; font-weight: bold; border: none; background: transparent;")
+        self._title_lbl.setStyleSheet("color: #86efac; font-size: 11px; font-weight: bold; border: none; background: transparent;")
         self._time_lbl = QLabel("")
-        self._time_lbl.setStyleSheet("color: #9ad4f5; font-size: 9px; border: none; background: transparent;")
+        self._time_lbl.setStyleSheet("color: #4ade80; font-size: 9px; border: none; background: transparent;")
         close_btn = QPushButton("✕")
         close_btn.setFixedSize(20, 20)
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         close_btn.setStyleSheet(
-            "QPushButton { background: rgba(255,255,255,0.08); color: #cceaff; border: none; border-radius: 10px; font-size: 10px; }"
-            "QPushButton:hover { background: #e03131; color: #ffffff; }"
+            "QPushButton { background: rgba(74,222,128,0.14); color: #dcfce7; border: none; border-radius: 10px; font-size: 10px; }"
+            "QPushButton:hover { background: #15803d; color: #ffffff; }"
         )
         close_btn.clicked.connect(self.hide)
         hdr.addWidget(self._title_lbl)
@@ -391,8 +391,8 @@ class CodeReviewOverlay(QWidget):
         self._body.setReadOnly(True)
         self._body.setFixedHeight(124)
         self._body.setStyleSheet(
-            "QTextBrowser { background: rgba(4, 10, 22, 205); border: 1px solid rgba(56, 189, 248, 0.28); "
-            "border-radius: 8px; color: #eef7ff; font-family: 'Microsoft YaHei UI', 'Segoe UI'; font-size: 10px; padding: 6px; }"
+            "QTextBrowser { background: rgba(3, 14, 9, 212); border: 1px solid rgba(74, 222, 128, 0.32); "
+            "border-radius: 8px; color: #ecfdf5; font-family: 'Microsoft YaHei UI', 'Segoe UI'; font-size: 10px; padding: 6px; }"
         )
         self._body.setPlainText("獨立 CODE WINDOW — 按下方 SCAN 掃描目前畫面程式碼並指出錯誤與修改建議。")
         lay.addWidget(self._body)
@@ -401,11 +401,11 @@ class CodeReviewOverlay(QWidget):
         self.scan_btn.setFixedHeight(28)
         self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.scan_btn.setStyleSheet(
-            "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00b4d8, stop:1 #0d47a1); "
-            "color: #ffffff; border: 1px solid rgba(126, 232, 255, 0.78); border-radius: 9px; "
+            "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4ade80, stop:1 #065f46); "
+            "color: #ffffff; border: 1px solid rgba(134, 239, 172, 0.85); border-radius: 9px; "
             "font-size: 11px; font-weight: bold; }"
-            "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #48cae4, stop:1 #1565c0); }"
-            "QPushButton:disabled { background: rgba(30, 52, 78, 180); color: #8ab0d0; }"
+            "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #86efac, stop:1 #047857); }"
+            "QPushButton:disabled { background: rgba(14, 42, 28, 180); color: #6ee7b7; }"
         )
         self.scan_btn.clicked.connect(self.scan_requested.emit)
         lay.addWidget(self.scan_btn)

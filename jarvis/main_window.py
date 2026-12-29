@@ -1744,18 +1744,120 @@ class JarvisMainWindow(QMainWindow):
             self.mini_orb.set_fps(fps)
         if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_fps"):
             self._click_overlay.set_fps(fps)
-        from .holo_hud import set_hud_agent_mode
+        code_on = bool(getattr(self.config, "code_mode", False))
+        mode_name = "code" if code_on else ("agent" if agent_on else "normal")
+        from .holo_hud import set_hud_mode
 
-        set_hud_agent_mode(agent_on)
+        set_hud_mode(mode_name)
+        if getattr(self, "typing_pet", None) is not None and hasattr(self.typing_pet, "set_mode"):
+            self.typing_pet.set_mode(mode_name)
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
             is_default_blue = (
-                not agent_on
+                mode_name == "normal"
                 and act_start.lower() == "#38bdf8"
                 and act_end.lower() == "#0d47a1"
             )
             if is_default_blue:
                 next_qss = MAIN_QSS
+            elif mode_name == "code":
+                next_qss = MAIN_QSS + """
+QWidget#rootFrame {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(4, 34, 22, 228),
+        stop:0.55 rgba(6, 56, 36, 226),
+        stop:1 rgba(3, 22, 14, 236));
+    border: 1.5px solid rgba(74, 222, 128, 0.78);
+    border-radius: 18px;
+}
+QWidget#topBezel {
+    background-color: rgba(4, 26, 18, 236);
+    border-bottom: 1.4px solid rgba(74, 222, 128, 0.56);
+}
+QFrame#statusPill {
+    background-color: rgba(6, 38, 26, 232);
+    border: 1px solid rgba(74, 222, 128, 0.56);
+}
+QFrame#promptBar {
+    background-color: rgba(4, 28, 18, 236);
+    border: 1.5px solid rgba(74, 222, 128, 0.72);
+}
+QFrame#chatOverlay {
+    background-color: rgba(4, 22, 15, 238);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+}
+QFrame#card {
+    background-color: rgba(6, 32, 22, 232);
+    border: 1px solid rgba(74, 222, 128, 0.48);
+}
+QPushButton {
+    background-color: rgba(8, 48, 30, 212);
+    color: #ecfdf5;
+    border: 1px solid rgba(74, 222, 128, 0.52);
+}
+QPushButton:hover {
+    background-color: rgba(22, 128, 72, 228);
+    border-color: #86efac;
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: #065f46;
+}
+QPushButton#pillBtn {
+    background-color: rgba(8, 44, 28, 212);
+    color: #dcfce7;
+    border: 1px solid rgba(74, 222, 128, 0.48);
+}
+QPushButton#pillBtn:hover {
+    background-color: rgba(20, 118, 66, 224);
+    border-color: #bbf7d0;
+    color: #ffffff;
+}
+QPushButton#toolBtn {
+    background-color: rgba(8, 48, 30, 216);
+    color: #dcfce7;
+    border: 1px solid rgba(74, 222, 128, 0.54);
+}
+QPushButton#toolBtn:hover {
+    background-color: rgba(22, 132, 74, 226);
+    border-color: #86efac;
+    color: #ffffff;
+}
+QPushButton#sendBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4ade80, stop:1 #065f46);
+    border: 1px solid rgba(134, 239, 172, 0.78);
+    color: #ffffff;
+}
+QPushButton#sendBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #86efac, stop:1 #047857);
+}
+QTextBrowser#chatView {
+    background-color: rgba(3, 18, 12, 238);
+    border: 1.2px solid rgba(74, 222, 128, 0.52);
+    color: #ecfdf5;
+    selection-background-color: rgba(34, 197, 94, 0.45);
+}
+QTextBrowser#toolLog {
+    background-color: rgba(3, 14, 9, 234);
+    border: 1px solid rgba(74, 222, 128, 0.36);
+    color: #bbf7d0;
+}
+QPlainTextEdit#inputBox {
+    background-color: rgba(4, 26, 18, 234);
+    color: #f0fdf4;
+    border: 1.4px solid rgba(74, 222, 128, 0.52);
+}
+QPlainTextEdit#inputBox:focus {
+    border: 1.6px solid #4ade80;
+    background-color: rgba(6, 36, 24, 242);
+}
+QScrollBar::handle:vertical {
+    background: rgba(74, 222, 128, 0.62);
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(134, 239, 172, 0.92);
+}
+"""
             elif agent_on:
                 next_qss = MAIN_QSS + """
 QWidget#rootFrame {
@@ -1875,14 +1977,13 @@ QScrollBar::handle:vertical:hover {
                 for child_w in root_w.findChildren(QWidget):
                     if child_w.isVisible():
                         child_w.update()
-        code_on = bool(getattr(self.config, "code_mode", False))
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(bool(agent_on and not code_on))
         self.mini_orb.set_agent_active(agent_on, code_on=code_on)
         if getattr(self, "code_mode_btn", None) is not None:
             self.code_mode_btn.setText("CODE MODE: ON" if code_on else "CODE MODE: OFF")
             self.code_mode_btn.setStyleSheet(
-                "background-color: rgba(6, 46, 78, 232); color: #7ee8ff; border: 1px solid #38bdf8;"
+                "background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4ade80, stop:1 #065f46); color: #ffffff; border: 1px solid #86efac;"
                 if code_on
                 else ""
             )
@@ -2711,8 +2812,8 @@ QScrollBar::handle:vertical:hover {
         splash = KaulPixelAssembleSplash(
             QPointF(cx, cy),
             QRectF(dlg.geometry()),
-            theme_start="#38bdf8",
-            theme_end="#0d47a1",
+            theme_start="#4ade80",
+            theme_end="#065f46",
         )
         self._code_rift_splash = splash
         splash.start()

@@ -756,15 +756,23 @@ class FileRelayWindow(QWidget):
         self._apply_style()
         self.refresh()
 
-    def set_theme(self, agent_on: bool, start_hex: str = "#38bdf8", end_hex: str = "#0d47a1") -> None:
+    def set_theme(self, agent_on: bool, start_hex: str = "#38bdf8", end_hex: str = "#0d47a1", code_on: bool = False) -> None:
         self._agent_on = bool(agent_on)
+        self._code_on = bool(code_on)
         self._theme_start = start_hex or "#38bdf8"
         self._theme_end = end_hex or "#0d47a1"
         self._apply_style()
         self.refresh()
 
     def _apply_style(self) -> None:
-        if self._agent_on:
+        if getattr(self, "_code_on", False):
+            self._root.setStyleSheet(
+                "QFrame#relayRoot { background-color: rgba(4, 24, 16, 232); "
+                "border: 1.4px solid rgba(74, 222, 128, 0.78); border-radius: 14px; }"
+            )
+            self._title_lbl.setStyleSheet("color: #dcfce7; font-size: 11px; font-weight: bold; border: none; background: transparent;")
+            self._count_lbl.setStyleSheet("color: #4ade80; font-size: 10px; font-weight: bold; border: none; background: transparent;")
+        elif self._agent_on:
             self._root.setStyleSheet(
                 "QFrame#relayRoot { background-color: rgba(26, 4, 8, 228); "
                 "border: 1.4px solid rgba(255, 86, 56, 0.72); border-radius: 14px; }"

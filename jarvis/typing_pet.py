@@ -133,29 +133,36 @@ class GlobalKeyboardPetListener(QObject):
                     ("dwExtraInfo", ctypes.POINTER(wintypes.ULONG)),
                 ]
 
-            CMPFUNC = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+            LRESULT = ctypes.c_ssize_t
+            CMPFUNC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+            user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallNextHookEx.restype = LRESULT
 
             def _hook_proc(nCode: int, wParam: int, lParam: int) -> int:
-                if nCode >= 0 and wParam in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN):
-                    kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-                    vk = int(kb.vkCode)
-                    tok = _vk_to_token(vk)
-                    ch = ""
-                    if 0x41 <= vk <= 0x5A:
-                        shift_down = bool(user32.GetAsyncKeyState(0x10) & 0x8000)
-                        ch = chr(vk) if shift_down else chr(vk).lower()
-                    elif 0x30 <= vk <= 0x39:
-                        ch = chr(vk)
-                    elif vk == 0x20:
-                        ch = " "
-                    elif vk == 0x08:
-                        ch = "\b"
-                    elif vk == 0x0D:
-                        ch = "\n"
-                    self.key_pressed.emit(tok, ch)
+                try:
+                    if nCode >= 0 and wParam in (self.WM_KEYDOWN, self.WM_SYSKEYDOWN):
+                        kb = ctypes.cast(lParam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+                        vk = int(kb.vkCode)
+                        tok = _vk_to_token(vk)
+                        ch = ""
+                        if 0x41 <= vk <= 0x5A:
+                            shift_down = bool(user32.GetAsyncKeyState(0x10) & 0x8000)
+                            ch = chr(vk) if shift_down else chr(vk).lower()
+                        elif 0x30 <= vk <= 0x39:
+                            ch = chr(vk)
+                        elif vk == 0x20:
+                            ch = " "
+                        elif vk == 0x08:
+                            ch = "\b"
+                        elif vk == 0x0D:
+                            ch = "\n"
+                        self.key_pressed.emit(tok, ch)
+                except Exception:
+                    pass
                 return user32.CallNextHookEx(None, nCode, wParam, lParam)
 
             cb = CMPFUNC(_hook_proc)
+            self._cb_ref = cb
             hook = user32.SetWindowsHookExW(self.WH_KEYBOARD_LL, cb, None, 0)
             if not hook:
                 return
@@ -208,10 +215,20 @@ class _Keyboard98Canvas(QWidget):
         self._key_flash: Dict[str, float] = {}
         self._recent_text: str = ""
         self._font_fam = load_kaul_font()
+        self._mode = "normal"  # "normal" (blue metallic), "agent" (red metallic), "code" (green metallic)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
+
+    def set_mode(self, mode: str) -> None:
+        m = (mode or "normal").lower()
+        if m not in ("normal", "agent", "code"):
+            m = "normal"
+        if m != self._mode:
+            self._mode = m
+            self.update()
 
     def press_key(self, token: str, typed_char: str = "") -> None:
         tok = (token or "").upper()
@@ -243,28 +260,50 @@ class _Keyboard98Canvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         w, h = float(self.width()), float(self.height())
 
-        # Brushed metallic aluminum/titanium outer chassis
+        # Mode-matched brushed metallic chassis (Blue Metallic / Red Metallic / Green Metallic)
+        if self._mode == "agent":
+            c0, c1, c2, c3 = QColor(142, 46, 52, 232), QColor(96, 26, 32, 232), QColor(58, 14, 18, 236), QColor(34, 8, 10, 240)
+            rim_col = QColor(255, 118, 96, 165)
+            plate_col = QColor(22, 6, 8, 224)
+            title_col, prev_col = QColor(255, 224, 212, 235), QColor(255, 142, 92, 225)
+            cap_hi, cap_lo, cap_bdr = QColor(98, 34, 40, 238), QColor(56, 18, 22, 242), QColor(235, 112, 96, 95)
+            fl_hi, fl_lo, fl_bdr, fl_skirt = QColor(255, 118, 72), QColor(178, 16, 24), QColor(255, 226, 198, 245), QColor(255, 72, 48)
+        elif self._mode == "code":
+            c0, c1, c2, c3 = QColor(42, 128, 86, 232), QColor(22, 86, 56, 232), QColor(12, 54, 36, 236), QColor(6, 30, 20, 240)
+            rim_col = QColor(110, 231, 162, 170)
+            plate_col = QColor(6, 20, 14, 224)
+            title_col, prev_col = QColor(220, 252, 231, 235), QColor(74, 222, 128, 225)
+            cap_hi, cap_lo, cap_bdr = QColor(24, 84, 56, 238), QColor(12, 48, 32, 242), QColor(74, 222, 128, 95)
+            fl_hi, fl_lo, fl_bdr, fl_skirt = QColor(134, 239, 172), QColor(6, 95, 70), QColor(236, 253, 245, 245), QColor(34, 197, 94)
+        else:
+            c0, c1, c2, c3 = QColor(78, 118, 158, 232), QColor(44, 76, 112, 232), QColor(24, 46, 74, 236), QColor(12, 24, 42, 240)
+            rim_col = QColor(148, 212, 255, 160)
+            plate_col = QColor(8, 16, 28, 224)
+            title_col, prev_col = QColor(218, 238, 255, 235), QColor(96, 200, 255, 225)
+            cap_hi, cap_lo, cap_bdr = QColor(44, 72, 106, 238), QColor(24, 40, 62, 242), QColor(120, 188, 245, 90)
+            fl_hi, fl_lo, fl_bdr, fl_skirt = QColor(96, 204, 255), QColor(13, 71, 161), QColor(224, 246, 255, 245), QColor(56, 189, 248)
+
         frame_grad = QLinearGradient(0, 0, 0, h)
-        frame_grad.setColorAt(0.0, QColor(92, 106, 126, 225))
-        frame_grad.setColorAt(0.06, QColor(58, 70, 88, 225))
-        frame_grad.setColorAt(0.5, QColor(34, 42, 56, 232))
-        frame_grad.setColorAt(1.0, QColor(20, 26, 36, 238))
+        frame_grad.setColorAt(0.0, c0)
+        frame_grad.setColorAt(0.08, c1)
+        frame_grad.setColorAt(0.5, c2)
+        frame_grad.setColorAt(1.0, c3)
         p.setBrush(frame_grad)
-        p.setPen(QPen(QColor(180, 206, 235, 130), 1.4))
+        p.setPen(QPen(rim_col, 1.4))
         p.drawRoundedRect(QRectF(1.0, 1.0, w - 2.0, h - 2.0), 12.0, 12.0)
 
         # Recessed dark inner plate
-        p.setBrush(QColor(10, 14, 22, 220))
+        p.setBrush(plate_col)
         p.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
         p.drawRoundedRect(QRectF(6.0, 24.0, w - 12.0, h - 30.0), 8.0, 8.0)
 
         # Header: title + recent typed preview
         p.setFont(QFont(self._font_fam, 8, QFont.Weight.Bold))
-        p.setPen(QColor(215, 234, 255, 230))
+        p.setPen(title_col)
         p.drawText(QRectF(10, 4, 110, 17), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "TYPING FRIEND 98")
         preview = self._recent_text if self._recent_text else "Listening..."
         p.setFont(QFont(self._font_fam, 8))
-        p.setPen(QColor(122, 204, 255, 215))
+        p.setPen(prev_col)
         p.drawText(QRectF(122, 4, w - 132, 17), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, preview)
 
         # Draw 98-key 3D beveled keycaps
@@ -289,7 +328,7 @@ class _Keyboard98Canvas(QWidget):
                 # 3D bottom keycap skirt (shadow)
                 skirt = QRectF(cur_x, y + 1.5, kw, key_h - 0.5)
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(6, 10, 18, 230) if flash < 0.1 else QColor(10, 132, 255, int(130 * flash)))
+                p.setBrush(QColor(6, 10, 18, 230) if flash < 0.1 else QColor(fl_skirt.red(), fl_skirt.green(), fl_skirt.blue(), int(150 * flash)))
                 p.drawRoundedRect(skirt, 3.5, 3.5)
 
                 # 3D top keycap face
@@ -297,26 +336,26 @@ class _Keyboard98Canvas(QWidget):
                 cap_grad = QLinearGradient(cap.left(), cap.top(), cap.left(), cap.bottom())
                 if flash > 0.05:
                     a = int(175 + 80 * flash)
-                    cap_grad.setColorAt(0.0, QColor(90, 185, 255, a))
-                    cap_grad.setColorAt(1.0, QColor(10, 120, 245, a))
-                    border = QColor(220, 244, 255, 240)
+                    cap_grad.setColorAt(0.0, QColor(fl_hi.red(), fl_hi.green(), fl_hi.blue(), a))
+                    cap_grad.setColorAt(1.0, QColor(fl_lo.red(), fl_lo.green(), fl_lo.blue(), a))
+                    border = fl_bdr
                 else:
-                    cap_grad.setColorAt(0.0, QColor(62, 74, 94, 235))
-                    cap_grad.setColorAt(1.0, QColor(36, 44, 58, 240))
-                    border = QColor(150, 172, 200, 75)
+                    cap_grad.setColorAt(0.0, cap_hi)
+                    cap_grad.setColorAt(1.0, cap_lo)
+                    border = cap_bdr
                 p.setBrush(cap_grad)
                 p.setPen(QPen(border, 0.8))
                 p.drawRoundedRect(cap, 3.2, 3.2)
 
                 # Crisp label
                 p.setFont(QFont(self._font_fam, 6 if len(lbl) > 2 else 7, QFont.Weight.DemiBold))
-                p.setPen(QColor(255, 255, 255, 240) if flash > 0.05 else QColor(226, 238, 252, 215))
+                p.setPen(QColor(255, 255, 255, 245) if flash > 0.05 else title_col)
                 p.drawText(cap, Qt.AlignmentFlag.AlignCenter, lbl)
                 cur_x += kw + gap
 
 
 class VirtualKeyboardPetWidget(QWidget):
-    """Floating translucent Typing Friend: 98-key 3D keyboard + 2 recent clipboard items + 1 quick note."""
+    """Floating translucent Typing Friend: 98-key 3D metallic keyboard + 2 recent clipboard items + 1 quick note."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -324,11 +363,14 @@ class VirtualKeyboardPetWidget(QWidget):
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self._font_fam = load_kaul_font()
         self._drag_pos: Optional[QPoint] = None
         self._clip_history: List[str] = []
+        self._mode = "normal"
 
         self.setFixedSize(468, 218)
 
@@ -340,31 +382,21 @@ class VirtualKeyboardPetWidget(QWidget):
         root.addWidget(self.kb_canvas)
 
         # Compact semi-transparent Clipboard (2 most recent copies) + 1 manual Quick Note
-        bar = QWidget(self)
-        bar.setStyleSheet(
-            f"QWidget {{ background-color: rgba(14, 24, 40, 168); border: 1px solid rgba(255,255,255,0.16); "
-            f"border-radius: 10px; font-family: '{self._font_fam}'; }}"
-        )
-        bl = QVBoxLayout(bar)
+        self._bar = QWidget(self)
+        bl = QVBoxLayout(self._bar)
         bl.setContentsMargins(8, 5, 8, 5)
         bl.setSpacing(4)
 
         clip_row = QHBoxLayout()
         clip_row.setSpacing(6)
-        clip_lbl = QLabel("CLIP")
-        clip_lbl.setStyleSheet("color: #7ccbff; font-size: 9px; font-weight: bold; border: none; background: transparent;")
-        clip_row.addWidget(clip_lbl)
+        self._clip_lbl = QLabel("CLIP")
+        clip_row.addWidget(self._clip_lbl)
         self._clip_btns: List[QPushButton] = []
         for idx in range(2):
             btn = QPushButton(f"Copy {idx + 1}: (empty)")
             btn.setFixedHeight(22)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(
-                "QPushButton { background-color: rgba(24, 44, 72, 175); color: #eef6ff; "
-                "border: 1px solid rgba(255,255,255,0.14); border-radius: 11px; padding: 1px 8px; "
-                "font-size: 9px; text-align: left; }"
-                "QPushButton:hover { background-color: rgba(10, 132, 255, 165); border-color: #38bdf8; }"
-            )
             btn.clicked.connect(lambda _=False, i=idx: self._copy_back(i))
             self._clip_btns.append(btn)
             clip_row.addWidget(btn, 1)
@@ -372,21 +404,18 @@ class VirtualKeyboardPetWidget(QWidget):
 
         note_row = QHBoxLayout()
         note_row.setSpacing(6)
-        note_lbl = QLabel("NOTE")
-        note_lbl.setStyleSheet("color: #9ff5d4; font-size: 9px; font-weight: bold; border: none; background: transparent;")
-        note_row.addWidget(note_lbl)
+        self._note_lbl = QLabel("NOTE")
+        note_row.addWidget(self._note_lbl)
         self.quick_note_edit = QLineEdit()
-        self.quick_note_edit.setPlaceholderText("Paste or write a quick note here...")
+        self.quick_note_edit.setPlaceholderText("Click to write a quick note (Esc/Enter releases focus)...")
         self.quick_note_edit.setFixedHeight(22)
-        self.quick_note_edit.setStyleSheet(
-            "QLineEdit { background-color: rgba(18, 34, 54, 180); color: #f4f8ff; "
-            "border: 1px solid rgba(255,255,255,0.16); border-radius: 11px; padding: 0 10px; font-size: 10px; }"
-            "QLineEdit:focus { border-color: #0a84ff; }"
-        )
+        self.quick_note_edit.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.quick_note_edit.returnPressed.connect(self.quick_note_edit.clearFocus)
         note_row.addWidget(self.quick_note_edit, 1)
         bl.addLayout(note_row)
 
-        root.addWidget(bar)
+        root.addWidget(self._bar)
+        self.set_mode("normal")
 
         cb = QApplication.clipboard()
         if cb is not None:
@@ -394,6 +423,70 @@ class VirtualKeyboardPetWidget(QWidget):
                 cb.dataChanged.connect(self._on_clipboard_changed)
             except Exception:
                 pass
+
+    def set_mode(self, mode: str) -> None:
+        m = (mode or "normal").lower()
+        if m not in ("normal", "agent", "code"):
+            m = "normal"
+        self._mode = m
+        self.kb_canvas.set_mode(m)
+        if m == "agent":
+            self._bar.setStyleSheet(
+                f"QWidget {{ background-color: rgba(36, 8, 12, 185); border: 1px solid rgba(255, 92, 64, 0.45); "
+                f"border-radius: 10px; font-family: '{self._font_fam}'; }}"
+            )
+            self._clip_lbl.setStyleSheet("color: #ff9c6e; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            self._note_lbl.setStyleSheet("color: #ffbe6b; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            btn_css = (
+                "QPushButton { background-color: rgba(62, 12, 18, 185); color: #ffebe4; "
+                "border: 1px solid rgba(255, 96, 68, 0.35); border-radius: 11px; padding: 1px 8px; "
+                "font-size: 9px; text-align: left; }"
+                "QPushButton:hover { background-color: rgba(176, 28, 32, 195); border-color: #ff9c42; }"
+            )
+            edit_css = (
+                "QLineEdit { background-color: rgba(42, 8, 12, 195); color: #fff2ec; "
+                "border: 1px solid rgba(255, 96, 68, 0.38); border-radius: 11px; padding: 0 10px; font-size: 10px; }"
+                "QLineEdit:focus { border-color: #ff8c3a; }"
+            )
+        elif m == "code":
+            self._bar.setStyleSheet(
+                f"QWidget {{ background-color: rgba(6, 28, 18, 185); border: 1px solid rgba(74, 222, 128, 0.45); "
+                f"border-radius: 10px; font-family: '{self._font_fam}'; }}"
+            )
+            self._clip_lbl.setStyleSheet("color: #86efac; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            self._note_lbl.setStyleSheet("color: #4ade80; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            btn_css = (
+                "QPushButton { background-color: rgba(10, 48, 30, 185); color: #ecfdf5; "
+                "border: 1px solid rgba(74, 222, 128, 0.35); border-radius: 11px; padding: 1px 8px; "
+                "font-size: 9px; text-align: left; }"
+                "QPushButton:hover { background-color: rgba(22, 101, 52, 200); border-color: #86efac; }"
+            )
+            edit_css = (
+                "QLineEdit { background-color: rgba(6, 32, 20, 195); color: #ecfdf5; "
+                "border: 1px solid rgba(74, 222, 128, 0.38); border-radius: 11px; padding: 0 10px; font-size: 10px; }"
+                "QLineEdit:focus { border-color: #4ade80; }"
+            )
+        else:
+            self._bar.setStyleSheet(
+                f"QWidget {{ background-color: rgba(10, 24, 44, 178); border: 1px solid rgba(56, 189, 248, 0.38); "
+                f"border-radius: 10px; font-family: '{self._font_fam}'; }}"
+            )
+            self._clip_lbl.setStyleSheet("color: #7ccbff; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            self._note_lbl.setStyleSheet("color: #5ecbff; font-size: 9px; font-weight: bold; border: none; background: transparent;")
+            btn_css = (
+                "QPushButton { background-color: rgba(18, 42, 74, 185); color: #eef6ff; "
+                "border: 1px solid rgba(56, 189, 248, 0.32); border-radius: 11px; padding: 1px 8px; "
+                "font-size: 9px; text-align: left; }"
+                "QPushButton:hover { background-color: rgba(10, 132, 255, 175); border-color: #7ee8ff; }"
+            )
+            edit_css = (
+                "QLineEdit { background-color: rgba(14, 30, 54, 190); color: #f4f8ff; "
+                "border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 11px; padding: 0 10px; font-size: 10px; }"
+                "QLineEdit:focus { border-color: #38bdf8; }"
+            )
+        for btn in self._clip_btns:
+            btn.setStyleSheet(btn_css)
+        self.quick_note_edit.setStyleSheet(edit_css)
 
     def _on_clipboard_changed(self) -> None:
         cb = QApplication.clipboard()

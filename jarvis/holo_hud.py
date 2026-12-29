@@ -56,14 +56,15 @@ STATE_GLOW_COLORS = {
 }
 
 
-def set_hud_agent_mode(enabled: bool) -> None:
-    """Switch all shared holographic HUD widget colors in-place between Normal Blue and Agent Crimson/Orange."""
-    if enabled:
+def set_hud_mode(mode: str) -> None:
+    """Switch all shared holographic HUD widget colors in-place for 'normal' (blue), 'agent' (red), or 'code' (green)."""
+    m = (mode or "normal").lower()
+    if m == "agent":
         COL_CYAN.setRgb(255, 78, 58)          # Bright scarlet-red accent
         COL_CYAN_BRIGHT.setRgb(255, 152, 76)  # Ember orange-red highlight
         COL_STEEL.setRgb(148, 30, 38)         # Deep crimson structural edge
         COL_AMBER.setRgb(255, 190, 68)        # Fiery amber-gold complement
-        COL_EMERALD.setRgb(255, 104, 48)      # Hot ember orange (replaces green in Agent Mode)
+        COL_EMERALD.setRgb(255, 104, 48)      # Hot ember orange
         COL_RED.setRgb(255, 52, 68)
         COL_BG_DARK.setRgb(28, 5, 8, 224)     # Deep crimson glass
         COL_BG_DEEP.setRgb(18, 3, 6, 238)     # Darker wine-obsidian glass
@@ -72,6 +73,20 @@ def set_hud_agent_mode(enabled: bool) -> None:
         STATE_GLOW_COLORS["EXECUTING"].setRgb(255, 88, 38)
         STATE_GLOW_COLORS["LISTENING"].setRgb(255, 118, 68)
         STATE_GLOW_COLORS["SPEAKING"].setRgb(255, 174, 62)
+    elif m == "code":
+        COL_CYAN.setRgb(74, 222, 128)         # Light emerald green (#4ade80)
+        COL_CYAN_BRIGHT.setRgb(134, 239, 172) # Soft mint-green highlight (#86efac)
+        COL_STEEL.setRgb(6, 95, 70)           # Deep forest green edge (#065f46)
+        COL_AMBER.setRgb(52, 211, 153)        # Jade green complement (#34d399)
+        COL_EMERALD.setRgb(34, 197, 94)       # Vibrant green (#22c55e)
+        COL_RED.setRgb(22, 163, 74)
+        COL_BG_DARK.setRgb(4, 24, 16, 224)    # Deep green glass
+        COL_BG_DEEP.setRgb(3, 16, 11, 238)    # Darker forest-obsidian glass
+        STATE_GLOW_COLORS["NOMINAL"].setRgb(74, 222, 128)
+        STATE_GLOW_COLORS["THINKING"].setRgb(134, 239, 172)
+        STATE_GLOW_COLORS["EXECUTING"].setRgb(34, 197, 94)
+        STATE_GLOW_COLORS["LISTENING"].setRgb(52, 211, 153)
+        STATE_GLOW_COLORS["SPEAKING"].setRgb(110, 231, 183)
     else:
         COL_CYAN.setRgb(0, 212, 255)
         COL_CYAN_BRIGHT.setRgb(120, 238, 255)
@@ -86,6 +101,11 @@ def set_hud_agent_mode(enabled: bool) -> None:
         STATE_GLOW_COLORS["EXECUTING"].setRgb(0, 245, 160)
         STATE_GLOW_COLORS["LISTENING"].setRgb(80, 185, 255)
         STATE_GLOW_COLORS["SPEAKING"].setRgb(0, 255, 210)
+
+
+def set_hud_agent_mode(enabled: bool) -> None:
+    """Backward-compatible helper delegating to set_hud_mode."""
+    set_hud_mode("agent" if enabled else "normal")
 
 
 def make_chamfer_path(rect: QRectF, cut: float = 12.0) -> QPainterPath:

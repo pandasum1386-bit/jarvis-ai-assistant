@@ -877,10 +877,10 @@ class FloatingOrbWindow(QWidget):
         if code_on:
             btn.setText("CODE: ON")
             btn.setStyleSheet(
-                "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00b4d8, stop:1 #03045e); "
-                "color: #ffffff; border: 1px solid rgba(144, 224, 239, 0.95); border-radius: 10px; "
+                "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #4ade80, stop:1 #065f46); "
+                "color: #ffffff; border: 1px solid rgba(134, 239, 172, 0.95); border-radius: 10px; "
                 "font-size: 9px; font-weight: bold; letter-spacing: 0.6px; }"
-                "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #48cae4, stop:1 #023e8a); }"
+                "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #86efac, stop:1 #047857); }"
             )
         elif active:
             btn.setText("AGENT: ON")
@@ -898,9 +898,29 @@ class FloatingOrbWindow(QWidget):
                 "font-size: 9px; font-weight: bold; letter-spacing: 0.8px; }"
                 "QPushButton:hover { background-color: rgba(14, 48, 82, 220); border-color: #7ee4ff; }"
             )
+        cb_btn = getattr(self, "code_launch_btn", None)
+        if cb_btn is not None:
+            if code_on:
+                cb_btn.setIcon(make_vector_icon("code", "#86efac", 11))
+                cb_btn.setStyleSheet(
+                    "QPushButton { background-color: rgba(6, 48, 30, 225); border: 1px solid rgba(74, 222, 128, 0.85); border-radius: 10px; }"
+                    "QPushButton:hover { background-color: rgba(22, 101, 52, 238); border-color: #bbf7d0; }"
+                )
+            elif active:
+                cb_btn.setIcon(make_vector_icon("code", "#ff9c6e", 11))
+                cb_btn.setStyleSheet(
+                    "QPushButton { background-color: rgba(58, 10, 14, 225); border: 1px solid rgba(255, 96, 68, 0.80); border-radius: 10px; }"
+                    "QPushButton:hover { background-color: rgba(168, 28, 32, 238); border-color: #ffbe8a; }"
+                )
+            else:
+                cb_btn.setIcon(make_vector_icon("code", "#7ee8ff", 11))
+                cb_btn.setStyleSheet(
+                    "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
+                    "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
+                )
         relay = getattr(self, "file_relay", None)
         if relay is not None and hasattr(relay, "set_theme"):
-            relay.set_theme(bool(active and not code_on))
+            relay.set_theme(bool(active and not code_on), code_on=bool(code_on))
         cr = getattr(self, "code_review", None)
         if cr is not None and not code_on:
             cr.hide()
