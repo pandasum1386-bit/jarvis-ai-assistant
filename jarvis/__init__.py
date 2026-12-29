@@ -1,4 +1,4 @@
-"""JARVIS AI Desktop Assistant - Package Metadata."""
+"""K.A.U.L. — Keeping All Users Lazy."""
 
-__app_name__ = "J.A.R.V.I.S."
-__version__ = "1.0.0"
+__app_name__ = "K.A.U.L."
+__version__ = "3.0.0"

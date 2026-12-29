@@ -27,10 +27,10 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
-      - name: Generate Arc Reactor icon
+      - name: Generate K.A.U.L. icon
         run: python -m jarvis.icon_gen
 
-      - name: Build JARVIS.exe
+      - name: Build KAUL.exe
         run: pyinstaller --clean --noconfirm jarvis.spec
 
       - name: Stage lightweight guides & iPhone PWA zip
@@ -39,9 +39,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path package/iPhone_PWA | Out-Null
           Copy-Item -Recurse docs/* package/iPhone_PWA/
           Copy-Item -Recurse guides package/guides
-          Compress-Archive -Path package/* -DestinationPath dist/JARVIS-Guides-And-PWA.zip -Force
+          Compress-Archive -Path package/* -DestinationPath dist/KAUL-Guides-And-PWA.zip -Force
 
-      - name: Publish JARVIS.exe to GitHub Release (latest)
+      - name: Publish KAUL.exe to GitHub Release (latest)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,9 +49,10 @@ jobs:
           $tag = "latest"
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --title "K.A.U.L. Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
+            gh release create $tag --title "K.A.U.L. AI Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
           } else {
-            gh release edit $tag --title "K.A.U.L. Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
+            gh release edit $tag --title "K.A.U.L. AI Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
           }
           gh release delete-asset $tag Antigravity.exe --yes 2>$null
-          gh release upload $tag dist/JARVIS.exe dist/JARVIS-Guides-And-PWA.zip --clobber
+          gh release delete-asset $tag JARVIS.exe --yes 2>$null
+          gh release upload $tag dist/KAUL.exe dist/KAUL-Guides-And-PWA.zip --clobber

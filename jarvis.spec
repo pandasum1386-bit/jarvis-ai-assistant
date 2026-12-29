@@ -1,11 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller spec for building J.A.R.V.I.S. Windows executable (JARVIS.exe)
+# PyInstaller spec for building K.A.U.L. AI Windows executable (KAUL.exe)
 
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all
 
 block_cipher = None
-icon_file = Path("assets/jarvis.ico")
+icon_file = Path("assets/kaul.ico") if Path("assets/kaul.ico").exists() else Path("assets/jarvis.ico")
 datas = [("assets", "assets")] if Path("assets").exists() else []
 if Path("jarvis/assets").exists():
     datas.append(("jarvis/assets", "jarvis/assets"))
@@ -81,7 +81,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name="JARVIS",
+    name="KAUL",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
