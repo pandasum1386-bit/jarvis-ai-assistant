@@ -818,7 +818,7 @@ class ReactorFrameWidget(QWidget):
 
         self._last_tick_ts = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # Smooth ~30 FPS surrounding frame rotation
+        self._timer.setInterval(16)  # 60 FPS surrounding HUD frame rotation
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -1026,7 +1026,7 @@ class ClickRippleOverlay(QWidget):
         self._sweeps: List[list] = []   # [opening: bool, progress 0..1]
 
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # 30 FPS while active, 0% CPU when idle
+        self._timer.setInterval(16)  # 60 FPS while active, 0% CPU when idle
         self._timer.timeout.connect(self._tick)
 
     def spawn(self, pos: QPointF | object) -> None:

@@ -73,7 +73,7 @@ class KaulStartupSplash(QWidget):
         self._rift_pts = [(-1.0 + i * 0.1, (rng.random() - 0.5) * 18.0) for i in range(21)]
 
         self._timer = QTimer(self)
-        self._timer.setInterval(22)  # ~45 FPS smooth animation for 3.4s splash
+        self._timer.setInterval(16)  # ~45 FPS smooth animation for 3.4s splash
         self._timer.timeout.connect(self._tick)
 
     def start(self) -> None:
@@ -325,7 +325,7 @@ class KaulShutdownSplash(QWidget):
         self._rift_pts = [(-1.0 + i * 0.1, (rng.random() - 0.5) * 16.0) for i in range(21)]
 
         self._timer = QTimer(self)
-        self._timer.setInterval(22)
+        self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
 
     def start(self) -> None:
@@ -471,7 +471,7 @@ class KaulCollapseToOrbSplash(QWidget):
 
         self._start_ts = time.monotonic()
         self._timer = QTimer(self)
-        self._timer.setInterval(20)
+        self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
 
     def start(self) -> None:
@@ -569,7 +569,7 @@ class KaulPixelAssembleSplash(QWidget):
 
         self._start_ts = time.monotonic()
         self._timer = QTimer(self)
-        self._timer.setInterval(20)
+        self._timer.setInterval(16)
         self._timer.timeout.connect(self._tick)
 
     def start(self) -> None:

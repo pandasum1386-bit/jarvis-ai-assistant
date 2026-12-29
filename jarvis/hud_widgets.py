@@ -58,7 +58,7 @@ class ArcReactorWidget(QWidget):
 
         self._last_tick_ts = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(33)  # Smooth 30 FPS for fluid core rotation & star drift
+        self._timer.setInterval(16)  # 60 FPS HUD core & constellation drift
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -72,7 +72,7 @@ class ArcReactorWidget(QWidget):
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
-        target_ms = 33 if self._state == "NOMINAL" else 25
+        target_ms = 16
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():
