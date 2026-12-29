@@ -1988,6 +1988,8 @@ QScrollBar::handle:vertical:hover {
                 else ""
             )
         self.mini_orb.update_tooltip()
+        if hasattr(self.quick_bar, "set_theme_mode"):
+            self.quick_bar.set_theme_mode(mode_name)
         self.quick_bar.set_status(
             self.reactor.state(),
             watching,

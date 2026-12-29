@@ -263,6 +263,120 @@ QTextBrowser#replyPopup {
 }
 """
 
+AGENT_COMPANION_QSS = """
+QFrame#pillFrame {
+    background-color: rgba(30, 4, 8, 242);
+    border: 1.6px solid rgba(255, 82, 68, 0.85);
+    border-radius: 18px;
+}
+QLineEdit#quickInput {
+    background-color: rgba(44, 8, 12, 224);
+    color: #fff2ee;
+    border: 1.2px solid rgba(255, 96, 78, 0.45);
+    border-radius: 14px;
+    padding: 8px 14px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+QLineEdit#quickInput:focus {
+    border-color: #ff6b6b;
+    background-color: rgba(58, 10, 14, 242);
+}
+QPushButton {
+    background-color: rgba(64, 12, 16, 220);
+    color: #ffe8e2;
+    border: 1px solid rgba(255, 92, 72, 0.45);
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: rgba(196, 36, 36, 224);
+    border-color: #ff9c7a;
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: #9e141c;
+    border-color: #ffd0c4;
+}
+QPushButton#askBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff5c5c, stop:1 #8e0000);
+    color: #ffffff;
+    border: 1px solid rgba(255, 160, 140, 0.65);
+    border-radius: 14px;
+}
+QPushButton#askBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #ff7878, stop:1 #b00000);
+}
+QTextBrowser#replyPopup {
+    background-color: rgba(24, 4, 7, 238);
+    border: 1px solid rgba(255, 86, 68, 0.42);
+    border-radius: 14px;
+    color: #ffece6;
+    font-size: 12px;
+    padding: 8px 10px;
+}
+"""
+
+CODE_COMPANION_QSS = """
+QFrame#pillFrame {
+    background-color: rgba(4, 24, 16, 242);
+    border: 1.6px solid rgba(74, 222, 128, 0.85);
+    border-radius: 18px;
+}
+QLineEdit#quickInput {
+    background-color: rgba(6, 36, 24, 224);
+    color: #ecfdf5;
+    border: 1.2px solid rgba(74, 222, 128, 0.45);
+    border-radius: 14px;
+    padding: 8px 14px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+QLineEdit#quickInput:focus {
+    border-color: #4ade80;
+    background-color: rgba(8, 46, 30, 242);
+}
+QPushButton {
+    background-color: rgba(8, 48, 30, 220);
+    color: #dcfce7;
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    background-color: rgba(22, 128, 72, 228);
+    border-color: #86efac;
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: #065f46;
+    border-color: #bbf7d0;
+}
+QPushButton#askBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4ade80, stop:1 #065f46);
+    color: #ffffff;
+    border: 1px solid rgba(134, 239, 172, 0.72);
+    border-radius: 14px;
+}
+QPushButton#askBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #86efac, stop:1 #047857);
+}
+QTextBrowser#replyPopup {
+    background-color: rgba(3, 16, 11, 238);
+    border: 1px solid rgba(74, 222, 128, 0.42);
+    border-radius: 14px;
+    color: #ecfdf5;
+    font-size: 12px;
+    padding: 8px 10px;
+}
+"""
+
 
 class QuickAskBar(QWidget):
     """Compact always-on-top command pill that pops beside the floating orb (or on Ctrl+Shift+J)."""
@@ -319,6 +433,8 @@ class QuickAskBar(QWidget):
 
         frame = QFrame()
         frame.setObjectName("pillFrame")
+        self._frame = frame
+        self._theme_mode = "normal"
         frame.setStyleSheet(COMPANION_QSS)
         fl = QVBoxLayout(frame)
         fl.setContentsMargins(12, 9, 12, 9)
@@ -469,6 +585,59 @@ class QuickAskBar(QWidget):
         if hasattr(self, "media_card"):
             self.media_card.set_theme_gradient(start_hex, end_hex)
 
+    def set_theme_mode(self, mode: str) -> None:
+        m = (mode or "normal").lower()
+        if m not in ("normal", "agent", "code"):
+            m = "normal"
+        self._theme_mode = m
+        fr = getattr(self, "_frame", None)
+        if fr is not None:
+            if m == "agent":
+                fr.setStyleSheet(AGENT_COMPANION_QSS)
+            elif m == "code":
+                fr.setStyleSheet(CODE_COMPANION_QSS)
+            else:
+                fr.setStyleSheet(COMPANION_QSS)
+        if m == "agent":
+            self.badge.setStyleSheet("color: #ff7a70; font-size: 11px; font-weight: bold;")
+            self.mind_bar.setStyleSheet(
+                "color: #ffd8cf; background-color: rgba(44, 8, 12, 228); "
+                "border: 1px solid rgba(255, 92, 68, 0.55); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.cantonese_bar.setStyleSheet(
+                "color: #ffbe8a; background-color: rgba(48, 10, 12, 224); "
+                "border: 1px solid rgba(255, 118, 68, 0.52); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.set_theme_gradient("#ff6b6b", "#8e0000")
+        elif m == "code":
+            self.badge.setStyleSheet("color: #86efac; font-size: 11px; font-weight: bold;")
+            self.mind_bar.setStyleSheet(
+                "color: #dcfce7; background-color: rgba(6, 36, 24, 228); "
+                "border: 1px solid rgba(74, 222, 128, 0.55); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.cantonese_bar.setStyleSheet(
+                "color: #bbf7d0; background-color: rgba(6, 32, 22, 224); "
+                "border: 1px solid rgba(52, 211, 153, 0.52); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.set_theme_gradient("#4ade80", "#065f46")
+        else:
+            self.badge.setStyleSheet("color: #38bdf8; font-size: 11px; font-weight: bold;")
+            self.mind_bar.setStyleSheet(
+                "color: #9ff5d4; background-color: rgba(4, 24, 36, 220); "
+                "border: 1px solid rgba(0, 245, 160, 0.45); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.cantonese_bar.setStyleSheet(
+                "color: #ffe399; background-color: rgba(42, 28, 6, 215); "
+                "border: 1px solid rgba(255, 184, 0, 110); border-radius: 6px; "
+                "font-size: 10px; padding: 3px 6px;"
+            )
+            self.set_theme_gradient("#38bdf8", "#0d47a1")
+
     def _refresh_media_context(self) -> None:
         if not self.isVisible():
             return
@@ -527,18 +696,46 @@ class QuickAskBar(QWidget):
     ) -> None:
         watch_tag = "WATCH" if watching else "IDLE"
         self.badge.setText(f"● {state} • {watch_tag}")
-        self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
-        self.listen_btn.setStyleSheet(
-            "color: #00e5ff; border-color: #00e5ff;" if listen_on else "color: #ff8599; border-color: #8a3344;"
-        )
-        self.sound_btn.setText("SND: ON" if sound_on else "SND: OFF")
-        self.sound_btn.setStyleSheet(
-            "color: #00f5a0; border-color: #00f5a0;" if sound_on else "color: #8a9fb0; border-color: #294557;"
-        )
-        self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
-        self.watch_btn.setStyleSheet(
-            "color: #ffb800; border-color: #ffb800;" if watching else ""
-        )
+        tm = getattr(self, "_theme_mode", "normal")
+        if tm == "agent":
+            self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
+            self.listen_btn.setStyleSheet(
+                "color: #ff9c7a; border-color: #ff6b6b;" if listen_on else "color: #b87878; border-color: #5a2228;"
+            )
+            self.sound_btn.setText("SND: ON" if sound_on else "SND: OFF")
+            self.sound_btn.setStyleSheet(
+                "color: #ffbe6b; border-color: #ff8c3a;" if sound_on else "color: #b87878; border-color: #5a2228;"
+            )
+            self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
+            self.watch_btn.setStyleSheet(
+                "color: #ff7a70; border-color: #ff4d4d;" if watching else ""
+            )
+        elif tm == "code":
+            self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
+            self.listen_btn.setStyleSheet(
+                "color: #86efac; border-color: #4ade80;" if listen_on else "color: #6b9e84; border-color: #164e38;"
+            )
+            self.sound_btn.setText("SND: ON" if sound_on else "SND: OFF")
+            self.sound_btn.setStyleSheet(
+                "color: #6ee7b7; border-color: #34d399;" if sound_on else "color: #6b9e84; border-color: #164e38;"
+            )
+            self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
+            self.watch_btn.setStyleSheet(
+                "color: #4ade80; border-color: #22c55e;" if watching else ""
+            )
+        else:
+            self.listen_btn.setText("MIC: ON" if listen_on else "MIC: OFF")
+            self.listen_btn.setStyleSheet(
+                "color: #00e5ff; border-color: #00e5ff;" if listen_on else "color: #ff8599; border-color: #8a3344;"
+            )
+            self.sound_btn.setText("SND: ON" if sound_on else "SND: OFF")
+            self.sound_btn.setStyleSheet(
+                "color: #00f5a0; border-color: #00f5a0;" if sound_on else "color: #8a9fb0; border-color: #294557;"
+            )
+            self.watch_btn.setText("WATCH: ON" if watching else "WATCH")
+            self.watch_btn.setStyleSheet(
+                "color: #ffb800; border-color: #ffb800;" if watching else ""
+            )
 
     def show_reply(self, text: str) -> None:
         self.reply_view.setPlainText(text)
@@ -1272,13 +1469,32 @@ class FloatingOrbWindow(QWidget):
 
     def _show_context_menu(self, global_pos: QPoint) -> None:
         menu = QMenu(self)
-        menu.setStyleSheet(
-            "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; "
-            "border-radius: 6px; padding: 4px; }"
-            "QMenu::item { padding: 6px 18px; border-radius: 4px; }"
-            "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
-            "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
-        )
+        agent_on = bool(getattr(self.reactor, "_agent_on", False))
+        code_on = bool(getattr(self, "_code_on", False))
+        if agent_on and not code_on:
+            menu.setStyleSheet(
+                "QMenu { background-color: #200508; color: #ffe8e2; border: 1.5px solid #ff5c5c; "
+                "border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 18px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #6b1218; color: #ffd4c4; }"
+                "QMenu::separator { height: 1px; background: rgba(255, 92, 68, 0.38); margin: 4px 8px; }"
+            )
+        elif code_on:
+            menu.setStyleSheet(
+                "QMenu { background-color: #051c12; color: #ecfdf5; border: 1.5px solid #4ade80; "
+                "border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 18px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #0e5034; color: #bbf7d0; }"
+                "QMenu::separator { height: 1px; background: rgba(74, 222, 128, 0.38); margin: 4px 8px; }"
+            )
+        else:
+            menu.setStyleSheet(
+                "QMenu { background-color: #061322; color: #dff4ff; border: 1.5px solid #48a8e8; "
+                "border-radius: 6px; padding: 4px; }"
+                "QMenu::item { padding: 6px 18px; border-radius: 4px; }"
+                "QMenu::item:selected { background-color: #143d63; color: #8ee8ff; }"
+                "QMenu::separator { height: 1px; background: rgba(72, 168, 232, 0.35); margin: 4px 8px; }"
+            )
         act_quick = QAction("Quick Ask  (Ctrl+Shift+J)", menu)
         act_quick.triggered.connect(self._on_quick_ask)
         menu.addAction(act_quick)
