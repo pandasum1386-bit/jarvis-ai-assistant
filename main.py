@@ -40,13 +40,15 @@ def main() -> int:
         return 0
 
     app = QApplication(sys.argv)
-    app.setApplicationName("J.A.R.V.I.S.")
-    app.setOrganizationName("StarkHUD")
+    app.setApplicationName("K.A.U.L.")
+    app.setOrganizationName("KAUL")
     app.setQuitOnLastWindowClosed(False)
 
-    icon_path = _resource_path("assets/jarvis.ico")
+    icon_path = _resource_path("assets/kaul.ico")
     if not icon_path.exists():
-        icon_path = _resource_path("assets/jarvis.png")
+        icon_path = _resource_path("assets/jarvis.ico")
+    if not icon_path.exists():
+        icon_path = _resource_path("assets/kaul.png")
 
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
@@ -58,30 +60,52 @@ def main() -> int:
         window.show()
         return app.exec()
 
-    from jarvis.main_window import JarvisMainWindow
+    from PySide6.QtCore import QTimer
+    from jarvis.config import load_config
 
-    window = JarvisMainWindow(icon_path=icon_path if icon_path.exists() else None)
-    start_as_orb = ("--orb" in sys.argv) or bool(window.config.start_as_floating_orb)
+    cfg_fast = load_config()
+    start_as_orb = ("--orb" in sys.argv) or bool(cfg_fast.start_as_floating_orb)
+    state = {"window": None, "splash_done": False}
 
-    def _reveal_app() -> None:
+    def _reveal_if_ready() -> None:
+        win = state["window"]
+        if win is None or not state["splash_done"]:
+            return
         if start_as_orb:
-            window._collapse_to_orb()
+            win._collapse_to_orb()
         else:
-            window.showFullScreen()
+            win.showFullScreen()
+
+    def _build_main_window() -> None:
+        if state["window"] is not None:
+            return
+        from jarvis.main_window import JarvisMainWindow
+
+        state["window"] = JarvisMainWindow(icon_path=icon_path if icon_path.exists() else None)
+        _reveal_if_ready()
 
     if "--no-splash" in sys.argv:
-        _reveal_app()
+        state["splash_done"] = True
+        _build_main_window()
     else:
         from jarvis.startup_splash import KaulStartupSplash
 
+        def _on_splash_done() -> None:
+            state["splash_done"] = True
+            if state["window"] is None:
+                _build_main_window()
+            else:
+                _reveal_if_ready()
+
         splash = KaulStartupSplash(
-            on_finished=_reveal_app,
-            theme_start=getattr(window.config, "normal_theme_start", "#38bdf8"),
-            theme_end=getattr(window.config, "normal_theme_end", "#0d47a1"),
+            on_finished=_on_splash_done,
+            theme_start=getattr(cfg_fast, "normal_theme_start", "#38bdf8"),
+            theme_end=getattr(cfg_fast, "normal_theme_end", "#0d47a1"),
         )
-        # Keep strong reference on app/window so GC doesn't collect it mid-animation
-        window._startup_splash = splash
         splash.start()
+        app.processEvents()
+        # Construct heavy main window right after splash renders frame 1
+        QTimer.singleShot(80, _build_main_window)
     return app.exec()
 
 

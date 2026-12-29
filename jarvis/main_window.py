@@ -449,7 +449,7 @@ class JarvisMainWindow(QMainWindow):
         self._clock_timer.setInterval(2000)
         self._clock_timer.timeout.connect(self._update_telemetry)
         self._clock_timer.start()
-        self._update_telemetry()
+        QTimer.singleShot(600, self._update_telemetry)
 
         from .harness import SessionStore, TaskScheduler
 
