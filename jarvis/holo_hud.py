@@ -1068,6 +1068,15 @@ class ClickRippleOverlay(QWidget):
             p.fillRect(QRectF(0, y - 28, w, 56), grad)
             p.setPen(QPen(QColor(180, 248, 255, min(255, alpha + 50)), 1.6))
             p.drawLine(QPointF(0, y), QPointF(w, y))
+            # Subtle pixel accent squares riding along the sweep line
+            p.setPen(Qt.PenStyle.NoPen)
+            step = max(48.0, w / 16.0)
+            px_x = step * 0.5
+            while px_x < w:
+                sq = 5.0 if int(px_x / step) % 2 == 0 else 3.5
+                p.setBrush(QColor(220, 248, 255, alpha))
+                p.drawRect(QRectF(px_x - sq / 2.0, y - sq / 2.0, sq, sq))
+                px_x += step
 
             # Center iris ring
             cx, cy = w * 0.5, h * 0.5

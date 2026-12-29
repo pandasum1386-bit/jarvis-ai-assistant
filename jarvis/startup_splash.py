@@ -280,3 +280,140 @@ class KaulStartupSplash(QWidget):
                 Qt.AlignmentFlag.AlignCenter,
                 KAUL_FULL_NAME,
             )
+
+
+class KaulShutdownSplash(QWidget):
+    """Pixel-art space-rift closing animation (~1.45s) played when quitting K.A.U.L."""
+
+    TOTAL_SEC = 1.45
+
+    def __init__(
+        self,
+        on_finished: Optional[Callable[[], None]] = None,
+        theme_start: str = "#38bdf8",
+        theme_end: str = "#0d47a1",
+    ) -> None:
+        super().__init__(None)
+        self._on_finished = on_finished
+        self._done = False
+        self._c_light = QColor(theme_start or "#38bdf8")
+        self._c_deep = QColor(theme_end or "#0d47a1")
+        self._font_fam = load_kaul_font()
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            self.setGeometry(screen.geometry())
+        else:
+            self.resize(1280, 720)
+
+        self._center = QPointF(self.width() * 0.5, self.height() * 0.5)
+        self._start_ts = time.monotonic()
+
+        rng = random.Random(9001)
+        # Pixel shards bursting then sucked into the closing rift: [angle, max_dist, size, mix]
+        self._shards = [
+            [rng.random() * math.pi * 2.0, 90.0 + rng.random() * 190.0, rng.choice((6, 8, 10, 12)), rng.random()]
+            for _ in range(36)
+        ]
+        self._rift_pts = [(-1.0 + i * 0.1, (rng.random() - 0.5) * 16.0) for i in range(21)]
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(22)
+        self._timer.timeout.connect(self._tick)
+
+    def start(self) -> None:
+        self._start_ts = time.monotonic()
+        self.show()
+        self.raise_()
+        self._timer.start()
+
+    def _finish(self) -> None:
+        if self._done:
+            return
+        self._done = True
+        self._timer.stop()
+        self.close()
+        if self._on_finished is not None:
+            try:
+                self._on_finished()
+            except Exception:
+                pass
+
+    def _mix_color(self, mix: float, alpha: int = 255) -> QColor:
+        r = int(self._c_light.red() * (1 - mix) + self._c_deep.red() * mix)
+        g = int(self._c_light.green() * (1 - mix) + self._c_deep.green() * mix)
+        b = int(self._c_light.blue() * (1 - mix) + self._c_deep.blue() * mix)
+        return QColor(r, g, b, max(0, min(255, alpha)))
+
+    def _tick(self) -> None:
+        if (time.monotonic() - self._start_ts) >= self.TOTAL_SEC:
+            self._finish()
+            return
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        t = min(1.0, (time.monotonic() - self._start_ts) / self.TOTAL_SEC)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        w, h = float(self.width()), float(self.height())
+        cx, cy = self._center.x(), self._center.y()
+
+        # Dark fading veil
+        veil_a = int(math.sin(t * math.pi) * 175)
+        if veil_a > 2:
+            p.fillRect(QRectF(0, 0, w, h), QColor(2, 6, 14, veil_a))
+
+        # Core shrinks into the closing pixel rift
+        if t < 0.55:
+            p_core = t / 0.55
+            scale = 1.0 - (p_core ** 2) * 0.85
+            core_r = 96.0 * scale
+            aura = QRadialGradient(QPointF(cx, cy), core_r * 1.4)
+            aura.setColorAt(0.0, self._mix_color(0.1, int(145 * (1.0 - p_core * 0.5))))
+            aura.setColorAt(1.0, QColor(0, 0, 0, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(aura)
+            p.drawEllipse(QPointF(cx, cy), core_r * 1.4, core_r * 1.4)
+
+            p.setBrush(QColor(8, 16, 30, int(240 * (1.0 - p_core * 0.4))))
+            p.setPen(QPen(self._c_light, max(1.5, 2.5 * scale)))
+            p.drawEllipse(QPointF(cx, cy), core_r, core_r)
+
+            if scale > 0.35:
+                p.setPen(QColor(255, 255, 255, int(255 * (1.0 - p_core))))
+                p.setFont(QFont(self._font_fam, max(7, int(22 * scale)), QFont.Weight.Bold))
+                p.drawText(QRectF(cx - core_r, cy - core_r, core_r * 2, core_r * 2), Qt.AlignmentFlag.AlignCenter, KAUL_SHORT_NAME)
+
+        # Outward burst then inward collapse of pixel shards
+        p.setPen(Qt.PenStyle.NoPen)
+        shard_env = math.sin(t * math.pi)
+        for ang, max_d, sz, mix in self._shards:
+            d = max_d * shard_env
+            px = round((cx + math.cos(ang + t * 1.4) * d) / 4) * 4
+            py = round((cy + math.sin(ang + t * 1.4) * d) / 4) * 4
+            p.setBrush(self._mix_color(mix, int(235 * (1.0 - t * 0.85))))
+            p.drawRect(QRectF(px - sz / 2, py - sz / 2, sz, sz))
+            p.setBrush(QColor(255, 255, 255, int(190 * (1.0 - t))))
+            p.drawRect(QRectF(px - sz / 4, py - sz / 4, sz / 2, sz / 2))
+
+        # Horizontal pixel space rift seals shut during second half
+        rift_env = math.sin(max(0.0, (t - 0.15) / 0.85) * math.pi)
+        if rift_env > 0.02:
+            half_w = 280.0 * rift_env
+            half_h = 34.0 * rift_env
+            for nx, jy in self._rift_pts:
+                px = round((cx + nx * half_w) / 6) * 6
+                py = round((cy + jy * rift_env) / 6) * 6
+                blk_h = max(4.0, round((half_h * (1.0 - abs(nx) * 0.72)) / 6) * 6)
+                p.setBrush(self._mix_color(abs(nx), int(185 * rift_env)))
+                p.drawRect(QRectF(px - 6, py - blk_h, 12, blk_h * 2))
+                p.setBrush(QColor(245, 252, 255, int(240 * rift_env)))
+                p.drawRect(QRectF(px - 4, py - 3, 8, 6))
+

@@ -1932,9 +1932,34 @@ class JarvisMainWindow(QMainWindow):
         self._play_open_anim()
 
     def _quit_app(self) -> None:
+        if getattr(self, "_shutting_down", False):
+            return
+        self._shutting_down = True
         self._quitting = True
-        self.close()
-        QApplication.quit()
+        self.hide()
+        if getattr(self, "mini_orb", None) is not None:
+            self.mini_orb.hide()
+        if getattr(self, "quick_bar", None) is not None:
+            self.quick_bar.hide()
+        if getattr(self, "typing_pet", None) is not None:
+            self.typing_pet.hide()
+        try:
+            from .startup_splash import KaulShutdownSplash
+
+            agent_on = bool(getattr(self.config, "agent_mode", False))
+            ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+            te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+
+            def _do_quit() -> None:
+                self.close()
+                QApplication.quit()
+
+            splash = KaulShutdownSplash(on_finished=_do_quit, theme_start=ts, theme_end=te)
+            self._shutdown_splash = splash
+            splash.start()
+        except Exception:
+            self.close()
+            QApplication.quit()
 
     # ------------------------------------------------------------------
     # Telemetry & Badges

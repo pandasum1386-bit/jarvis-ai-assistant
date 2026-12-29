@@ -908,15 +908,23 @@ class FloatingOrbWindow(QWidget):
                 p.setBrush(QColor(58, 90, 112, 160))
                 p.drawEllipse(QPointF(lx, ly), 2.0, 2.0)
 
-        # Expanding holographic click ripple around the orb
+        # Expanding holographic click ripple + 8 pixel sparks around the orb
         if self._click_ripples:
-            p.setBrush(Qt.BrushStyle.NoBrush)
             for t in self._click_ripples:
                 ease = 1.0 - (1.0 - t) ** 3
                 rad = 24.0 + ease * 30.0
                 alpha = int((1.0 - t) * 230)
-                p.setPen(QPen(QColor(135, 240, 255, alpha), 1.8))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(QColor(base.red(), base.green(), base.blue(), alpha), 1.8))
                 p.drawEllipse(QPointF(cx, cy), rad, rad)
+                p.setPen(Qt.PenStyle.NoPen)
+                sq = max(2.0, (1.0 - t) * 5.0)
+                for k in range(8):
+                    ang = (k / 8.0) * math.pi * 2.0 + t * 0.9
+                    px = cx + math.cos(ang) * (rad + 4.0)
+                    py = cy + math.sin(ang) * (rad + 4.0)
+                    p.setBrush(QColor(240, 250, 255, alpha) if k % 2 == 0 else QColor(base.red(), base.green(), base.blue(), alpha))
+                    p.drawRect(QRectF(px - sq / 2.0, py - sq / 2.0, sq, sq))
 
     def animate_show(self) -> None:
         prev = getattr(self, "_fade_anim", None)
