@@ -143,7 +143,8 @@ class JarvisConfig:
     voice_chat_lang: str = "auto"  # STT language hint (auto = speak Cantonese/English/any language)
     hide_on_capture: bool = True
     always_on_top: bool = False
-    whatsapp_auto_mode: bool = False  # Requires explicit user confirmation to turn ON
+    code_mode: bool = False  # Coding Agent Mode (Small Orb Code Version + 60s code review)
+    coding_apps: list[dict[str, str]] = field(default_factory=list)  # Custom coding app {"name", "path"}
     confirm_file_writes: bool = False  # Workspace & Second Brain writes require no prompt
     confirm_file_deletes: bool = True  # Hard safety outside workspace/Second Brain
     max_tool_steps: int = 54

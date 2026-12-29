@@ -260,13 +260,8 @@ class JarvisAIClient:
                 if getattr(self.config, "agent_mode", False)
                 else ""
             )
-            wa_note = (
-                " | WA AUTO MODE ON: Open WhatsApp, click Unread, reply politely to every unreplied message, and verify checkmarks."
-                if getattr(self.config, "whatsapp_auto_mode", False)
-                else ""
-            )
             base = (
-                f"{self.config.system_prompt.strip()}{agent}{wa_note}\n"
+                f"{self.config.system_prompt.strip()}{agent}\n"
                 f"Scope:{scope}|{h_mode}/{s_policy}.{ptc_hint} NO shell/cmd unless needed; use blue cursor/keys."
             )
         style = "\nStyle: 1 short sentence, zero fluff, minimal punctuation."

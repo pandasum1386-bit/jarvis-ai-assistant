@@ -770,6 +770,8 @@ class FloatingOrbWindow(QWidget):
         on_done_speaking: Optional[Callable[[], None]] = None,
         on_toggle_agent: Optional[Callable[[], None]] = None,
         is_agent_cb: Optional[Callable[[], bool]] = None,
+        on_open_code_launcher: Optional[Callable[[], None]] = None,
+        is_code_cb: Optional[Callable[[], bool]] = None,
         window_actions: Optional[list] = None,
     ) -> None:
         super().__init__(None)
@@ -793,6 +795,9 @@ class FloatingOrbWindow(QWidget):
         self._on_done_speaking = on_done_speaking
         self._on_toggle_agent = on_toggle_agent
         self._is_agent_cb = is_agent_cb or (lambda: False)
+        self._on_open_code_launcher = on_open_code_launcher
+        self._is_code_cb = is_code_cb or (lambda: False)
+        self._code_on = False
         self._window_actions = list(window_actions or [])
 
         self._drag_pos: Optional[QPoint] = None
@@ -813,9 +818,11 @@ class FloatingOrbWindow(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedSize(168, 150)
 
+        from .code_mode import CodeReviewOverlay
         from .file_relay import FileRelayWindow
 
         self.file_relay = FileRelayWindow()
+        self.code_review = CodeReviewOverlay()
         self._drop_hover = False
 
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
@@ -823,13 +830,26 @@ class FloatingOrbWindow(QWidget):
         self.reactor.setFixedSize(84, 84)
         self.reactor.move(42, 8)
 
-        # Single compact Agent Mode toggle button below the status pill
-        self.orb_agent_btn = QPushButton("AGENT", self)
-        self.orb_agent_btn.setGeometry(40, 124, 88, 20)
+        # 3-way mode cycle button (NORMAL -> AGENT -> CODE) + super-tiny Code App Launcher button
+        self.orb_agent_btn = QPushButton("NORMAL", self)
+        self.orb_agent_btn.setGeometry(26, 124, 92, 20)
         self.orb_agent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.orb_agent_btn.setToolTip("Toggle Agent / Skydive Mode")
+        self.orb_agent_btn.setToolTip("Click to cycle: NORMAL -> AGENT -> CODE MODE")
         if self._on_toggle_agent:
             self.orb_agent_btn.clicked.connect(self._on_toggle_agent)
+
+        self.code_launch_btn = QPushButton("", self)
+        self.code_launch_btn.setGeometry(122, 124, 22, 20)
+        self.code_launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.code_launch_btn.setIcon(make_vector_icon("code", "#7ee8ff", 11))
+        self.code_launch_btn.setToolTip("Open Code App Launcher (VS Code / Arduino IDE / Custom)")
+        self.code_launch_btn.setStyleSheet(
+            "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
+            "QPushButton:hover { background-color: rgba(18, 86, 148, 235); border-color: #aef2ff; }"
+        )
+        if self._on_open_code_launcher:
+            self.code_launch_btn.clicked.connect(self._on_open_code_launcher)
+
         self.set_agent_active(bool(self._is_agent_cb()))
 
         self.update_tooltip()
@@ -849,11 +869,20 @@ class FloatingOrbWindow(QWidget):
         # Caption & buttons are kept in the separate floating Voice Chat window, not below Small Orb
         return
 
-    def set_agent_active(self, active: bool) -> None:
+    def set_agent_active(self, active: bool, code_on: bool = False) -> None:
+        self._code_on = bool(code_on)
         btn = getattr(self, "orb_agent_btn", None)
         if btn is None:
             return
-        if active:
+        if code_on:
+            btn.setText("CODE: ON")
+            btn.setStyleSheet(
+                "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #00b4d8, stop:1 #03045e); "
+                "color: #ffffff; border: 1px solid rgba(144, 224, 239, 0.95); border-radius: 10px; "
+                "font-size: 9px; font-weight: bold; letter-spacing: 0.6px; }"
+                "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #48cae4, stop:1 #023e8a); }"
+            )
+        elif active:
             btn.setText("AGENT: ON")
             btn.setStyleSheet(
                 "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff6b6b, stop:1 #8e0000); "
@@ -862,7 +891,7 @@ class FloatingOrbWindow(QWidget):
                 "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff8787, stop:1 #b00000); }"
             )
         else:
-            btn.setText("AGENT")
+            btn.setText("NORMAL")
             btn.setStyleSheet(
                 "QPushButton { background-color: rgba(8, 30, 52, 185); color: #bcecff; "
                 "border: 1px solid rgba(72, 192, 245, 0.62); border-radius: 10px; "
@@ -871,7 +900,10 @@ class FloatingOrbWindow(QWidget):
             )
         relay = getattr(self, "file_relay", None)
         if relay is not None and hasattr(relay, "set_theme"):
-            relay.set_theme(bool(active))
+            relay.set_theme(bool(active and not code_on))
+        cr = getattr(self, "code_review", None)
+        if cr is not None and not code_on:
+            cr.hide()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -1181,6 +1213,8 @@ class FloatingOrbWindow(QWidget):
             self._emit_drag_pixel_trail(dx, dy)
             if getattr(self, "file_relay", None) is not None and self.file_relay.isVisible():
                 self.file_relay.anchor_below(self.pos(), self.width(), self.height())
+            if getattr(self, "code_review", None) is not None and self.code_review.isVisible():
+                self.code_review.anchor_above(self.pos(), self.width())
             if self._on_orb_moved:
                 self._on_orb_moved(self.pos())
 

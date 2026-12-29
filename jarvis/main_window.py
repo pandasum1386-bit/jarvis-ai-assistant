@@ -418,10 +418,19 @@ class JarvisMainWindow(QMainWindow):
             on_orb_moved=lambda pos: self.typing_pet.anchor_below(pos) if self.typing_pet.isVisible() else None,
             on_stop_and_listen=self._cancel_current_operation,
             on_done_speaking=self._finish_speaking_now,
-            on_toggle_agent=self._toggle_agent_mode,
+            on_toggle_agent=self._cycle_mode,
             is_agent_cb=lambda: bool(self.config.agent_mode),
+            on_open_code_launcher=self._open_code_app_launcher,
+            is_code_cb=lambda: bool(getattr(self.config, "code_mode", False)),
             window_actions=self._get_window_actions(),
         )
+
+        self._code_review_busy = False
+        self._code_review_last_ts = 0.0
+        self._code_poll_timer = QTimer(self)
+        self._code_poll_timer.setInterval(3000)
+        self._code_poll_timer.timeout.connect(self._poll_code_app_visibility)
+        self._code_poll_timer.start()
 
         self._build_ui()
         self._setup_system_tray()
@@ -1049,10 +1058,10 @@ class JarvisMainWindow(QMainWindow):
         grid.addWidget(self.key_pet_btn, 6, 0)
         grid.addWidget(mobile_sync_btn, 6, 1)
 
-        self.wa_mode_btn = QPushButton("WA AUTO: OFF")
-        self.wa_mode_btn.setToolTip("Requires permission: open WhatsApp & reply to all unread messages")
-        self.wa_mode_btn.clicked.connect(self._toggle_whatsapp_auto_mode)
-        grid.addWidget(self.wa_mode_btn, 7, 0, 1, 2)
+        self.code_mode_btn = QPushButton("CODE MODE: OFF")
+        self.code_mode_btn.setToolTip("Coding Agent Mode: collapses to Small Orb, launches VS Code / Arduino IDE / custom apps, and reviews code every 60s")
+        self.code_mode_btn.clicked.connect(self._toggle_code_mode)
+        grid.addWidget(self.code_mode_btn, 7, 0, 1, 2)
 
         ctrl_panel.body_layout.addLayout(grid)
         right_col.addWidget(ctrl_panel)
@@ -1866,9 +1875,17 @@ QScrollBar::handle:vertical:hover {
                 for child_w in root_w.findChildren(QWidget):
                     if child_w.isVisible():
                         child_w.update()
+        code_on = bool(getattr(self.config, "code_mode", False))
         self.mini_orb.reactor.set_watching(watching)
-        self.mini_orb.reactor.set_agent_mode(agent_on)
-        self.mini_orb.set_agent_active(agent_on)
+        self.mini_orb.reactor.set_agent_mode(bool(agent_on and not code_on))
+        self.mini_orb.set_agent_active(agent_on, code_on=code_on)
+        if getattr(self, "code_mode_btn", None) is not None:
+            self.code_mode_btn.setText("CODE MODE: ON" if code_on else "CODE MODE: OFF")
+            self.code_mode_btn.setStyleSheet(
+                "background-color: rgba(6, 46, 78, 232); color: #7ee8ff; border: 1px solid #38bdf8;"
+                if code_on
+                else ""
+            )
         self.mini_orb.update_tooltip()
         self.quick_bar.set_status(
             self.reactor.state(),
@@ -2631,39 +2648,146 @@ QScrollBar::handle:vertical:hover {
 
         threading.Thread(target=_say_and_listen, name="JarvisStopAndListen", daemon=True).start()
 
-    def _toggle_whatsapp_auto_mode(self) -> None:
-        """Toggle permission-gated WhatsApp Auto-Reply Mode."""
-        if getattr(self.config, "whatsapp_auto_mode", False):
-            self.config.whatsapp_auto_mode = False
+    def _cycle_mode(self) -> None:
+        """3-way cycle on Small Orb: NORMAL -> AGENT -> CODE -> NORMAL."""
+        agent_on = bool(getattr(self.config, "agent_mode", False))
+        code_on = bool(getattr(self.config, "code_mode", False))
+        if code_on:
+            # CODE -> NORMAL
+            self.config.code_mode = False
+            self.config.agent_mode = False
             save_config(self.config)
-            if getattr(self, "wa_mode_btn", None) is not None:
-                self.wa_mode_btn.setText("WA AUTO: OFF")
-                self.wa_mode_btn.setStyleSheet("")
-            self._append_system_banner("WhatsApp Auto-Reply Mode turned OFF.")
+            if getattr(self.mini_orb, "code_review", None) is not None:
+                self.mini_orb.code_review.hide()
+            self._append_system_banner("Switched to NORMAL Mode.")
+        elif agent_on:
+            # AGENT -> CODE
+            self.config.agent_mode = False
+            self.config.code_mode = True
+            save_config(self.config)
+            self._append_system_banner("Switched to CODE MODE.")
+            self._open_code_app_launcher()
+        else:
+            # NORMAL -> AGENT
+            self.config.code_mode = False
+            self.config.agent_mode = True
+            save_config(self.config)
+            self._append_system_banner("Switched to AGENT Mode.")
+        self._sync_watch_ui()
+
+    def _toggle_code_mode(self) -> None:
+        """Toggle Coding Agent Mode: collapses to Small Orb, opens space-rift app launcher, and starts 60s code review."""
+        if getattr(self.config, "code_mode", False):
+            self.config.code_mode = False
+            save_config(self.config)
+            if getattr(self.mini_orb, "code_review", None) is not None:
+                self.mini_orb.code_review.hide()
+            self._sync_watch_ui()
+            self._append_system_banner("CODE MODE turned OFF.")
             return
 
-        ans = QMessageBox.question(
-            self,
-            "Permit WhatsApp Auto-Reply Mode?",
-            "Allow J.A.R.V.I.S. to open WhatsApp and reply to all unread / unreplied messages automatically?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if ans != QMessageBox.StandardButton.Yes:
-            return
-
-        self.config.whatsapp_auto_mode = True
+        self.config.agent_mode = False
+        self.config.code_mode = True
         save_config(self.config)
-        if getattr(self, "wa_mode_btn", None) is not None:
-            self.wa_mode_btn.setText("WA AUTO: ON")
-            self.wa_mode_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0;")
-        self._append_system_banner("WhatsApp Auto-Reply Mode ENABLED — opening WhatsApp and replying to unread messages.")
-        self._dispatch_user_prompt(
-            "WhatsApp Auto-Reply Mode is ON and approved by the user. "
-            "Use Skydive mode (launch_app('whatsapp') or https://web.whatsapp.com/, capture_screen, click Unread). "
-            "Reply politely in each chat's language to every unread message not yet replied to, verify checkmarks, "
-            "and avoid PowerShell commands."
+        self._sync_watch_ui()
+        self._append_system_banner("CODE MODE ENABLED — switching to Small Orb Code Version.")
+        if self.isVisible():
+            self._collapse_to_orb()
+        QTimer.singleShot(280, self._open_code_app_launcher)
+
+    def _open_code_app_launcher(self) -> None:
+        """Tear open a centered pixel space rift and display the blue CodeAppLauncherDialog."""
+        from PySide6.QtCore import QPointF, QRectF
+        from .code_mode import CodeAppLauncherDialog
+        from .startup_splash import KaulPixelAssembleSplash
+
+        dlg = CodeAppLauncherDialog(
+            custom_apps=getattr(self.config, "coding_apps", []),
+            on_open_settings=self._open_settings,
         )
+        self._code_launcher = dlg
+        cx = dlg.x() + dlg.width() * 0.5
+        cy = dlg.y() + dlg.height() * 0.5
+        splash = KaulPixelAssembleSplash(
+            QPointF(cx, cy),
+            QRectF(dlg.geometry()),
+            theme_start="#38bdf8",
+            theme_end="#0d47a1",
+        )
+        self._code_rift_splash = splash
+        splash.start()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _poll_code_app_visibility(self) -> None:
+        """Show/hide independent CODE WINDOW strictly when Code Mode is ON & a coding app is focused (independent of Small Orb)."""
+        orb = getattr(self, "mini_orb", None)
+        if orb is None or getattr(orb, "code_review", None) is None:
+            return
+        cw = orb.code_review
+        if not getattr(self, "_code_scan_connected", False):
+            self._code_scan_connected = True
+            cw.scan_requested.connect(self._on_code_window_scan)
+        if not bool(getattr(self.config, "code_mode", False)):
+            cw.hide()
+            return
+        from .code_mode import get_foreground_window_title, is_coding_window_title
+
+        title = get_foreground_window_title()
+        # Keep visible if user is actively in a coding app OR interacting with CODE WINDOW itself
+        if not is_coding_window_title(title, getattr(self.config, "coding_apps", [])) and title != "CODE WINDOW":
+            return
+        if not cw.isVisible():
+            cw.anchor_above(orb.pos(), orb.width())
+            cw.show()
+            cw.raise_()
+
+    def _on_code_window_scan(self) -> None:
+        from .code_mode import get_foreground_window_title
+
+        if self._code_review_busy:
+            return
+        title = get_foreground_window_title() or "Active Code App"
+        orb = getattr(self, "mini_orb", None)
+        if orb is not None and getattr(orb, "code_review", None) is not None:
+            orb.code_review.set_scanning(True)
+            orb.code_review.show()
+            orb.code_review.raise_()
+        self._run_code_review_async(title)
+
+    def _run_code_review_async(self, app_title: str) -> None:
+        self._code_review_busy = True
+
+        def _worker() -> None:
+            review_text = ""
+            try:
+                img_b64 = self.screen_watcher.capture_once() if getattr(self, "screen_watcher", None) is not None else None
+                prompt = (
+                    f"The user is currently coding in '{app_title}'. "
+                    "Briefly review the visible code in 3 short bullet points (Traditional Chinese): "
+                    "1) 正確的部分  2) 錯誤/問題位置  3) 需要修改的建議."
+                )
+                if img_b64:
+                    resp = self.ai.chat_once(prompt, image_b64=img_b64)
+                else:
+                    resp = self.ai.chat_once(prompt)
+                review_text = str(resp or "").strip()
+            except Exception as exc:
+                review_text = f"掃描暫時失敗: {exc}"
+            finally:
+                self._code_review_busy = False
+
+            def _apply() -> None:
+                orb = getattr(self, "mini_orb", None)
+                if orb is not None and getattr(orb, "code_review", None) is not None:
+                    orb.code_review.set_review(review_text, app_title)
+                    orb.code_review.show()
+                    orb.code_review.raise_()
+
+            QTimer.singleShot(0, _apply)
+
+        threading.Thread(target=_worker, name="KaulCodeReview", daemon=True).start()
 
     def _cancel_current_operation(self) -> None:
         """One-click cancel: stop AI/thinking, voice, listening, web window, and say just 'Canceled.'"""

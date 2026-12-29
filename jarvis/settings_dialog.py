@@ -1024,6 +1024,54 @@ class SettingsDialog(QDialog):
         rift_chk.toggled.connect(_on_rift_toggled)
         lay.addWidget(rift_chk)
 
+        # Custom Coding Apps for Code Mode Launcher
+        ca_lbl = QLabel("Code Mode — Custom Coding Apps (added alongside VS Code & Arduino IDE)")
+        ca_lbl.setStyleSheet("font-weight: bold; color: #7ee8ff; font-size: 12px; margin-top: 8px;")
+        lay.addWidget(ca_lbl)
+
+        ca_list = QLabel()
+        ca_list.setWordWrap(True)
+        ca_list.setStyleSheet("color: #cfe8ff; font-size: 11px;")
+
+        def _refresh_ca_list() -> None:
+            apps = list(getattr(self._config, "coding_apps", []) or [])
+            if not apps:
+                ca_list.setText("No custom apps added yet (VS Code & Arduino IDE are built-in).")
+            else:
+                ca_list.setText("\n".join(f"• {a.get('name', '?')}  —  {a.get('path', '')}" for a in apps))
+
+        ca_row = QHBoxLayout()
+        ca_add_btn = QPushButton("+ Add Coding App (.exe)")
+        ca_clr_btn = QPushButton("Clear Custom")
+
+        def _add_coding_app() -> None:
+            from PySide6.QtWidgets import QFileDialog
+            from pathlib import Path as _P
+
+            fp, _ = QFileDialog.getOpenFileName(
+                self, "Select Coding App Executable", "", "Programs (*.exe *.cmd *.bat);;All Files (*)"
+            )
+            if not fp:
+                return
+            name = _P(fp).stem
+            apps = list(getattr(self._config, "coding_apps", []) or [])
+            apps.append({"name": name, "path": fp})
+            self._config.coding_apps = apps
+            _refresh_ca_list()
+
+        def _clear_coding_apps() -> None:
+            self._config.coding_apps = []
+            _refresh_ca_list()
+
+        ca_add_btn.clicked.connect(_add_coding_app)
+        ca_clr_btn.clicked.connect(_clear_coding_apps)
+        ca_row.addWidget(ca_add_btn)
+        ca_row.addWidget(ca_clr_btn)
+        ca_row.addStretch(1)
+        lay.addLayout(ca_row)
+        lay.addWidget(ca_list)
+        _refresh_ca_list()
+
         lay.addStretch(1)
         _refresh_previews()
         return w
