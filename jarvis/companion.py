@@ -1106,18 +1106,21 @@ class FloatingOrbWindow(QWidget):
         cb_btn = getattr(self, "code_launch_btn", None)
         cw_btn = getattr(self, "code_win_btn", None)
         if code_on:
+            btn.setGeometry(14, 124, 92, 20)
             ico_c = "#86efac"
             s_css = (
                 "QPushButton { background-color: rgba(6, 48, 30, 225); border: 1px solid rgba(74, 222, 128, 0.85); border-radius: 10px; }"
                 "QPushButton:hover { background-color: rgba(22, 101, 52, 238); border-color: #bbf7d0; }"
             )
         elif active:
+            btn.setGeometry(40, 124, 92, 20)
             ico_c = "#ff9c6e"
             s_css = (
                 "QPushButton { background-color: rgba(58, 10, 14, 225); border: 1px solid rgba(255, 96, 68, 0.80); border-radius: 10px; }"
                 "QPushButton:hover { background-color: rgba(168, 28, 32, 238); border-color: #ffbe8a; }"
             )
         else:
+            btn.setGeometry(40, 124, 92, 20)
             ico_c = "#7ee8ff"
             s_css = (
                 "QPushButton { background-color: rgba(8, 32, 58, 210); border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 10px; }"
@@ -1126,9 +1129,11 @@ class FloatingOrbWindow(QWidget):
         if cb_btn is not None:
             cb_btn.setIcon(make_vector_icon("code", ico_c, 11))
             cb_btn.setStyleSheet(s_css)
+            cb_btn.setVisible(bool(code_on))
         if cw_btn is not None:
             cw_btn.setIcon(make_vector_icon("terminal", ico_c, 10))
             cw_btn.setStyleSheet(s_css)
+            cw_btn.setVisible(bool(code_on))
         relay = getattr(self, "file_relay", None)
         if relay is not None and hasattr(relay, "set_theme"):
             relay.set_theme(bool(active and not code_on), code_on=bool(code_on))
