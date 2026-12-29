@@ -330,6 +330,7 @@ class JarvisMainWindow(QMainWindow):
     telemetry_updated = Signal(str)
     schedule_triggered = Signal(str, str)
     thinking_updated = Signal(str)
+    thought_ready = Signal(str, str)
 
     def __init__(self, icon_path: Optional[Path] = None) -> None:
         super().__init__()
@@ -431,6 +432,16 @@ class JarvisMainWindow(QMainWindow):
         self._code_poll_timer.setInterval(3000)
         self._code_poll_timer.timeout.connect(self._poll_code_app_visibility)
         self._code_poll_timer.start()
+
+        from .thought_bubble import KaulThoughtBubble, THOUGHT_INTERVAL_MS
+
+        self._thought_bubble = KaulThoughtBubble()
+        self._thought_busy = False
+        self._thought_timer = QTimer(self)
+        self._thought_timer.setInterval(THOUGHT_INTERVAL_MS)
+        self._thought_timer.timeout.connect(self._trigger_periodic_thought)
+        self._thought_timer.start()
+        self.thought_ready.connect(self._on_thought_ready)
 
         self._build_ui()
         self._setup_system_tray()
@@ -3043,6 +3054,76 @@ QScrollBar::handle:vertical:hover {
             QTimer.singleShot(0, _apply)
 
         threading.Thread(target=_worker, name="KaulCodeReview", daemon=True).start()
+
+    def _current_mode_key(self) -> str:
+        if bool(getattr(self.config, "code_mode", False)):
+            return "code"
+        if bool(getattr(self.config, "agent_mode", False)):
+            return "agent"
+        return "normal"
+
+    def _trigger_periodic_thought(self) -> None:
+        """Every 10 minutes, pop a tiny <=20-char caring/focus thought from KAUL, Demon, or Sword Spirit."""
+        if getattr(self, "_thought_busy", False):
+            return
+        self._thought_busy = True
+        mode = self._current_mode_key()
+        base_url = str(getattr(self.config, "base_url", "") or "").strip().rstrip("/")
+        api_key = str(getattr(self.config, "api_key", "") or "").strip()
+        model = str(getattr(self.config, "model", "") or "").strip()
+
+        def _worker() -> None:
+            text = ""
+            try:
+                from .code_mode import get_foreground_window_title
+                from .thought_bubble import build_thought_prompt, clamp_thought_text, pick_fallback_thought
+
+                win_title = get_foreground_window_title() or ""
+                if base_url and model:
+                    sys_p, usr_p = build_thought_prompt(mode, win_title)
+                    headers = {"Content-Type": "application/json"}
+                    if api_key:
+                        headers["Authorization"] = f"Bearer {api_key}"
+                    endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+                    payload = {
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": sys_p},
+                            {"role": "user", "content": usr_p},
+                        ],
+                        "max_tokens": 48,
+                        "temperature": 0.85,
+                    }
+                    import requests as _req
+
+                    resp = _req.post(endpoint, headers=headers, json=payload, timeout=12)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        choices = data.get("choices") or []
+                        if choices:
+                            raw = (choices[0].get("message") or {}).get("content") or ""
+                            text = clamp_thought_text(str(raw))
+                if not text:
+                    text = pick_fallback_thought(mode)
+            except Exception:
+                from .thought_bubble import pick_fallback_thought
+
+                text = pick_fallback_thought(mode)
+            finally:
+                self._thought_busy = False
+
+            if text:
+                self.thought_ready.emit(mode, text)
+
+        threading.Thread(target=_worker, name="KaulThoughtBubble", daemon=True).start()
+
+    def _on_thought_ready(self, mode: str, text: str) -> None:
+        bubble = getattr(self, "_thought_bubble", None)
+        if bubble is None:
+            return
+        orb = getattr(self, "mini_orb", None)
+        anchor = orb if (orb is not None and orb.isVisible()) else (self if self.isVisible() else orb)
+        bubble.show_thought(mode, text, anchor_widget=anchor)
 
     def _cancel_current_operation(self) -> None:
         """One-click cancel: stop AI/thinking, voice, listening, web window, and say just 'Canceled.'"""

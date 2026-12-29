@@ -58,11 +58,17 @@ _SMALL_LOCAL_CORE_TOOLS = frozenset({
 
 
 def _is_small_local_model(model_name: str, is_local: bool) -> bool:
-    """Return True for small local models (e.g. gemma3n:e4b, e2b, 1b-4b, mini/tiny/phi)."""
+    """Return True for small local models (e.g. gemma3n:e4b, e2b, qwen 4B/9B, 1B-9B, mini/tiny/phi)."""
     if not is_local:
         return False
     m = (model_name or "").lower()
-    return any(tok in m for tok in ("e2b", "e4b", "gemma3n", "gemma", ":1b", ":2b", ":3b", ":4b", "1.5b", "tiny", "mini", "phi", "smollm"))
+    return any(tok in m for tok in (
+        "e2b", "e4b", "gemma3n", "gemma",
+        ":1b", ":2b", ":3b", ":4b", ":7b", ":8b", ":9b",
+        "1.5b", "4b", "9b",
+        "qwen3:4", "qwen3:8", "qwen3:9",
+        "tiny", "mini", "phi", "smollm",
+    ))
 
 
 def _extract_text_tool_calls(text: str) -> List[Dict[str, Any]]:
