@@ -952,17 +952,39 @@ class SettingsDialog(QDialog):
             row.addStretch(1)
             lay.addLayout(row)
 
-        reset_btn = QPushButton("Reset Default Blue / Red Gradients")
+        preset_lbl = QLabel("One-Click Background & Color Presets")
+        preset_lbl.setStyleSheet("font-weight: bold; color: #ffffff; font-size: 13px;")
+        lay.addWidget(preset_lbl)
 
-        def _reset() -> None:
+        preset_row = QHBoxLayout()
+        default_btn = QPushButton("Default Blue / Red")
+        slate_btn = QPushButton("K-Blade Slate (Icon Theme)")
+        slate_btn.setStyleSheet(
+            "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #68757e, stop:1 #1d2a3b); "
+            "color: #ffffff; border: 1px solid rgba(255,255,255,0.28); border-radius: 12px; padding: 7px 14px; font-weight: bold; }"
+            "QPushButton:hover { border-color: #ffffff; }"
+        )
+
+        def _apply_default() -> None:
             self._config.normal_theme_start = "#38bdf8"
             self._config.normal_theme_end = "#0d47a1"
             self._config.agent_theme_start = "#ff6b6b"
             self._config.agent_theme_end = "#8e0000"
             _refresh_previews()
 
-        reset_btn.clicked.connect(_reset)
-        lay.addWidget(reset_btn)
+        def _apply_slate() -> None:
+            self._config.normal_theme_start = "#68757e"
+            self._config.normal_theme_end = "#1d2a3b"
+            self._config.agent_theme_start = "#b85d6f"
+            self._config.agent_theme_end = "#3d1722"
+            _refresh_previews()
+
+        default_btn.clicked.connect(_apply_default)
+        slate_btn.clicked.connect(_apply_slate)
+        preset_row.addWidget(default_btn)
+        preset_row.addWidget(slate_btn)
+        preset_row.addStretch(1)
+        lay.addLayout(preset_row)
         lay.addStretch(1)
         _refresh_previews()
         return w

@@ -520,6 +520,7 @@ class JarvisMainWindow(QMainWindow):
 
         outer = QWidget()
         outer.setObjectName("rootFrame")
+        self._root_frame = outer
         outer.setStyleSheet(MAIN_QSS)
         self.setCentralWidget(outer)
 
@@ -1716,6 +1717,18 @@ class JarvisMainWindow(QMainWindow):
             self.quick_bar.set_theme_gradient(act_start, act_end)
         if getattr(self, "_ripple_overlay", None) is not None and hasattr(self._ripple_overlay, "set_theme_colors"):
             self._ripple_overlay.set_theme_colors(act_start, act_end)
+        root_w = getattr(self, "_root_frame", None)
+        if root_w is not None:
+            from PySide6.QtGui import QColor as _QC
+
+            cs = _QC(act_start)
+            ce = _QC(act_end)
+            root_w.setStyleSheet(
+                f"QWidget#rootFrame {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
+                f"stop:0 rgba({cs.red()//3},{cs.green()//3},{cs.blue()//3},210), "
+                f"stop:1 rgba({ce.red()//2},{ce.green()//2},{ce.blue()//2},225)); "
+                f"border: 1.2px solid rgba({cs.red()},{cs.green()},{cs.blue()},115); border-radius: 18px; }}"
+            )
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.set_agent_active(agent_on)
