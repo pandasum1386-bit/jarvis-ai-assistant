@@ -106,6 +106,10 @@ def strip_markdown_for_speech(text: str) -> str:
     s = re.sub(r"\s+([,.!?])", r"\1", s)
     s = re.sub(r"([,.!?])([^\s])", r"\1 \2", s)
     s = re.sub(r"\s+", " ", s).strip()
+    # Collapse stuttered repeated characters/words that cause TTS loops
+    s = re.sub(r"\b([A-Za-z])(?:\s+\1){2,}\b", r"\1", s, flags=re.I)
+    s = re.sub(r"([\u4e00-\u9fff])\1{2,}", r"\1", s)
+    s = re.sub(r"\b(\w+)(?:\s+\1){2,}\b", r"\1", s, flags=re.I)
     # Keep commas only in longer sentences where a breath pause is actually needed
     if len(s) < 48:
         s = s.replace(",", "")
@@ -114,12 +118,12 @@ def strip_markdown_for_speech(text: str) -> str:
     return s[:900]
 
 
-def contains_cjk(text: str) -> bool:
-    """Return True if text contains significant Chinese characters."""
+def contains_cjk(text: str, min_chars: int = 2) -> bool:
+    """Return True if text contains at least min_chars Chinese characters."""
     if not text:
         return False
     cjk_count = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
-    return cjk_count >= 2
+    return cjk_count >= min_chars
 
 
 def needs_english_translation(text: str) -> bool:
@@ -422,8 +426,11 @@ class VoiceEngine:
                     full_text = clean
                     use_auto = auto_lang
                     if translate_to_en and needs_english_translation(full_text):
-                        full_text = strip_markdown_for_speech(translate_to_english(full_text, config=config))
-                        use_auto = False
+                        translated = strip_markdown_for_speech(translate_to_english(full_text, config=config))
+                        if translated:
+                            full_text = translated
+                        # Never force an English-only voice to read leftover Chinese characters
+                        use_auto = contains_cjk(full_text, min_chars=1)
 
                     # Split into sentences first so sentence 1 speaks immediately
                     raw_sentences = [

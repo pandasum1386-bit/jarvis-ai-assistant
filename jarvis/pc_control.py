@@ -860,3 +860,155 @@ def open_file_properties_windows(file_path: str) -> bool:
     except Exception:
         return False
 
+
+# ------------------------------------------------------------------
+# OpenSky-style Windows UI Automation button & control reader
+# ------------------------------------------------------------------
+_UIA_LIST_PS = r"""
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class WinUiaApi {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+}
+"@
+[void][WinUiaApi]::SetThreadDpiAwarenessContext([IntPtr](-4))
+$hwnd = [WinUiaApi]::GetForegroundWindow()
+if ($hwnd -eq [IntPtr]::Zero) { "[]"; exit 0 }
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+$selfPid = [int]$args[0]
+$limit = [int]$args[1]
+$cond = New-Object System.Windows.Automation.OrCondition(
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Hyperlink)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit))
+)
+$els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+$out = New-Object System.Collections.Generic.List[object]
+foreach ($e in $els) {
+  if ($out.Count -ge $limit) { break }
+  try {
+    $c = $e.Current
+    if ($c.ProcessId -eq $selfPid -or $c.IsOffscreen -or $c.IsPassword -or -not $c.IsEnabled) { continue }
+    $n = ($c.Name -replace '\s+', ' ').Trim()
+    if (-not $n) { continue }
+    $r = $c.BoundingRectangle
+    if ($r.Width -lt 4 -or $r.Height -lt 4 -or [math]::Abs($r.X) -gt 50000 -or [math]::Abs($r.Y) -gt 50000) { continue }
+    $cx = [int]($r.X + $r.Width / 2)
+    $cy = [int]($r.Y + $r.Height / 2)
+    $role = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+    $out.Add([pscustomobject]@{
+      role = $role.ToLowerInvariant()
+      name = if ($n.Length -gt 80) { $n.Substring(0, 80) } else { $n }
+      x = $cx
+      y = $cy
+      w = [int]$r.Width
+      h = [int]$r.Height
+    })
+  } catch {}
+}
+$out | ConvertTo-Json -Compress
+"""
+
+
+def list_ui_controls(
+    query_filter: str = "",
+    max_items: int = 45,
+    timeout_sec: float = 8.0,
+) -> List[Dict[str, object]]:
+    """Inspect clickable UI controls of the active Windows foreground window (OpenSky-style)."""
+    if not sys.platform.startswith("win"):
+        return []
+    import json
+
+    ensure_dpi_aware()
+    self_pid = os.getpid()
+    try:
+        proc = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                _UIA_LIST_PS,
+                str(self_pid),
+                str(max(10, min(120, int(max_items) * 2))),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_sec,
+            creationflags=0x08000000 if sys.platform.startswith("win") else 0,
+        )
+        raw = (proc.stdout or "").strip()
+        if not raw:
+            return []
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            data = [data]
+        if not isinstance(data, list):
+            return []
+    except Exception:
+        return []
+
+    filt = (query_filter or "").strip().lower()
+    out: List[Dict[str, object]] = []
+    seen: set[tuple[str, int, int]] = set()
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        role = str(item.get("role", "control")).strip()
+        x = int(item.get("x", 0))
+        y = int(item.get("y", 0))
+        if not name:
+            continue
+        if filt and filt not in name.lower() and filt not in role.lower():
+            continue
+        key = (name.lower(), x // 8, y // 8)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"role": role, "name": name, "x": x, "y": y, "w": int(item.get("w", 0)), "h": int(item.get("h", 0))})
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def match_ui_control(
+    controls: List[Dict[str, object]],
+    target_name: str,
+) -> Optional[Dict[str, object]]:
+    """Find the best matching UI control by exact, prefix, or substring match (supports EN/CJK)."""
+    q = (target_name or "").strip().lower()
+    if not q or not controls:
+        return None
+    # 1) Exact match
+    for c in controls:
+        if str(c.get("name", "")).strip().lower() == q:
+            return c
+    # 2) Starts with
+    for c in controls:
+        if str(c.get("name", "")).strip().lower().startswith(q):
+            return c
+    # 3) Substring match (prefer shortest name to hit the exact button, not a giant container)
+    hits = [c for c in controls if q in str(c.get("name", "")).strip().lower()]
+    if hits:
+        hits.sort(key=lambda c: len(str(c.get("name", ""))))
+        return hits[0]
+    # 4) Reverse substring (user gave full phrase containing button label)
+    rev = [c for c in controls if len(str(c.get("name", "")).strip()) >= 2 and str(c.get("name", "")).strip().lower() in q]
+    if rev:
+        rev.sort(key=lambda c: len(str(c.get("name", ""))), reverse=True)
+        return rev[0]
+    return None
+
+

@@ -399,6 +399,8 @@ class FloatingOrbWindow(QWidget):
         on_orb_moved: Optional[Callable[[QPoint], None]] = None,
         on_stop_and_listen: Optional[Callable[[], None]] = None,
         on_done_speaking: Optional[Callable[[], None]] = None,
+        on_toggle_agent: Optional[Callable[[], None]] = None,
+        is_agent_cb: Optional[Callable[[], bool]] = None,
         window_actions: Optional[list] = None,
     ) -> None:
         super().__init__(None)
@@ -420,6 +422,8 @@ class FloatingOrbWindow(QWidget):
         self._on_orb_moved = on_orb_moved
         self._on_stop_and_listen = on_stop_and_listen
         self._on_done_speaking = on_done_speaking
+        self._on_toggle_agent = on_toggle_agent
+        self._is_agent_cb = is_agent_cb or (lambda: False)
         self._window_actions = list(window_actions or [])
 
         self._drag_pos: Optional[QPoint] = None
@@ -437,12 +441,21 @@ class FloatingOrbWindow(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedSize(168, 126)
+        self.setFixedSize(168, 150)
 
         # J.A.R.V.I.S..webp-matched holographic core centered inside the circular Orb
         self.reactor = ArcReactorWidget(self, size=84, show_label=False)
         self.reactor.setFixedSize(84, 84)
         self.reactor.move(42, 8)
+
+        # Single compact Agent Mode toggle button below the status pill
+        self.orb_agent_btn = QPushButton("AGENT", self)
+        self.orb_agent_btn.setGeometry(40, 124, 88, 20)
+        self.orb_agent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.orb_agent_btn.setToolTip("Toggle Agent / Skydive Mode")
+        if self._on_toggle_agent:
+            self.orb_agent_btn.clicked.connect(self._on_toggle_agent)
+        self.set_agent_active(bool(self._is_agent_cb()))
 
         self.update_tooltip()
 
@@ -460,6 +473,27 @@ class FloatingOrbWindow(QWidget):
     def set_cantonese_caption(self, text: str) -> None:
         # Caption & buttons are kept in the separate floating Voice Chat window, not below Small Orb
         return
+
+    def set_agent_active(self, active: bool) -> None:
+        btn = getattr(self, "orb_agent_btn", None)
+        if btn is None:
+            return
+        if active:
+            btn.setText("AGENT: ON")
+            btn.setStyleSheet(
+                "QPushButton { background-color: rgba(6, 56, 38, 220); color: #5dffb8; "
+                "border: 1px solid rgba(0, 245, 160, 0.85); border-radius: 10px; "
+                "font-size: 9px; font-weight: bold; letter-spacing: 0.6px; }"
+                "QPushButton:hover { background-color: rgba(10, 74, 50, 240); }"
+            )
+        else:
+            btn.setText("AGENT")
+            btn.setStyleSheet(
+                "QPushButton { background-color: rgba(8, 30, 52, 185); color: #bcecff; "
+                "border: 1px solid rgba(72, 192, 245, 0.62); border-radius: 10px; "
+                "font-size: 9px; font-weight: bold; letter-spacing: 0.8px; }"
+                "QPushButton:hover { background-color: rgba(14, 48, 82, 220); border-color: #7ee4ff; }"
+            )
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

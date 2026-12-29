@@ -230,13 +230,14 @@ QPushButton#sendBtn:disabled {
     border-color: #244a66;
 }
 QTextBrowser#chatView {
-    background-color: rgba(3, 9, 17, 175);
-    border: 1px solid rgba(64, 156, 220, 0.25);
-    border-radius: 8px;
-    padding: 10px;
-    color: #eaf7ff;
+    background-color: rgba(4, 12, 24, 188);
+    border: 1px solid rgba(72, 178, 240, 0.30);
+    border-radius: 10px;
+    padding: 12px 14px;
+    color: #ecf8ff;
     font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
     font-size: 13px;
+    selection-background-color: rgba(0, 212, 255, 0.32);
 }
 QTextBrowser#toolLog {
     background-color: rgba(3, 9, 17, 165);
@@ -405,6 +406,8 @@ class JarvisMainWindow(QMainWindow):
             on_orb_moved=lambda pos: self.typing_pet.anchor_below(pos) if self.typing_pet.isVisible() else None,
             on_stop_and_listen=self._cancel_current_operation,
             on_done_speaking=self._finish_speaking_now,
+            on_toggle_agent=self._toggle_agent_mode,
+            is_agent_cb=lambda: bool(self.config.agent_mode),
             window_actions=self._get_window_actions(),
         )
 
@@ -1632,6 +1635,7 @@ class JarvisMainWindow(QMainWindow):
         self.reactor.set_agent_mode(agent_on)
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
+        self.mini_orb.set_agent_active(agent_on)
         self.mini_orb.update_tooltip()
         self.quick_bar.set_status(
             self.reactor.state(),
@@ -1964,12 +1968,20 @@ class JarvisMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _append_chat(self, sender: str, text: str, color: str, bg: str, align: str = "left") -> None:
         escaped = html.escape(text).replace("\n", "<br>")
+        ts = datetime.now().strftime("%H:%M")
+        is_right = align == "right"
+        accent_border = f"border-right:3px solid {color};" if is_right else f"border-left:3px solid {color};"
+        bubble_bg = "rgba(18, 42, 68, 0.72)" if is_right else "rgba(8, 22, 40, 0.78)"
+        meta_align = "right" if is_right else "left"
         block = (
-            f'<div style="margin:8px 0; text-align:{align};">'
-            f'<div style="font-size:10px; font-weight:bold; color:{color}; letter-spacing:1px; margin-bottom:2px;">'
-            f'{html.escape(sender)}</div>'
-            f'<div style="display:inline-block; background-color:{bg}; border:1px solid {color}; '
-            f'border-radius:8px; padding:8px 12px; color:#e6fbff; text-align:left;">'
+            f'<div style="margin:10px 4px; text-align:{align};">'
+            f'<div style="font-size:10px; letter-spacing:0.8px; margin-bottom:4px; text-align:{meta_align};">'
+            f'<span style="font-weight:bold; color:{color};">{html.escape(sender)}</span>'
+            f'&nbsp;<span style="color:#5e8ca8; font-size:9px;">{ts}</span></div>'
+            f'<div style="display:inline-block; background-color:{bubble_bg}; '
+            f'border:1px solid rgba(110, 200, 245, 0.16); {accent_border} '
+            f'border-radius:10px; padding:10px 14px; color:#eaf8ff; text-align:left; '
+            f'line-height:1.48; font-size:13px;">'
             f'{escaped}</div></div>'
         )
         self.chat_view.append(block)
@@ -1979,9 +1991,12 @@ class JarvisMainWindow(QMainWindow):
     def _append_system_banner(self, text: str) -> None:
         escaped = html.escape(text)
         self.chat_view.append(
-            f'<div style="margin:6px 0; padding:8px 12px; border-left:3px solid #00e5ff; '
-            f'background-color:rgba(0,180,210,0.08); color:#8de4f5; font-size:12px;">'
-            f'<b>J.A.R.V.I.S. //</b> {escaped}</div>'
+            f'<div style="margin:8px 4px; padding:6px 12px; text-align:center; '
+            f'border-radius:999px; border:1px solid rgba(0, 229, 255, 0.22); '
+            f'background-color:rgba(0, 160, 210, 0.08); color:#88d9f0; '
+            f'font-size:11px; letter-spacing:0.4px;">'
+            f'<span style="color:#00e5ff; font-weight:bold;">JARVIS</span>'
+            f'&nbsp;&bull;&nbsp;{escaped}</div>'
         )
 
     def _append_tool_log(self, tool_name: str, summary: str) -> None:

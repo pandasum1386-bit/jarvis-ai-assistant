@@ -631,6 +631,44 @@ TOOL_SCHEMAS: List[Dict[str, Any]] = [
             "required": [],
         },
     },
+    {
+        "name": "list_ui_buttons",
+        "description": (
+            "Read clickable buttons, links, tabs, menu items, and input fields of the active Windows app "
+            "with exact screen (x, y) coordinates (OpenSky UI Automation). Use BEFORE clicking so you never miss."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "filter": {
+                    "type": "string",
+                    "description": "Optional keyword filter (English/Chinese) to narrow matching buttons or fields.",
+                },
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "click_ui_button",
+        "description": (
+            "Find and click a button, link, tab, menu item, or input field in the active Windows app by its visible name "
+            "(exact coordinates from Windows UI Automation). Works reliably for English, Cantonese, and Chinese labels."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Visible button/tab/link/field name to click (e.g. 'Send', 'Unread', 'Play', '搜尋').",
+                },
+                "double": {
+                    "type": "boolean",
+                    "description": "Double-click if true (default false).",
+                },
+            },
+            "required": ["name"],
+        },
+    },
 ]
 
 
@@ -2231,6 +2269,48 @@ class ToolExecutor:
             report.append("\n[SYNTAX ERRORS]\n" + "\n".join(compile_errors)[:2500])
         report.append(f"\n[UNIT TESTS exit={test_code}]\n{test_out[:4800]}")
         return "\n".join(report)
+
+    def _tool_list_ui_buttons(self, args: Dict[str, Any]) -> str:
+        from .pc_control import list_ui_controls
+
+        filt = str(args.get("filter", "") or "").strip()
+        controls = list_ui_controls(query_filter=filt, max_items=40)
+        if not controls:
+            return (
+                "No readable UI buttons returned by Windows UI Automation for this window. "
+                "Call capture_screen to inspect visually, or press a keyboard shortcut."
+            )
+        lines = [
+            f"[{i}] {c['role']} \"{c['name']}\" @({c['x']},{c['y']})"
+            for i, c in enumerate(controls, 1)
+        ]
+        return f"Found {len(lines)} clickable controls in active window:\n" + "\n".join(lines)
+
+    def _tool_click_ui_button(self, args: Dict[str, Any]) -> str:
+        from .pc_control import click_mouse as pc_click_mouse, list_ui_controls, match_ui_control
+
+        cfg = self.get_config() if self.get_config else None
+        if cfg is not None and not getattr(cfg, "allow_pc_control", False):
+            return "DENIED: Agent Mode (Skydive) is OFF. Click AGENT MODE in the HUD to enable clicking."
+        target_name = str(args.get("name", "") or "").strip()
+        if not target_name:
+            return "ERROR: 'name' is required."
+        double = bool(args.get("double", False))
+        controls = list_ui_controls(query_filter="", max_items=60)
+        match = match_ui_control(controls, target_name)
+        if match is None:
+            sample = ", ".join(f'"{c["name"]}"' for c in controls[:12])
+            return (
+                f"Button '{target_name}' not found in active window."
+                + (f" Visible controls: {sample}" if sample else " Call capture_screen to inspect visually.")
+            )
+        tx = int(match["x"])  # type: ignore[arg-type]
+        ty = int(match["y"])  # type: ignore[arg-type]
+        label = str(match["name"])
+        self._emit_cursor(tx, ty, f"點擊按鈕：{label[:28]}", "double" if double else "left")
+        res = pc_click_mouse(x=tx, y=ty, button="left", double=double)
+        return f"Clicked {match['role']} \"{label}\" at ({tx}, {ty}). {res}"
+
 
 
 

@@ -37,12 +37,96 @@ def _filtered_schemas(
     return [t for t in TOOL_SCHEMAS if is_tool_enabled(t["name"], harness_mode, disabled_plugins)]
 
 
+# Focused core toolset for small local models (e.g. Gemma 3n E4B / 1B-4B Ollama)
+# Cuts tool schema tokens by ~75% so small models think clearly and actually call tools!
+_SMALL_LOCAL_CORE_TOOLS = frozenset({
+    "capture_screen",
+    "list_ui_buttons",
+    "click_ui_button",
+    "click_mouse",
+    "type_text",
+    "press_hotkey",
+    "scroll_screen",
+    "launch_app",
+    "open_website",
+    "search_web",
+    "read_file",
+    "write_file",
+    "wait_seconds",
+    "update_task_plan",
+})
+
+
+def _is_small_local_model(model_name: str, is_local: bool) -> bool:
+    """Return True for small local models (e.g. gemma3n:e4b, e2b, 1b-4b, mini/tiny/phi)."""
+    if not is_local:
+        return False
+    m = (model_name or "").lower()
+    return any(tok in m for tok in ("e2b", "e4b", "gemma3n", "gemma", ":1b", ":2b", ":3b", ":4b", "1.5b", "tiny", "mini", "phi", "smollm"))
+
+
+def _extract_text_tool_calls(text: str) -> List[Dict[str, Any]]:
+    """Fallback parser when small local models output JSON tool calls in plain text instead of tool_calls."""
+    if not text:
+        return []
+    decoder = json.JSONDecoder()
+    objs: List[Any] = []
+    for m in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.S | re.I):
+        try:
+            obj, _ = decoder.raw_decode(m.group(1).strip())
+            objs.append(obj)
+        except Exception:
+            continue
+    if not objs:
+        idx = 0
+        while len(objs) < 3:
+            m = re.search(r"\{\s*\"(?:name|tool|function)\"\s*:", text[idx:])
+            if not m:
+                break
+            start = idx + m.start()
+            try:
+                obj, end = decoder.raw_decode(text, start)
+                objs.append(obj)
+                idx = end
+            except Exception:
+                idx = start + 1
+
+    known = {t["name"] for t in TOOL_SCHEMAS}
+    calls: List[Dict[str, Any]] = []
+    for obj in objs[:3]:
+        if not isinstance(obj, dict):
+            continue
+        fname = str(obj.get("name") or obj.get("tool") or obj.get("function") or "").strip()
+        fargs = obj.get("arguments")
+        if fargs is None:
+            fargs = obj.get("args")
+        if fargs is None:
+            fargs = obj.get("parameters")
+        if isinstance(fargs, str):
+            try:
+                fargs = json.loads(fargs)
+            except Exception:
+                fargs = {}
+        if not isinstance(fargs, dict):
+            fargs = {}
+        if fname in known:
+            calls.append({
+                "id": f"txt_{uuid.uuid4().hex[:8]}",
+                "type": "function",
+                "function": {"name": fname, "arguments": json.dumps(fargs, ensure_ascii=False)},
+            })
+    return calls
+
+
 def _openai_tools(
     compact: bool = False,
     harness_mode: str = "standard",
     disabled_plugins: Optional[List[str]] = None,
+    small_local: bool = False,
 ) -> List[Dict[str, Any]]:
     schemas = _filtered_schemas(harness_mode, disabled_plugins)
+    if small_local:
+        schemas = [t for t in schemas if t["name"] in _SMALL_LOCAL_CORE_TOOLS]
     if not compact:
         return [
             {
@@ -57,7 +141,7 @@ def _openai_tools(
         ]
     slim = []
     for t in schemas:
-        desc = str(t["description"]).split(".")[0].strip()[:75]
+        desc = str(t["description"]).split(".")[0].strip()[:64 if small_local else 75]
         slim.append(
             {
                 "type": "function",
@@ -428,14 +512,21 @@ class JarvisAIClient:
 
         h_mode = getattr(self.config, "harness_mode", "standard")
         disabled_plugins = getattr(self.config, "disabled_plugins", [])
-        tools = _openai_tools(compact=is_local, harness_mode=h_mode, disabled_plugins=disabled_plugins)
+        small_local = _is_small_local_model(self.config.model, is_local)
+        tools = _openai_tools(
+            compact=is_local,
+            harness_mode=h_mode,
+            disabled_plugins=disabled_plugins,
+            small_local=small_local,
+        )
         self.watchdog.reset()
         is_reasoner = "reasoner" in self.config.model.lower()
         is_deepseek = (self.config.provider == "deepseek") or ("deepseek.com" in url)
         is_ollama = (self.config.provider == "ollama") or (":11434" in url)
-        char_budget = 4_500 if is_local else 20_000
+        char_budget = 3_800 if small_local else (4_500 if is_local else 20_000)
         step_limit = self.config.agent_max_steps if getattr(self.config, "agent_mode", False) else self.config.max_tool_steps
         agent_on = bool(getattr(self.config, "agent_mode", False))
+        agent_nudge_cap = 6 if small_local else 20
         agent_nudges = 0
         verify_nudges = 0
         ui_actions_done = 0
@@ -452,11 +543,12 @@ class JarvisAIClient:
             payload: Dict[str, Any] = {
                 "model": self.config.model,
                 "messages": messages,
-                "max_tokens": min(int(self.config.max_tokens), 768 if is_local else (4096 if is_deepseek else 2048)),
+                "max_tokens": min(int(self.config.max_tokens), 512 if small_local else (768 if is_local else (4096 if is_deepseek else 2048))),
                 "stream": False,
             }
             if is_ollama:
                 payload["keep_alive"] = "20m"
+                payload["options"] = {"num_ctx": 8192 if small_local else 8192}
             if not is_reasoner:
                 payload["temperature"] = self.config.temperature
             if tools and (not is_reasoner or is_deepseek):
@@ -471,15 +563,15 @@ class JarvisAIClient:
             if not resp.ok and self._is_context_length_error(resp):
                 if on_tool_log:
                     on_tool_log("context_prune", "Prompt exceeded model context; compacting and retrying...")
-                char_budget = max(3_500, int(char_budget * 0.55))
+                char_budget = max(2_600, int(char_budget * 0.55))
                 messages = self._prune_openai_messages(messages, max_chars=char_budget)
                 payload["messages"] = messages
                 resp = requests.post(url, headers=headers, json=payload, timeout=120)
 
             if not resp.ok and resp.status_code in (400, 404, 422):
                 err_low = resp.text.lower()
-                # Fallback 1: endpoint rejected tools/function calling (common on some local/reasoner models)
-                if ("tool" in err_low or "reasoner" in err_low) and "tools" in payload:
+                # Fallback 1: endpoint rejected tools/function calling (common on Gemma E4B / small local / reasoner models)
+                if ("tool" in err_low or "reasoner" in err_low or small_local) and "tools" in payload:
                     payload.pop("tools", None)
                     payload.pop("tool_choice", None)
                     resp = requests.post(url, headers=headers, json=payload, timeout=120)
@@ -521,6 +613,12 @@ class JarvisAIClient:
             if msg.get("content") is None:
                 msg["content"] = ""
             tool_calls = msg.get("tool_calls") or []
+            if not tool_calls and msg.get("content"):
+                # Small local models (like Gemma E4B) sometimes output JSON tool calls as plain text
+                parsed_txt_calls = _extract_text_tool_calls(str(msg.get("content") or ""))
+                if parsed_txt_calls:
+                    tool_calls = parsed_txt_calls
+                    msg["tool_calls"] = tool_calls
             if on_thinking is not None:
                 thought_raw = str(msg.get("reasoning_content") or "").strip()
                 if not thought_raw:
@@ -568,24 +666,24 @@ class JarvisAIClient:
                         "'go'",
                     )
                 )
-                if agent_on and not has_plan and agent_nudges < 20:
+                if agent_on and not has_plan and agent_nudges < agent_nudge_cap:
                     agent_nudges += 1
                     if on_thinking:
-                        on_thinking("🧠 Planning all steps & inspecting screen...")
+                        on_thinking("🧠 Planning all steps & inspecting screen buttons...")
                     messages.append(msg)
                     messages.append(
                         {
                             "role": "user",
                             "content": (
-                                "[AGENT LOOP — PLAN & EXECUTE ALL STEPS]\n"
-                                f"Original goal: {user_text}\n"
-                                "You haven't created update_task_plan yet. Break the ENTIRE goal into steps via update_task_plan, "
-                                "capture_screen to SEE what is on screen right now, and execute every step autonomously until 100% done."
+                                "[AGENT LOOP — PLAN & ACT]\n"
+                                f"Goal: {user_text}\n"
+                                "Call update_task_plan first, then call list_ui_buttons (or capture_screen) to see exact button names. "
+                                "Use click_ui_button(name) to click accurately without guessing pixels."
                             ),
                         }
                     )
                     continue
-                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < 20:
+                if agent_on and (has_unfinished or asks_to_continue) and agent_nudges < agent_nudge_cap:
                     agent_nudges += 1
                     if on_thinking:
                         on_thinking("🧠 Continuing unfinished steps autonomously...")
@@ -595,12 +693,12 @@ class JarvisAIClient:
                         {
                             "role": "user",
                             "content": (
-                                "[AGENT LOOP — SEE, THINK, WONDER, DO]\n"
+                                "[AGENT LOOP — SEE, THINK, ACT, VERIFY]\n"
                                 f"{reminder}\n"
-                                "Do NOT give a progress report or ask the user to say 'go'!\n"
-                                "1) SEE: Call capture_screen to inspect current screen/state.\n"
-                                "2) THINK & WONDER: If a Save As dialog is open, type the filename and press Enter. If an app is in search, press Enter and wait_seconds(1.5).\n"
-                                "3) DO: Execute the remaining tools right now and update update_task_plan until ALL steps are 'done'."
+                                "Do NOT ask the user to say 'go'. "
+                                "1) Call list_ui_buttons or capture_screen to inspect real buttons. "
+                                "2) Call click_ui_button(name), type_text, or press_hotkey. "
+                                "3) Update update_task_plan until ALL steps are 'done'."
                             ),
                         }
                     )
