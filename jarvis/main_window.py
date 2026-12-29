@@ -2522,6 +2522,10 @@ class JarvisMainWindow(QMainWindow):
                 self.voice_chat_widget.set_live_active(False)
             if getattr(self, "_voice_chat_pop_widget", None) is not None:
                 self._voice_chat_pop_widget.set_live_active(False)
+            if hasattr(self.reactor, "set_voice_chat_active"):
+                self.reactor.set_voice_chat_active(False)
+            if hasattr(self.mini_orb.reactor, "set_voice_chat_active"):
+                self.mini_orb.reactor.set_voice_chat_active(False)
             self._append_system_banner("Live Voice Chat stopped.")
             return
 
@@ -2533,13 +2537,17 @@ class JarvisMainWindow(QMainWindow):
         save_config(self.config)
         self._sync_watch_ui()
         self.live_chat_btn.setText("LIVE CHAT: ON")
-        self.live_chat_btn.setStyleSheet("color: #00f5a0; border-color: #00f5a0; background-color: rgba(0, 80, 55, 190);")
+        self.live_chat_btn.setStyleSheet("color: #ffffff; border-color: #38bdf8; background-color: rgba(10, 132, 255, 195);")
         if getattr(self, "voice_chat_widget", None) is not None:
             self.voice_chat_widget.set_live_active(True)
         if getattr(self, "_voice_chat_pop_widget", None) is not None:
             self._voice_chat_pop_widget.set_live_active(True)
-        self._append_system_banner("Live Voice Chat ON (SenseVoice 粵/普/EN) — speak anytime; JARVIS stops if you interrupt.")
-        threading.Thread(target=self._live_chat_loop, name="JarvisLiveChat", daemon=True).start()
+        if hasattr(self.reactor, "set_voice_chat_active"):
+            self.reactor.set_voice_chat_active(True)
+        if hasattr(self.mini_orb.reactor, "set_voice_chat_active"):
+            self.mini_orb.reactor.set_voice_chat_active(True)
+        self._append_system_banner("Live Voice Chat ON (SenseVoice 粵/普/EN) — speak anytime; K.A.U.L. stops if you interrupt.")
+        threading.Thread(target=self._live_chat_loop, name="KaulLiveChat", daemon=True).start()
 
     def _live_chat_loop(self) -> None:
         from .voice import wait_with_barge_in

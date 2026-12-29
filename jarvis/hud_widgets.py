@@ -87,6 +87,11 @@ class ArcReactorWidget(QWidget):
         if self.isVisible():
             self.update()
 
+    def set_voice_chat_active(self, active: bool) -> None:
+        self._voice_chat_on = bool(active)
+        if self.isVisible():
+            self.update()
+
     def set_mic_level(self, level: float) -> None:
         self._mic_level = max(0.0, min(1.0, float(level)))
         if self.isVisible():
@@ -261,8 +266,8 @@ class ArcReactorWidget(QWidget):
         p.drawArc(in_rect, int(192 * 16), int(156 * 16))
         p.restore()
 
-        # Live talking radial wave bars around inner ring when mic_level > 0 or SPEAKING
-        if lvl > 0.02:
+        # Live talking radial wave bars around inner ring (ONLY in Voice Chat state)
+        if getattr(self, "_voice_chat_on", False) and lvl > 0.02:
             p.save()
             p.translate(cx, cy)
             bar_n = 28
@@ -277,7 +282,7 @@ class ArcReactorWidget(QWidget):
                 )
             p.restore()
 
-        # Static geometric reticle & centered "J.A.R.V.I.S." text (never moves or overlaps the white ring)
+        # Static geometric reticle & centered "KAUL" text (never moves or overlaps the white ring)
         base_r = dim * 0.405
         p.setPen(QPen(QColor(72, 188, 232, 55), 1.0))
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -305,8 +310,8 @@ class ArcReactorWidget(QWidget):
         p.setPen(QColor(255, 255, 255, 255))
         p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, core_label)
 
-        # 9. 360° Surrounding Voice-Waveform Ring (聲紋環繞動畫) when voice is active
-        voice_active = (self._state in ("LISTENING", "SPEAKING")) or (lvl > 0.02)
+        # 9. 360° Surrounding Voice-Waveform Ring (聲紋環繞動畫) ONLY when Voice Chat is active
+        voice_active = bool(getattr(self, "_voice_chat_on", False)) and ((self._state in ("LISTENING", "SPEAKING")) or (lvl > 0.02))
         if voice_active:
             eff_lvl = max(0.18 if self._state in ("LISTENING", "SPEAKING") else 0.0, lvl)
             p.save()
