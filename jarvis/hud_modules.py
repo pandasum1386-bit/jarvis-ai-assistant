@@ -530,7 +530,7 @@ class VoiceChatHudWidget(QWidget):
         lay.addWidget(self.ai_box)
 
     def set_live_active(self, active: bool) -> None:
-        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+        from .holo_hud import COL_CYAN as _H_CYAN, COL_EMERALD as _H_GREEN
 
         _acc = _H_GREEN.name()
         _muted = _H_CYAN.name()
@@ -565,7 +565,7 @@ class BatteryStatusWidget(QWidget):
         lay.setContentsMargins(2, 2, 2, 2)
         lay.setSpacing(4)
 
-        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+        from .holo_hud import COL_CYAN as _H_CYAN, COL_EMERALD as _H_GREEN
 
         top = QHBoxLayout()
         self.pct_lbl = QLabel("--%")
@@ -597,7 +597,7 @@ class BatteryStatusWidget(QWidget):
     def _refresh(self) -> None:
         if not self.isVisible() and self.pct_lbl.text() != "--%":
             return
-        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+        from .holo_hud import COL_CYAN as _H_CYAN, COL_EMERALD as _H_GREEN
 
         _c_cyan = _H_CYAN.name()
         _c_green = _H_GREEN.name()

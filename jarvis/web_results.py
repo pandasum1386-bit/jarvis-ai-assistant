@@ -116,7 +116,7 @@ class WebResultsWindow(QWidget):
         self.query_lbl.setWordWrap(True)
         lay.addWidget(self.query_lbl)
 
-        from .holo_hud import CYAN as _H_CYAN, GREEN as _H_GREEN
+        from .holo_hud import COL_CYAN as _H_CYAN, COL_EMERALD as _H_GREEN
 
         _c_acc = _H_GREEN.name()
         _c_bd = _H_CYAN.name()
