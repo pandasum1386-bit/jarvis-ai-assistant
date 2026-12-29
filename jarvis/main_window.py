@@ -1736,16 +1736,30 @@ class JarvisMainWindow(QMainWindow):
             self._click_overlay.set_fps(fps)
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
-            from PySide6.QtGui import QColor as _QC
-
-            cs = _QC(act_start)
-            ce = _QC(act_end)
-            root_w.setStyleSheet(
-                f"QWidget#rootFrame {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
-                f"stop:0 rgba({cs.red()//3},{cs.green()//3},{cs.blue()//3},210), "
-                f"stop:1 rgba({ce.red()//2},{ce.green()//2},{ce.blue()//2},225)); "
-                f"border: 1.2px solid rgba({cs.red()},{cs.green()},{cs.blue()},115); border-radius: 18px; }}"
+            is_default_blue = (
+                not agent_on
+                and act_start.lower() == "#38bdf8"
+                and act_end.lower() == "#0d47a1"
             )
+            if is_default_blue:
+                next_qss = MAIN_QSS
+            else:
+                from PySide6.QtGui import QColor as _QC
+
+                cs = _QC(act_start)
+                ce = _QC(act_end)
+                next_qss = (
+                    MAIN_QSS
+                    + "\nQWidget#rootFrame { "
+                    f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1, "
+                    f"stop:0 rgba({cs.red()//3},{cs.green()//3},{cs.blue()//3},210), "
+                    f"stop:1 rgba({ce.red()//2},{ce.green()//2},{ce.blue()//2},225)); "
+                    f"border: 1.2px solid rgba({cs.red()},{cs.green()},{cs.blue()},115); "
+                    "border-radius: 18px; }\n"
+                )
+            if getattr(self, "_last_root_qss", None) != next_qss:
+                self._last_root_qss = next_qss
+                root_w.setStyleSheet(next_qss)
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.set_agent_active(agent_on)
