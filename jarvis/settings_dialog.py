@@ -45,76 +45,81 @@ from .voice import (
 
 DIALOG_QSS = """
 QDialog {
-    background-color: #050d18;
-    color: #dff4ff;
-    font-family: "Segoe UI", "Consolas", sans-serif;
+    background-color: #060e1c;
+    color: #f4f8ff;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
 }
 QTabWidget::pane {
-    border: 1px solid #3580b5;
-    background-color: #071321;
-    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background-color: #0a162a;
+    border-radius: 16px;
+    padding: 4px;
 }
 QTabBar::tab {
-    background-color: #091a2c;
-    color: #84c0e0;
+    background-color: #0e1e36;
+    color: #cfe3ff;
     padding: 8px 16px;
-    margin-right: 4px;
-    border: 1px solid #1e4b6d;
+    margin-right: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     border-bottom: none;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
-    font-weight: bold;
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    font-weight: 600;
     font-size: 11px;
-    letter-spacing: 0.6px;
 }
 QTabBar::tab:selected {
-    background-color: #0f2f4d;
-    color: #e6f8ff;
-    border: 1px solid #48a8e8;
+    background-color: #0a84ff;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
     border-bottom: none;
 }
 QLabel {
-    color: #9ad0ec;
+    color: #eef5ff;
     font-size: 12px;
 }
 QLineEdit, QComboBox, QPlainTextEdit, QDoubleSpinBox, QSpinBox {
-    background-color: #081829;
-    color: #eefaff;
-    border: 1px solid #2a6591;
-    border-radius: 5px;
-    padding: 6px 8px;
+    background-color: #0d1d34;
+    color: #ffffff;
+    border: 1.2px solid rgba(255, 255, 255, 0.20);
+    border-radius: 12px;
+    padding: 7px 12px;
     font-size: 12px;
 }
 QLineEdit:focus, QComboBox:focus, QPlainTextEdit:focus {
-    border: 1px solid #63d2ff;
-    background-color: #0c2238;
+    border: 1.5px solid #0a84ff;
+    background-color: #112644;
 }
 QCheckBox {
-    color: #c8ebfc;
+    color: #f2f7ff;
     spacing: 8px;
     font-size: 12px;
 }
 QPushButton {
-    background-color: #0b2238;
-    color: #bfeaff;
-    border: 1px solid #3b8cc4;
-    border-radius: 5px;
-    padding: 7px 14px;
-    font-weight: bold;
+    background-color: #132846;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 14px;
+    padding: 7px 15px;
+    font-weight: 600;
     font-size: 11px;
 }
 QPushButton:hover {
-    background-color: #13395c;
-    border-color: #7ae2ff;
+    background-color: #0a84ff;
+    border-color: #8fd0ff;
     color: #ffffff;
+}
+QPushButton:pressed {
+    background-color: #0066cc;
+    border-color: #ffffff;
 }
 QPushButton#primaryBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1676c4);
+    background-color: #0a84ff;
     color: #ffffff;
-    border: 1px solid #75dcff;
+    border: 1px solid rgba(255, 255, 255, 0.38);
+    border-radius: 14px;
 }
 QPushButton#primaryBtn:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4dc4ff, stop:1 #228be0);
+    background-color: #369cff;
 }
 """
 
@@ -128,8 +133,8 @@ class SettingsDialog(QDialog):
     def __init__(self, config: JarvisConfig, parent=None, icon_path=None) -> None:
         super().__init__(parent)
         self._icon_path = icon_path
-        self.setWindowTitle("J.A.R.V.I.S. // Neural Uplink & Second Brain Settings")
-        self.setMinimumWidth(600)
+        self.setWindowTitle("K.A.U.L. // Keeping All Users Lazy — Settings")
+        self.setMinimumWidth(620)
         self.setStyleSheet(DIALOG_QSS)
         self._config = JarvisConfig.from_dict(config.to_dict())
         self.test_finished.connect(self._on_test_result)
@@ -138,8 +143,8 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
-        header = QLabel("J.A.R.V.I.S. SYSTEM CONFIGURATION")
-        header.setStyleSheet("color: #00e5ff; font-size: 14px; font-weight: bold; letter-spacing: 1px;")
+        header = QLabel("K.A.U.L. SYSTEM CONFIGURATION")
+        header.setStyleSheet("color: #f4f8ff; font-size: 15px; font-weight: bold; letter-spacing: 0.8px;")
         layout.addWidget(header)
 
         tabs = QTabWidget()

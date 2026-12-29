@@ -7,6 +7,8 @@ from PyInstaller.utils.hooks import collect_all
 block_cipher = None
 icon_file = Path("assets/jarvis.ico")
 datas = [("assets", "assets")] if Path("assets").exists() else []
+if Path("jarvis/assets").exists():
+    datas.append(("jarvis/assets", "jarvis/assets"))
 if Path("guides").exists():
     datas.append(("guides", "guides"))
 binaries = []

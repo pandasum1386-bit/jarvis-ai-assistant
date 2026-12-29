@@ -33,60 +33,178 @@ from PySide6.QtWidgets import (
 )
 
 from .hud_widgets import STATE_COLORS, ArcReactorWidget
+from .ui_icons import KAUL_SHORT_NAME, load_kaul_font, make_vector_icon
+
+
+def _detect_media_or_browser_title() -> str:
+    """Detect active music, video, or browser tab title on Windows for the Orb context pill."""
+    if not sys.platform.startswith("win"):
+        return ""
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buf, length + 1)
+        title = (buf.value or "").strip()
+        low = title.lower()
+        keys = ("spotify", "youtube", "music", "vlc", "bilibili", "netflix", "chrome", "edge", "firefox", "soundcloud", "apple music")
+        if any(k in low for k in keys):
+            return title[:56]
+    except Exception:
+        pass
+    return ""
+
+
+def _send_media_vk(vk: int) -> None:
+    if not sys.platform.startswith("win"):
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, 0, 2, 0)
+    except Exception:
+        pass
+
+
+class _MediaContextCard(QFrame):
+    """Dark rounded media control card matching photo-2.jpg shown above the Small Orb Quick Ask bar."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._font_fam = load_kaul_font()
+        self._playing = True
+        self.setStyleSheet(
+            f"QFrame {{ background-color: rgba(8, 10, 14, 240); "
+            f"border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 18px; "
+            f"font-family: '{self._font_fam}'; }}"
+        )
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 12, 18, 10)
+        lay.setSpacing(10)
+
+        # Top sleek progress bar track
+        prog_bg = QFrame()
+        prog_bg.setFixedHeight(4)
+        prog_bg.setStyleSheet("background-color: rgba(255,255,255,0.16); border-radius: 2px; border: none;")
+        lay.addWidget(prog_bg)
+
+        # Row of 5 circular vector icon controls (Shuffle | Prev | Big White Play/Pause | Next | Repeat)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        row.addStretch(1)
+
+        def _round_btn(icon_name: str, sz: int, bg: str, fg: str, cb) -> QPushButton:
+            b = QPushButton()
+            b.setFixedSize(sz, sz)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setIcon(make_vector_icon(icon_name, fg, int(sz * 0.5)))
+            b.setStyleSheet(
+                f"QPushButton {{ background-color: {bg}; border: none; border-radius: {sz // 2}px; }}"
+                f"QPushButton:hover {{ background-color: rgba(10, 132, 255, 190); }}"
+                f"QPushButton:pressed {{ background-color: #0a84ff; }}"
+            )
+            b.clicked.connect(cb)
+            return b
+
+        row.addWidget(_round_btn("shuffle", 32, "transparent", "#e8eef5", lambda: None))
+        row.addWidget(_round_btn("prev", 36, "transparent", "#ffffff", lambda: _send_media_vk(0xB1)))
+        self.play_btn = _round_btn("play", 52, "#ffffff", "#0b0d12", self._toggle_play)
+        self.play_btn.setStyleSheet(
+            "QPushButton { background-color: #ffffff; border: none; border-radius: 26px; }"
+            "QPushButton:hover { background-color: #dceeff; }"
+            "QPushButton:pressed { background-color: #9ed0ff; }"
+        )
+        row.addWidget(self.play_btn)
+        row.addWidget(_round_btn("next", 36, "transparent", "#ffffff", lambda: _send_media_vk(0xB0)))
+        row.addWidget(_round_btn("repeat", 32, "transparent", "#e8eef5", lambda: None))
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        # Tiny rounded drag/indicator handle
+        handle = QFrame()
+        handle.setFixedSize(36, 4)
+        handle.setStyleSheet("background-color: rgba(255,255,255,0.28); border-radius: 2px; border: none;")
+        lay.addWidget(handle, alignment=Qt.AlignmentFlag.AlignCenter)
+
+        # Track / browser tab title underneath
+        self.title_lbl = QLabel("")
+        self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_lbl.setStyleSheet(
+            f"color: #d6dde6; font-size: 13px; font-weight: 600; border: none; background: transparent; "
+            f"font-family: '{self._font_fam}';"
+        )
+        lay.addWidget(self.title_lbl)
+
+    def _toggle_play(self) -> None:
+        _send_media_vk(0xB3)
+        self._playing = not self._playing
+        self.play_btn.setIcon(make_vector_icon("pause" if self._playing else "play", "#0b0d12", 26))
+
+    def set_media_title(self, title: str) -> None:
+        self.title_lbl.setText((title or "").strip())
+
 
 COMPANION_QSS = """
 QFrame#pillFrame {
-    background-color: rgba(5, 14, 26, 236);
-    border: 1.5px solid #48a8e8;
-    border-radius: 10px;
+    background-color: rgba(6, 14, 28, 240);
+    border: 1.5px solid rgba(56, 189, 248, 0.72);
+    border-radius: 18px;
 }
 QLineEdit#quickInput {
-    background-color: rgba(8, 26, 46, 175);
-    color: #f4fcff;
-    border: 1.2px solid rgba(72, 184, 245, 0.75);
-    border-radius: 6px;
-    padding: 7px 10px;
-    font-family: "Segoe UI", sans-serif;
+    background-color: rgba(12, 28, 52, 200);
+    color: #f4f8ff;
+    border: 1.2px solid rgba(255, 255, 255, 0.22);
+    border-radius: 14px;
+    padding: 8px 14px;
     font-size: 13px;
 }
 QLineEdit#quickInput:focus {
-    border-color: #8ee8ff;
-    background-color: rgba(10, 32, 56, 205);
+    border-color: #0a84ff;
+    background-color: rgba(14, 34, 62, 230);
 }
 QPushButton {
-    background-color: rgba(12, 46, 76, 178);
-    color: #eefaff;
-    border: 1px solid rgba(72, 188, 245, 0.75);
-    border-radius: 6px;
-    padding: 5px 9px;
+    background-color: rgba(18, 40, 72, 205);
+    color: #f4f8ff;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 12px;
+    padding: 4px 10px;
     font-size: 10px;
-    font-weight: bold;
+    font-weight: 600;
 }
 QPushButton:hover {
-    background-color: rgba(20, 68, 108, 210);
-    border-color: #8ee8ff;
+    background-color: rgba(10, 132, 255, 195);
+    border-color: #7ccbff;
     color: #ffffff;
 }
 QPushButton:pressed {
-    background-color: rgba(34, 108, 166, 230);
-    border-color: #bff2ff;
+    background-color: #0a84ff;
+    border-color: #ffffff;
 }
 QPushButton#askBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #28a6e8, stop:1 #1676c4);
+    background-color: #0a84ff;
     color: #ffffff;
-    border: 1px solid #75dcff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 14px;
 }
 QPushButton#askBtn:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4dc4ff, stop:1 #228be0);
+    background-color: #369cff;
 }
 QTextBrowser#replyPopup {
-    background-color: rgba(4, 11, 20, 228);
-    border: 1px solid #26608c;
-    border-radius: 7px;
-    color: #e4f7ff;
-    font-family: "Segoe UI", sans-serif;
+    background-color: rgba(6, 12, 24, 235);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    color: #f2f7ff;
     font-size: 12px;
-    padding: 6px 8px;
+    padding: 8px 10px;
 }
 """
 
@@ -129,59 +247,80 @@ class QuickAskBar(QWidget):
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        # Auto-shown Media / Browser context card (matches photo-2.jpg)
+        self.media_card = _MediaContextCard(self)
+        self.media_card.setVisible(False)
+        outer.addWidget(self.media_card)
+
+        self._ctx_timer = QTimer(self)
+        self._ctx_timer.setInterval(3000)
+        self._ctx_timer.timeout.connect(self._refresh_media_context)
+        self._ctx_timer.start()
 
         frame = QFrame()
         frame.setObjectName("pillFrame")
         frame.setStyleSheet(COMPANION_QSS)
         fl = QVBoxLayout(frame)
-        fl.setContentsMargins(10, 8, 10, 8)
-        fl.setSpacing(6)
+        fl.setContentsMargins(12, 9, 12, 9)
+        fl.setSpacing(7)
 
-        # Header micro-bar
+        # Header micro-bar (rounded One-UI buttons, custom vector icons, NO emojis)
         hdr = QHBoxLayout()
         hdr.setSpacing(5)
-        self.badge = QLabel("● J.A.R.V.I.S.")
+        self.badge = QLabel(f"● {KAUL_SHORT_NAME}")
         self.badge.setStyleSheet(
-            "color: #00e5ff; font-family: Consolas; font-size: 10px; font-weight: bold;"
+            "color: #38bdf8; font-size: 11px; font-weight: bold;"
         )
         hdr.addWidget(self.badge)
         hdr.addStretch()
 
-        self.stop_listen_btn = QPushButton("🛑 CANCEL")
+        self.stop_listen_btn = QPushButton("CANCEL")
         self.stop_listen_btn.setFixedHeight(24)
-        self.stop_listen_btn.setToolTip("Cancel current JARVIS operation & stop talking")
+        self.stop_listen_btn.setIcon(make_vector_icon("stop", "#ff6b81", 12))
+        self.stop_listen_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.stop_listen_btn.setToolTip("Cancel current K.A.U.L. operation & stop talking")
         if self._on_stop_and_listen:
             self.stop_listen_btn.clicked.connect(self._on_stop_and_listen)
         hdr.addWidget(self.stop_listen_btn)
 
-        self.done_speak_btn = QPushButton("✓ DONE")
+        self.done_speak_btn = QPushButton("DONE")
         self.done_speak_btn.setFixedHeight(24)
-        self.done_speak_btn.setToolTip("Remind JARVIS you finished speaking right now")
+        self.done_speak_btn.setIcon(make_vector_icon("check", "#5dffb8", 12))
+        self.done_speak_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.done_speak_btn.setToolTip("Remind K.A.U.L. you finished speaking right now")
         if self._on_done_speaking:
             self.done_speak_btn.clicked.connect(self._on_done_speaking)
         hdr.addWidget(self.done_speak_btn)
 
         self.listen_btn = QPushButton("MIC: ON")
         self.listen_btn.setFixedHeight(24)
-        self.listen_btn.setToolTip("Enable / disable JARVIS listening to your microphone")
+        self.listen_btn.setIcon(make_vector_icon("mic", "#f4f8ff", 12))
+        self.listen_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.listen_btn.setToolTip("Enable / disable K.A.U.L. listening to your microphone")
         if self._on_toggle_listen:
             self.listen_btn.clicked.connect(self._on_toggle_listen)
         hdr.addWidget(self.listen_btn)
 
         self.sound_btn = QPushButton("SND: OFF")
         self.sound_btn.setFixedHeight(24)
-        self.sound_btn.setToolTip("Enable / disable JARVIS speaking every reply out loud")
+        self.sound_btn.setToolTip("Enable / disable K.A.U.L. speaking every reply out loud")
         if self._on_toggle_sound:
             self.sound_btn.clicked.connect(self._on_toggle_sound)
         hdr.addWidget(self.sound_btn)
 
         self.watch_btn = QPushButton("WATCH")
         self.watch_btn.setFixedHeight(24)
+        self.watch_btn.setIcon(make_vector_icon("eye", "#f4f8ff", 12))
+        self.watch_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.watch_btn.clicked.connect(self._on_toggle_watch)
         hdr.addWidget(self.watch_btn)
 
-        self.win_btn = QPushButton("WIN ▾")
+        self.win_btn = QPushButton("WIN")
         self.win_btn.setFixedHeight(24)
+        self.win_btn.setIcon(make_vector_icon("window", "#f4f8ff", 12))
+        self.win_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.win_btn.setToolTip("Open multiple floating windows (PC Spec, Weather, Voice Chat, Web)")
         self.win_btn.clicked.connect(self._open_windows_menu)
         hdr.addWidget(self.win_btn)
@@ -191,8 +330,11 @@ class QuickAskBar(QWidget):
         hud_btn.clicked.connect(self._on_open_hud)
         hdr.addWidget(hud_btn)
 
-        hide_btn = QPushButton("✕")
-        hide_btn.setFixedSize(26, 24)
+        # Circular icon-only close button
+        hide_btn = QPushButton()
+        hide_btn.setFixedSize(24, 24)
+        hide_btn.setIcon(make_vector_icon("close", "#ffffff", 11))
+        hide_btn.setStyleSheet("QPushButton { border-radius: 12px; padding: 0; }")
         hide_btn.clicked.connect(self.animate_hide)
         hdr.addWidget(hide_btn)
         fl.addLayout(hdr)
@@ -202,13 +344,15 @@ class QuickAskBar(QWidget):
         row.setSpacing(6)
         self.input_edit = QLineEdit()
         self.input_edit.setObjectName("quickInput")
-        self.input_edit.setPlaceholderText("Ask J.A.R.V.I.S. (already watching your screen)...")
+        self.input_edit.setPlaceholderText("Ask K.A.U.L. (高爾) anything or speak Cantonese / English...")
         self.input_edit.returnPressed.connect(self._submit)
         row.addWidget(self.input_edit, stretch=1)
 
         ask_btn = QPushButton("ASK")
         ask_btn.setObjectName("askBtn")
-        ask_btn.setFixedWidth(64)
+        ask_btn.setFixedWidth(72)
+        ask_btn.setIcon(make_vector_icon("send", "#ffffff", 13))
+        ask_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         ask_btn.clicked.connect(self._submit)
         row.addWidget(ask_btn)
         fl.addLayout(row)
@@ -262,6 +406,19 @@ class QuickAskBar(QWidget):
                 act.triggered.connect(cb)
                 menu.addAction(act)
         menu.exec(self.win_btn.mapToGlobal(self.win_btn.rect().bottomLeft()))
+
+    def _refresh_media_context(self) -> None:
+        if not self.isVisible():
+            return
+        title = _detect_media_or_browser_title()
+        if title:
+            self.media_card.set_media_title(title)
+            if not self.media_card.isVisible():
+                self.media_card.setVisible(True)
+                self.adjustSize()
+        elif self.media_card.isVisible():
+            self.media_card.setVisible(False)
+            self.adjustSize()
 
     def _submit(self) -> None:
         text = self.input_edit.text().strip()
@@ -600,7 +757,7 @@ class FloatingOrbWindow(QWidget):
         p.drawLine(QPointF(cx, cy + outer_r - 2.0), QPointF(cx, pill.top()))
 
         # Live status text
-        label = "J.A.R.V.I.S." if st == "NOMINAL" else st[:10]
+        label = KAUL_SHORT_NAME if st == "NOMINAL" else st[:10]
         p.setFont(QFont("Segoe UI", 7, QFont.Weight.Bold))
         p.setPen(QColor(220, 246, 255, 240))
         p.drawText(QRectF(pill.left() + 6, pill.top() + 1, pill.width() - 34, pill.height() - 2), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, label)

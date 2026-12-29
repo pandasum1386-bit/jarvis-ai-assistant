@@ -68,109 +68,112 @@ from .voice import VoiceEngine, listen_once
 
 MAIN_QSS = """
 QWidget#rootFrame {
-    background-color: rgba(2, 8, 16, 135);
-    border: 1px solid rgba(0, 212, 255, 0.35);
-    border-radius: 4px;
+    background-color: rgba(4, 10, 20, 185);
+    border: 1.2px solid rgba(56, 189, 248, 0.32);
+    border-radius: 18px;
 }
 QWidget#topBezel {
-    background-color: rgba(2, 8, 16, 220);
-    border-bottom: 1px solid rgba(0, 212, 255, 0.25);
+    background-color: rgba(6, 14, 28, 228);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
 }
 QFrame#clockCard {
     background-color: transparent;
     border: none;
 }
 QFrame#statusPill {
-    background-color: rgba(3, 10, 20, 225);
-    border: 1px solid rgba(0, 212, 255, 0.45);
-    border-radius: 4px;
+    background-color: rgba(8, 18, 34, 228);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 14px;
 }
 QFrame#promptBar {
-    background-color: rgba(2, 9, 18, 228);
-    border: 1.2px solid rgba(0, 216, 255, 0.55);
-    border-radius: 4px;
+    background-color: rgba(8, 18, 34, 232);
+    border: 1.4px solid rgba(10, 132, 255, 0.62);
+    border-radius: 16px;
 }
 QFrame#chatOverlay {
-    background-color: rgba(2, 8, 16, 232);
-    border: 1px solid rgba(0, 212, 255, 0.45);
-    border-radius: 4px;
+    background-color: rgba(6, 14, 26, 235);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 16px;
 }
 QFrame#card {
-    background-color: rgba(3, 10, 20, 220);
-    border: 1px solid rgba(0, 200, 245, 0.32);
-    border-radius: 4px;
+    background-color: rgba(8, 18, 34, 225);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
 }
 QLabel {
-    color: #e2f5ff;
-    font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    color: #f4f8ff;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
 }
 QLabel#titleText {
-    color: #d8f2ff;
-    font-size: 11px;
+    color: #ffffff;
+    font-size: 12px;
     font-weight: 700;
-    letter-spacing: 3.5px;
+    letter-spacing: 2.0px;
 }
 QLabel#clockTime {
-    color: #f2fbff;
+    color: #ffffff;
     font-size: 28px;
     font-weight: 700;
     letter-spacing: 1px;
 }
 QLabel#clockDate {
-    color: #9ad0ec;
+    color: #b8d8ff;
     font-size: 10px;
     letter-spacing: 0.6px;
 }
 QLabel#subtle {
-    color: #84bddb;
+    color: #b0cde8;
     font-size: 10px;
 }
 QLabel#sectionTitle {
-    color: #7dd3fc;
+    color: #8fd0ff;
     font-size: 9px;
     font-weight: 700;
-    letter-spacing: 1.4px;
+    letter-spacing: 1.2px;
 }
 QPushButton {
-    background-color: rgba(11, 42, 70, 172);
-    color: #eefaff;
-    border: 1px solid rgba(72, 190, 245, 0.72);
-    border-radius: 5px;
-    padding: 5px 8px;
+    background-color: rgba(16, 36, 66, 200);
+    color: #f4f8ff;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 13px;
+    padding: 5px 10px;
     font-size: 10px;
     font-weight: 600;
+    font-family: "AaYuanWeiTuSi", "Segoe UI", sans-serif;
 }
 QPushButton:hover {
-    background-color: rgba(18, 68, 108, 205);
-    border-color: #8ee8ff;
+    background-color: rgba(10, 132, 255, 195);
+    border-color: #8fd0ff;
     color: #ffffff;
 }
 QPushButton:pressed {
-    background-color: rgba(32, 106, 164, 225);
-    border-color: #c2f2ff;
+    background-color: #0a84ff;
+    border-color: #ffffff;
 }
 QPushButton:disabled {
     color: #6b8fa3;
-    border-color: rgba(40, 72, 96, 0.55);
+    border-color: rgba(40, 72, 96, 0.45);
     background-color: rgba(7, 17, 28, 140);
 }
 QPushButton#pillBtn {
-    background-color: rgba(8, 36, 62, 175);
-    color: #eefaff;
-    border: 1px solid rgba(72, 184, 242, 0.75);
-    border-radius: 5px;
-    padding: 5px 12px;
+    background-color: rgba(14, 34, 62, 205);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 14px;
+    padding: 5px 13px;
     font-size: 11px;
     font-weight: 600;
 }
 QPushButton#pillBtn:hover {
-    background-color: rgba(16, 62, 98, 208);
-    border-color: #8ee8ff;
+    background-color: rgba(10, 132, 255, 205);
+    border-color: #9ed4ff;
 }
 QPushButton#dockBtn {
-    background-color: rgba(10, 40, 68, 175);
-    color: #eefaff;
-    border: 1.2px solid rgba(82, 190, 248, 0.78);
+    background-color: rgba(14, 34, 62, 205);
+    color: #ffffff;
+    border: 1.2px solid rgba(255, 255, 255, 0.22);
     border-radius: 17px;
     min-width: 34px;
     min-height: 34px;
@@ -179,21 +182,22 @@ QPushButton#dockBtn {
     padding: 0px;
 }
 QPushButton#dockBtn:hover {
-    background-color: rgba(24, 72, 118, 245);
-    border-color: #8ee8ff;
+    background-color: #0a84ff;
+    border-color: #c2e5ff;
     color: #ffffff;
 }
 QPushButton#dockBtn:pressed {
-    background-color: rgba(46, 130, 198, 255);
-    border-color: #d2f6ff;
+    background-color: #0066cc;
+    border-color: #ffffff;
 }
 QPushButton#winBtn {
-    background-color: transparent;
-    border: none;
-    color: #a4d9f5;
-    font-size: 12px;
-    padding: 4px 8px;
-    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    color: #f4f8ff;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0px;
 }
 QPushButton#winBtn:hover {
     background-color: rgba(72, 168, 232, 55);
@@ -526,17 +530,24 @@ class JarvisMainWindow(QMainWindow):
         tb.setContentsMargins(8, 2, 8, 2)
         tb.setSpacing(10)
 
+        from .ui_icons import KAUL_FULL_NAME, load_kaul_font, make_vector_icon
+
+        self._kaul_font = load_kaul_font()
+        QApplication.setFont(QFont(self._kaul_font, 10))
+
         left_hdr = QHBoxLayout()
         left_hdr.setSpacing(10)
-        ai_title = QLabel("ARTIFICIAL INTELLIGENCE")
+        ai_title = QLabel("K.A.U.L.")
         ai_title.setStyleSheet(
-            "color: #a6e9ff; font-family: 'Consolas', 'Segoe UI'; font-size: 11px; "
-            "font-weight: 700; letter-spacing: 2.8px;"
+            f"color: #ffffff; font-family: '{self._kaul_font}', 'Segoe UI'; font-size: 13px; "
+            "font-weight: 700; letter-spacing: 2.5px;"
         )
         left_hdr.addWidget(ai_title)
-        self._top_mic_pill = QPushButton("🎤 Microphone open")
+        self._top_mic_pill = QPushButton("Microphone open")
         self._top_mic_pill.setObjectName("pillBtn")
-        self._top_mic_pill.setToolTip("Click to enable / disable JARVIS listening to your microphone")
+        self._top_mic_pill.setIcon(make_vector_icon("mic", "#ffffff", 13))
+        self._top_mic_pill.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self._top_mic_pill.setToolTip("Click to enable / disable K.A.U.L. listening to your microphone")
         self._top_mic_pill.clicked.connect(self._toggle_listen)
         left_hdr.addWidget(self._top_mic_pill)
         tb.addLayout(left_hdr)
@@ -550,13 +561,21 @@ class JarvisMainWindow(QMainWindow):
 
         tb.addStretch(1)
 
-        # Right Digital Clock (HH:MM:SS / YYYY.MM.DD) + Model badge + Window buttons
+        # Right Digital Clock + K.A.U.L. Full Name + Model badge + Circular Vector Window buttons
         right_top = QHBoxLayout()
         right_top.setSpacing(6)
+        kaul_full_lbl = QLabel(KAUL_FULL_NAME)
+        kaul_full_lbl.setStyleSheet(
+            f"color: #ffffff; font-family: '{self._kaul_font}', 'Segoe UI'; font-size: 10px; "
+            "font-weight: 600; background-color: rgba(10, 132, 255, 65); "
+            "border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 12px; padding: 3px 10px;"
+        )
+        right_top.addWidget(kaul_full_lbl)
+
         self.model_badge = QLabel("● Core connected")
         self.model_badge.setStyleSheet(
-            "background-color: rgba(4, 15, 26, 185); color: #cdeeff; "
-            "border: 1px solid rgba(0, 212, 255, 0.45); border-radius: 4px; "
+            "background-color: rgba(10, 22, 42, 220); color: #f4f8ff; "
+            "border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px; "
             "padding: 4px 10px; font-size: 10px; font-weight: bold;"
         )
         right_top.addWidget(self.model_badge)
@@ -565,25 +584,27 @@ class JarvisMainWindow(QMainWindow):
         clock_col.setSpacing(0)
         self.clock_time_label = QLabel(datetime.now().strftime("%H:%M:%S"))
         self.clock_time_label.setStyleSheet(
-            "color: #dff8ff; font-family: 'Consolas'; font-size: 16px; font-weight: 700; letter-spacing: 1.5px;"
+            "color: #ffffff; font-family: 'Consolas'; font-size: 16px; font-weight: 700; letter-spacing: 1.5px;"
         )
         self.clock_time_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.clock_date_label = QLabel(datetime.now().strftime("%Y.%m.%d"))
-        self.clock_date_label.setStyleSheet("color: #74c2de; font-family: 'Consolas'; font-size: 9px;")
+        self.clock_date_label.setStyleSheet("color: #b8d8ff; font-family: 'Consolas'; font-size: 9px;")
         self.clock_date_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         clock_col.addWidget(self.clock_time_label)
         clock_col.addWidget(self.clock_date_label)
         right_top.addLayout(clock_col)
 
-        for sym, tip, cb, obj_name in (
-            ("⛶", "Toggle Fullscreen / Windowed (F11)", self._toggle_fullscreen, "winBtn"),
-            ("⚙", "Open Settings", self._open_settings, "winBtn"),
-            ("◉", "Collapse to floating J.A.R.V.I.S. Orb", self._collapse_to_orb, "winBtn"),
-            ("─", "Minimize", self.showMinimized, "winBtn"),
-            ("✕", "Collapse to Orb / Close", self.close, "closeBtn"),
+        for icon_name, tip, cb, obj_name in (
+            ("fullscreen", "Toggle Fullscreen / Windowed (F11)", self._toggle_fullscreen, "winBtn"),
+            ("settings", "Open Settings", self._open_settings, "winBtn"),
+            ("orb", "Collapse to floating K.A.U.L. Orb", self._collapse_to_orb, "winBtn"),
+            ("minimize", "Minimize", self.showMinimized, "winBtn"),
+            ("close", "Collapse to Orb / Close", self.close, "closeBtn"),
         ):
-            btn = QPushButton(sym)
+            btn = QPushButton()
             btn.setObjectName(obj_name)
+            btn.setFixedSize(28, 28)
+            btn.setIcon(make_vector_icon(icon_name, "#ffffff", 13))
             btn.setToolTip(tip)
             btn.clicked.connect(cb)
             right_top.addWidget(btn)
@@ -796,42 +817,71 @@ class JarvisMainWindow(QMainWindow):
         center_pills = QHBoxLayout()
         center_pills.setSpacing(5)
         center_pills.addStretch()
-        open_file_pill = QPushButton("OPEN FILE")
+        open_file_pill = QPushButton("OPEN FOLDER")
         open_file_pill.setFixedHeight(26)
+        open_file_pill.setIcon(make_vector_icon("file", "#ffffff", 12))
+        open_file_pill.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         open_file_pill.clicked.connect(self._choose_workspace)
-        watch_doc_btn = QPushButton("WATCH PDF/IMG")
+
+        watch_doc_btn = QPushButton("UPLOAD DOC")
         watch_doc_btn.setFixedHeight(26)
-        watch_doc_btn.setToolTip("Open & let JARVIS watch any PDF, PNG, or JPG file")
+        watch_doc_btn.setIcon(make_vector_icon("upload", "#ffffff", 12))
+        watch_doc_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        watch_doc_btn.setToolTip("Upload & let K.A.U.L. read any PDF, TXT, MD, DOCX, CSV, JSON, or Image")
         watch_doc_btn.clicked.connect(self._attach_image_file)
+
         self.chat_toggle_btn = QPushButton("HIDE LOG")
         self.chat_toggle_btn.setFixedHeight(26)
+        self.chat_toggle_btn.setIcon(make_vector_icon("chat", "#ffffff", 12))
+        self.chat_toggle_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.chat_toggle_btn.clicked.connect(self._toggle_chat_overlay)
-        self.modules_btn = QPushButton("HUD MODULES ▾")
+
+        self.modules_btn = QPushButton("MODULES")
         self.modules_btn.setFixedHeight(26)
+        self.modules_btn.setIcon(make_vector_icon("grid", "#ffffff", 12))
+        self.modules_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.modules_btn.setToolTip("Show / hide / swap HUD modules")
         self.modules_btn.clicked.connect(self._open_modules_menu)
-        self.skills_btn = QPushButton("SKILLS ▾")
+
+        self.skills_btn = QPushButton("SKILLS")
         self.skills_btn.setFixedHeight(26)
-        self.skills_btn.setToolTip("Enable, disable, or install JARVIS skills")
+        self.skills_btn.setIcon(make_vector_icon("skills", "#7ccbff", 12))
+        self.skills_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+        self.skills_btn.setToolTip("Enable, disable, or install K.A.U.L. skills")
         self.skills_btn.clicked.connect(self._open_skills_menu)
-        self.google_btn = QPushButton("GMAIL / CAL ▾")
+
+        self.google_btn = QPushButton("GOOGLE")
         self.google_btn.setFixedHeight(26)
+        self.google_btn.setIcon(make_vector_icon("cloud", "#ffffff", 12))
+        self.google_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.google_btn.setToolTip("Connect or check Gmail & Google Calendar")
         self.google_btn.clicked.connect(self._open_google_menu)
+
         spec_win_btn = QPushButton("PC SPEC")
         spec_win_btn.setFixedHeight(26)
+        spec_win_btn.setIcon(make_vector_icon("cpu", "#ffffff", 12))
+        spec_win_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         spec_win_btn.setToolTip("Open PC Spec & Usage Window")
         spec_win_btn.clicked.connect(self._open_pc_spec_window)
-        weather_win_btn = QPushButton("YL WEATHER")
+
+        weather_win_btn = QPushButton("WEATHER")
         weather_win_btn.setFixedHeight(26)
+        weather_win_btn.setIcon(make_vector_icon("cloud", "#9ed4ff", 12))
+        weather_win_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         weather_win_btn.setToolTip("Open 5-Day Yuen Long Weather Window")
         weather_win_btn.clicked.connect(self._open_weather_window)
-        self.windows_btn = QPushButton("WINDOWS ▾")
+
+        self.windows_btn = QPushButton("WINDOWS")
         self.windows_btn.setFixedHeight(26)
+        self.windows_btn.setIcon(make_vector_icon("window", "#ffffff", 12))
+        self.windows_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.windows_btn.setToolTip("Open multiple floating windows simultaneously")
         self.windows_btn.clicked.connect(self._open_windows_menu)
-        orb_pill = QPushButton("MINI ORB")
+
+        orb_pill = QPushButton("ORB")
         orb_pill.setFixedHeight(26)
+        orb_pill.setIcon(make_vector_icon("orb", "#7ccbff", 12))
+        orb_pill.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         orb_pill.clicked.connect(self._collapse_to_orb)
         for btn in (open_file_pill, watch_doc_btn, self.chat_toggle_btn, self.modules_btn, self.skills_btn, self.google_btn, spec_win_btn, weather_win_btn, self.windows_btn, orb_pill):
             center_pills.addWidget(btn)
@@ -1485,7 +1535,7 @@ class JarvisMainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         tray = QSystemTrayIcon(self._app_icon if not self._app_icon.isNull() else self.windowIcon(), self)
-        tray.setToolTip("J.A.R.V.I.S. Personal AI Companion")
+        tray.setToolTip("K.A.U.L. — Keeping All Users Lazy")
 
         menu = QMenu(self)
         act_quick = QAction("Quick Ask  (Ctrl+Shift+J)", menu)
@@ -1651,11 +1701,14 @@ class JarvisMainWindow(QMainWindow):
                 else "background-color: rgba(48, 16, 24, 225); color: #ff8599; border: 1px solid rgba(255, 77, 109, 0.55);"
             )
         if getattr(self, "_top_mic_pill", None) is not None:
-            self._top_mic_pill.setText("🎤 Microphone open" if listen_on else "🔇 Microphone closed")
+            from .ui_icons import make_vector_icon
+
+            self._top_mic_pill.setText("Microphone open" if listen_on else "Microphone closed")
+            self._top_mic_pill.setIcon(make_vector_icon("mic" if listen_on else "mic_off", "#ffffff" if listen_on else "#ff99a8", 13))
             self._top_mic_pill.setStyleSheet(
-                "background-color: rgba(7, 22, 38, 220); color: #d8f4ff; border: 1px solid rgba(72, 168, 232, 0.7);"
+                "background-color: rgba(14, 34, 62, 220); color: #ffffff; border: 1px solid rgba(56, 189, 248, 0.72); border-radius: 14px;"
                 if listen_on
-                else "background-color: rgba(34, 14, 22, 220); color: #ff99a8; border: 1px solid rgba(255, 92, 112, 0.55);"
+                else "background-color: rgba(42, 16, 26, 220); color: #ff99a8; border: 1px solid rgba(255, 92, 112, 0.55); border-radius: 14px;"
             )
         if getattr(self, "sound_btn", None) is not None:
             self.sound_btn.setText("SOUND: ON" if sound_on else "SOUND: OFF")
@@ -1992,10 +2045,10 @@ class JarvisMainWindow(QMainWindow):
         escaped = html.escape(text)
         self.chat_view.append(
             f'<div style="margin:8px 4px; padding:6px 12px; text-align:center; '
-            f'border-radius:999px; border:1px solid rgba(0, 229, 255, 0.22); '
-            f'background-color:rgba(0, 160, 210, 0.08); color:#88d9f0; '
+            f'border-radius:999px; border:1px solid rgba(56, 189, 248, 0.28); '
+            f'background-color:rgba(10, 132, 255, 0.12); color:#e8f3ff; '
             f'font-size:11px; letter-spacing:0.4px;">'
-            f'<span style="color:#00e5ff; font-weight:bold;">JARVIS</span>'
+            f'<span style="color:#38bdf8; font-weight:bold;">K.A.U.L.</span>'
             f'&nbsp;&bull;&nbsp;{escaped}</div>'
         )
 
@@ -2104,14 +2157,39 @@ class JarvisMainWindow(QMainWindow):
     def _attach_image_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select PDF or Image for J.A.R.V.I.S. to Watch",
+            "Upload PDF, Document, or Image for K.A.U.L.",
             self.config.workspace_dir or str(Path.home()),
-            "PDF & Images (*.pdf *.png *.jpg *.jpeg *.webp *.bmp);;PDF Files (*.pdf);;Images (*.png *.jpg *.jpeg *.webp *.bmp)",
+            "All Supported (*.pdf *.txt *.md *.docx *.csv *.json *.py *.js *.ts *.html *.xml *.log *.yaml *.yml *.png *.jpg *.jpeg *.webp *.bmp);;"
+            "PDF & Docs (*.pdf *.txt *.md *.docx *.csv *.json);;"
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All Files (*.*)",
         )
         if not path:
             return
         p = Path(path)
-        if p.suffix.lower() == ".pdf":
+        suf = p.suffix.lower()
+        if suf not in (".pdf", ".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+            try:
+                if suf == ".docx":
+                    import zipfile
+                    import xml.etree.ElementTree as ET
+
+                    with zipfile.ZipFile(str(p)) as zf:
+                        xml_data = zf.read("word/document.xml")
+                    root = ET.fromstring(xml_data)
+                    doc_text = " ".join(t.text or "" for t in root.iter() if t.tag.endswith("}t"))
+                else:
+                    doc_text = p.read_text(encoding="utf-8", errors="replace")
+                self._attached_doc_text = doc_text[:10000]
+                self._attached_doc_name = p.name
+                self.attach_thumb.setText(suf.lstrip(".").upper()[:4] or "DOC")
+                self.attach_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.attach_info.setText(f"DOC: {p.name} ({len(doc_text)} chars)")
+                self.attach_bar.setVisible(True)
+                self._append_tool_log("upload_doc", f"{p.name} ({len(doc_text)} chars)")
+            except Exception as exc:
+                QMessageBox.warning(self, "Document Load Failed", str(exc))
+            return
+        if suf == ".pdf":
             try:
                 from pypdf import PdfReader  # type: ignore
 
@@ -2361,7 +2439,7 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "_voice_chat_pop_widget", None) is not None:
             self._voice_chat_pop_widget.set_ai_reply("Canceled.")
 
-        self._append_chat("J.A.R.V.I.S.", "Canceled.", "#00e5ff", "rgba(0,229,255,0.09)")
+        self._append_chat("K.A.U.L.", "Canceled.", "#38bdf8", "rgba(10,132,255,0.14)")
         self._append_tool_log("cancel", "Canceled.")
 
         if self.config.voice_enabled:
@@ -2678,7 +2756,7 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "_web_used_in_turn", False) and getattr(self, "_web_results_win", None) is not None:
             self._web_results_win.set_conclusion(reply)
 
-        self._append_chat("J.A.R.V.I.S.", short_reply, "#00e5ff", "rgba(0,229,255,0.09)")
+        self._append_chat("K.A.U.L.", short_reply, "#38bdf8", "rgba(10,132,255,0.14)")
         if getattr(self, "voice_chat_widget", None) is not None:
             self.voice_chat_widget.set_ai_reply(short_reply)
         if getattr(self, "_voice_chat_pop_widget", None) is not None:
@@ -2990,7 +3068,7 @@ class JarvisMainWindow(QMainWindow):
         self.history = self.session_store.to_chat_history(sid)
         self.chat_view.clear()
         for m in self.history:
-            who = "YOU" if m["role"] == "user" else "J.A.R.V.I.S."
+            who = "YOU" if m["role"] == "user" else "K.A.U.L."
             col = "#ffb800" if m["role"] == "user" else "#00e5ff"
             bg = "rgba(255,184,0,0.08)" if m["role"] == "user" else "rgba(0,229,255,0.09)"
             self._append_chat(who, m["content"], col, bg, align="right" if m["role"] == "user" else "left")

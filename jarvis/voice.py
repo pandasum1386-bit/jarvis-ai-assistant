@@ -87,6 +87,7 @@ def strip_markdown_for_speech(text: str) -> str:
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
     s = re.sub(r"(?:https?://|www\.)\S+", " ", s)
     s = re.sub(r"\bJ\.?\s*A\.?\s*R\.?\s*V\.?\s*I\.?\s*S\.?(?:'s)?(?=\s|$|[^A-Za-z0-9])", "Jarvis", s, flags=re.I)
+    s = re.sub(r"\bK\.?\s*A\.?\s*U\.?\s*L\.?(?:'s)?(?=\s|$|[^A-Za-z0-9])", "Kaul", s, flags=re.I)
     # Remove emojis and pictographs that make TTS stutter or fail
     s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf]+", " ", s)
     s = s.replace("&", " and ").replace("%", " percent ")

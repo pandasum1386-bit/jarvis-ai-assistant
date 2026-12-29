@@ -225,23 +225,26 @@ class ArcReactorWidget(QWidget):
         p.drawEllipse(QPointF(cx, cy), base_r * 0.40, base_r * 0.40)
         p.drawEllipse(QPointF(cx, cy), base_r * 0.25, base_r * 0.25)
 
-        # 8. Bold static "J.A.R.V.I.S." text auto-fitted cleanly inside the white inner ring
-        max_text_w = base_r * 0.94
-        pt_sz = max(5.0, base_r * 0.135)
-        spacing = 0.4 if dim < 110 else max(0.8, base_r * 0.012)
-        font = QFont("Segoe UI", 10, QFont.Weight.Bold)
+        # 8. Bold static "KAUL" short name auto-fitted cleanly inside the white inner ring
+        from .ui_icons import KAUL_SHORT_NAME, load_kaul_font
+
+        core_label = KAUL_SHORT_NAME
+        max_text_w = base_r * 0.90
+        pt_sz = max(5.5, base_r * 0.165)
+        spacing = 0.6 if dim < 110 else max(1.2, base_r * 0.018)
+        font = QFont(load_kaul_font(), 10, QFont.Weight.Bold)
         font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
         while pt_sz > 4.5:
             font.setPointSizeF(pt_sz)
-            if QFontMetricsF(font).horizontalAdvance("J.A.R.V.I.S.") <= max_text_w:
+            if QFontMetricsF(font).horizontalAdvance(core_label) <= max_text_w:
                 break
             pt_sz -= 0.4
         p.setFont(font)
         text_rect = QRectF(cx - base_r * 0.56, cy - base_r * 0.18, base_r * 1.12, base_r * 0.36)
-        p.setPen(QColor(0, 229, 255, 110))
-        p.drawText(text_rect.translated(0, 1), Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
-        p.setPen(QColor(238, 252, 255, 252))
-        p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, "J.A.R.V.I.S.")
+        p.setPen(QColor(10, 132, 255, 135))
+        p.drawText(text_rect.translated(0, 1), Qt.AlignmentFlag.AlignCenter, core_label)
+        p.setPen(QColor(255, 255, 255, 255))
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, core_label)
 
         # 9. 360° Surrounding Voice-Waveform Ring (聲紋環繞動畫) when voice is active
         voice_active = (self._state in ("LISTENING", "SPEAKING")) or (lvl > 0.02)
