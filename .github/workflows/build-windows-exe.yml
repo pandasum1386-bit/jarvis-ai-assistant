@@ -33,9 +33,6 @@ jobs:
       - name: Build JARVIS.exe
         run: pyinstaller --clean --noconfirm jarvis.spec
 
-      - name: Build Antigravity.exe (Google Antigravity DeepSeek Edition)
-        run: pyinstaller --clean --noconfirm antigravity.spec
-
       - name: Stage lightweight guides & iPhone PWA zip
         shell: pwsh
         run: |
@@ -44,7 +41,7 @@ jobs:
           Copy-Item -Recurse guides package/guides
           Compress-Archive -Path package/* -DestinationPath dist/JARVIS-Guides-And-PWA.zip -Force
 
-      - name: Publish EXEs to GitHub Release (latest)
+      - name: Publish JARVIS.exe to GitHub Release (latest)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,8 +49,9 @@ jobs:
           $tag = "latest"
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --title "JARVIS Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
+            gh release create $tag --title "K.A.U.L. Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
           } else {
-            gh release edit $tag --notes "Automated Windows build from commit ${{ github.sha }}."
+            gh release edit $tag --title "K.A.U.L. Windows EXE (Latest)" --notes "Automated Windows build from commit ${{ github.sha }}."
           }
-          gh release upload $tag dist/JARVIS.exe dist/Antigravity.exe dist/JARVIS-Guides-And-PWA.zip --clobber
+          gh release delete-asset $tag Antigravity.exe --yes 2>$null
+          gh release upload $tag dist/JARVIS.exe dist/JARVIS-Guides-And-PWA.zip --clobber
