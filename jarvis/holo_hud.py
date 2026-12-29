@@ -816,8 +816,9 @@ class ReactorFrameWidget(QWidget):
         self._angle = 0.0
         self._flow = 0.0
 
+        self._last_tick_ts = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(120)
+        self._timer.setInterval(33)  # Smooth ~30 FPS surrounding frame rotation
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -854,11 +855,18 @@ class ReactorFrameWidget(QWidget):
 
     def _tick(self) -> None:
         if not self.isVisible():
+            self._last_tick_ts = 0.0
             return
+        import time as _t
+
+        now = _t.monotonic()
+        dt_sec = 0.033 if self._last_tick_ts <= 0.0 else min(0.08, max(0.008, now - self._last_tick_ts))
+        self._last_tick_ts = now
+        dt_scale = dt_sec / 0.033
         st = self.reactor.state()
         fast = st in ("THINKING", "EXECUTING", "SPEAKING", "SCANNING", "LISTENING")
-        self._angle = (self._angle + (0.9 if fast else 0.25)) % 360.0
-        self._flow = (self._flow + (0.022 if fast else 0.008)) % 1.0
+        self._angle = (self._angle + (0.95 if fast else 0.35) * dt_scale) % 360.0
+        self._flow = (self._flow + (0.020 if fast else 0.008) * dt_scale) % 1.0
         self.update()
 
     def _color(self) -> QColor:

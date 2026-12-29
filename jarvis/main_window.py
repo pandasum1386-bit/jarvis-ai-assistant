@@ -1118,7 +1118,14 @@ class JarvisMainWindow(QMainWindow):
         self._fs_shortcut = QShortcut(QKeySequence("F11"), self)
         self._fs_shortcut.activated.connect(self._toggle_fullscreen)
 
-        self._click_overlay = None
+        from .holo_hud import ClickRippleOverlay
+
+        self._click_overlay = ClickRippleOverlay(self)
+        self._click_overlay.setGeometry(self.rect())
+        self._click_overlay.raise_()
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.installEventFilter(self)
         self._collapsing = False
 
     def _toggle_system_panels(self) -> None:
@@ -1411,8 +1418,9 @@ class JarvisMainWindow(QMainWindow):
         if getattr(self, "_spec_pop_win", None) is None:
             from .hud_modules import FloatingModuleWindow, PcSpecWidget
 
-            self._spec_pop_win = FloatingModuleWindow("PC SPEC & USAGE // J.A.R.V.I.S.", PcSpecWidget())
+            self._spec_pop_win = FloatingModuleWindow("PC SPEC & USAGE // K.A.U.L.", PcSpecWidget())
         self._spec_pop_win.show_animated()
+        self._play_pixel_assemble(self._spec_pop_win.geometry())
 
     def _open_weather_window(self) -> None:
         if getattr(self, "_weather_pop_win", None) is None:
@@ -1420,6 +1428,7 @@ class JarvisMainWindow(QMainWindow):
 
             self._weather_pop_win = FloatingModuleWindow("YUEN LONG 5-DAY WEATHER // HK", WeatherYuenLongWidget())
         self._weather_pop_win.show_animated()
+        self._play_pixel_assemble(self._weather_pop_win.geometry())
 
     def _open_voice_chat_window(self) -> None:
         if getattr(self, "_voice_chat_pop_win", None) is None:
@@ -1430,6 +1439,7 @@ class JarvisMainWindow(QMainWindow):
             self._voice_chat_pop_widget = w
             self._voice_chat_pop_win = FloatingModuleWindow("LIVE VOICE CHAT // 粵語 → EN", w)
         self._voice_chat_pop_win.show_animated()
+        self._play_pixel_assemble(self._voice_chat_pop_win.geometry())
 
     def _open_web_results_window(self) -> None:
         win = getattr(self, "_web_results_win", None)
@@ -1715,8 +1725,8 @@ class JarvisMainWindow(QMainWindow):
             self.mini_orb.reactor.set_theme_colors(n_start, n_end, a_start, a_end)
         if hasattr(self.quick_bar, "set_theme_gradient"):
             self.quick_bar.set_theme_gradient(act_start, act_end)
-        if getattr(self, "_ripple_overlay", None) is not None and hasattr(self._ripple_overlay, "set_theme_colors"):
-            self._ripple_overlay.set_theme_colors(act_start, act_end)
+        if getattr(self, "_click_overlay", None) is not None and hasattr(self._click_overlay, "set_theme_colors"):
+            self._click_overlay.set_theme_colors(act_start, act_end)
         root_w = getattr(self, "_root_frame", None)
         if root_w is not None:
             from PySide6.QtGui import QColor as _QC
@@ -1901,34 +1911,40 @@ class JarvisMainWindow(QMainWindow):
         self.mini_orb.reactor.set_state(self.reactor.state())
         self.mini_orb.reactor.set_watching(self.screen_watcher.is_watching())
 
-        overlay = getattr(self, "_click_overlay", None)
-        if overlay is not None:
-            overlay.trigger_sweep(opening=False)
+        from PySide6.QtCore import QPointF, QRectF
 
-        prev = getattr(self, "_fade_anim", None)
-        if prev is not None:
-            try:
-                prev.stop()
-            except Exception:
-                pass
-        anim = QPropertyAnimation(self, b"windowOpacity", self)
-        anim.setDuration(200)
-        anim.setStartValue(self.windowOpacity())
-        anim.setEndValue(0.0)
-        anim.setEasingCurve(QEasingCurve.Type.InCubic)
+        src_rect = QRectF(self.geometry())
+        orb_pos = self.mini_orb.pos()
+        target_pt = QPointF(orb_pos.x() + 84.0, orb_pos.y() + 50.0)
+        agent_on = bool(getattr(self.config, "agent_mode", False))
+        ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+        te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+
+        self.hide()
 
         def _finish_collapse() -> None:
             self._collapsing = False
-            self.hide()
             self.setWindowOpacity(1.0)
             self.mini_orb.animate_show()
             if getattr(self.config, "typing_pet_enabled", False):
                 self._key_pet_listener.start()
-                self.typing_pet.animate_show(self.mini_orb.pos())
+                self.typing_pet.anchor_below(self.mini_orb.pos())
+                self.typing_pet.animate_show()
 
-        anim.finished.connect(_finish_collapse)
-        self._fade_anim = anim
-        anim.start()
+        try:
+            from .startup_splash import KaulCollapseToOrbSplash
+
+            splash = KaulCollapseToOrbSplash(
+                source_rect=src_rect,
+                target_pt=target_pt,
+                on_finished=_finish_collapse,
+                theme_start=ts,
+                theme_end=te,
+            )
+            self._collapse_splash = splash
+            splash.start()
+        except Exception:
+            _finish_collapse()
 
     def _restore_from_orb(self) -> None:
         self.quick_bar.animate_hide()
@@ -2138,9 +2154,35 @@ class JarvisMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------
+    def _play_pixel_assemble(self, target_rect) -> None:
+        try:
+            from PySide6.QtCore import QPointF, QRectF
+            from .startup_splash import KaulPixelAssembleSplash
+
+            sender = self.sender()
+            if isinstance(sender, QWidget):
+                g = sender.mapToGlobal(sender.rect().center())
+                origin = QPointF(g.x(), g.y())
+            else:
+                origin = QPointF(self.x() + self.width() * 0.5, self.y() + self.height() * 0.5)
+            agent_on = bool(getattr(self.config, "agent_mode", False))
+            ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
+            te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
+            splash = KaulPixelAssembleSplash(origin, QRectF(target_rect), theme_start=ts, theme_end=te)
+            self._assemble_splash = splash
+            splash.start()
+        except Exception:
+            pass
+
     def _open_settings(self) -> None:
         was_hud_visible = self.isVisible()
         dlg = SettingsDialog(self.config, parent=self if was_hud_visible else None, icon_path=self._icon_path)
+        if was_hud_visible:
+            from PySide6.QtCore import QRect
+
+            cx = self.x() + (self.width() - 640) // 2
+            cy = self.y() + (self.height() - 560) // 2
+            self._play_pixel_assemble(QRect(cx, cy, 640, 560))
         if dlg.exec():
             self.config = dlg.result_config()
             save_config(self.config)

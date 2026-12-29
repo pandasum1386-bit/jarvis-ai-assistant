@@ -56,8 +56,9 @@ class ArcReactorWidget(QWidget):
         self.setMinimumSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
+        self._last_tick_ts = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(100)  # ~10 FPS idle, 20 FPS active (smooth & low CPU)
+        self._timer.setInterval(33)  # Smooth 30 FPS for fluid core rotation & star drift
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
@@ -71,7 +72,7 @@ class ArcReactorWidget(QWidget):
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
-        target_ms = 100 if self._state == "NOMINAL" else 50
+        target_ms = 33 if self._state == "NOMINAL" else 25
         if self._timer.interval() != target_ms:
             self._timer.setInterval(target_ms)
         if self.isVisible():
@@ -102,23 +103,33 @@ class ArcReactorWidget(QWidget):
 
     def _tick(self) -> None:
         if not self.isVisible():
+            self._last_tick_ts = 0.0
             return
-        dt_scale = self._timer.interval() / 33.0
-        speed = 0.75
+        import time as _t
+
+        now = _t.monotonic()
+        if self._last_tick_ts <= 0.0:
+            dt_sec = 0.033
+        else:
+            dt_sec = min(0.08, max(0.008, now - self._last_tick_ts))
+        self._last_tick_ts = now
+        dt_scale = dt_sec / 0.033
+
+        speed = 0.95
         if self._state in ("THINKING", "EXECUTING", "SPEAKING"):
             speed = 2.4
         elif self._state == "SCANNING":
-            speed = 3.4
+            speed = 3.2
         elif self._state == "LISTENING":
-            speed = 1.9 + self._smooth_lvl * 2.4
+            speed = 1.9 + self._smooth_lvl * 2.2
         elif self._agent_on:
-            speed = 1.35
+            speed = 1.45
         self._angle = (self._angle + speed * dt_scale) % 360.0
-        self._pulse = (self._pulse + 0.08 * dt_scale * (1.35 if speed > 1.6 else 1.0)) % (math.pi * 2)
+        self._pulse = (self._pulse + 0.075 * dt_scale * (1.3 if speed > 1.6 else 1.0)) % (math.pi * 2)
         if self._state != "LISTENING" and self._mic_level > 0.0:
             self._mic_level = max(0.0, self._mic_level - 0.08)
 
-        # Drift constellation mind-map stars gently leftward & across
+        # Drift constellation mind-map stars smoothly leftward & across
         for st in self._stars:
             st[0] = (st[0] + st[2] * dt_scale) % 1.0
             st[1] = (st[1] + st[3] * dt_scale) % 1.0

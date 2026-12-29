@@ -607,8 +607,9 @@ class _OrbPixelTrailOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self._particles: list = []  # [x, y, size, alpha, QColor]
+        self._last_spawn: Optional[tuple] = None
         self._timer = QTimer(self)
-        self._timer.setInterval(33)
+        self._timer.setInterval(16)  # Silky 60 FPS pixel trail
         self._timer.timeout.connect(self._tick)
 
     def spawn(self, gx: float, gy: float, c_start: QColor, c_end: QColor) -> None:
@@ -618,20 +619,36 @@ class _OrbPixelTrailOverlay(QWidget):
         if screen is not None and not self.isVisible():
             self.setGeometry(screen.virtualGeometry())
         geo = self.geometry()
-        lx = round((gx - geo.x()) / 4.0) * 4.0
-        ly = round((gy - geo.y()) / 4.0) * 4.0
-        for _ in range(2):
-            ox = _rnd.choice((-8, -4, 0, 4, 8))
-            oy = _rnd.choice((-8, -4, 0, 4, 8))
+        lx = gx - geo.x()
+        ly = gy - geo.y()
+
+        # Interpolate smoothly along drag path so fast drags never leave gaps
+        prev = self._last_spawn
+        self._last_spawn = (lx, ly)
+        steps = 1
+        px0, py0 = lx, ly
+        if prev is not None:
+            dist = math.hypot(lx - prev[0], ly - prev[1])
+            if dist < 240.0:
+                px0, py0 = prev
+                steps = max(1, min(8, int(dist / 6.0)))
+
+        for s_i in range(1, steps + 1):
+            frac = s_i / steps
+            ix = px0 + (lx - px0) * frac
+            iy = py0 + (ly - py0) * frac
+            ox = _rnd.uniform(-6.0, 6.0)
+            oy = _rnd.uniform(-6.0, 6.0)
             mix = _rnd.random()
             col = QColor(
                 int(c_start.red() * (1 - mix) + c_end.red() * mix),
                 int(c_start.green() * (1 - mix) + c_end.green() * mix),
                 int(c_start.blue() * (1 - mix) + c_end.blue() * mix),
             )
-            self._particles.append([lx + ox, ly + oy, _rnd.choice((6.0, 8.0, 10.0)), 230, col])
-        if len(self._particles) > 60:
-            self._particles = self._particles[-60:]
+            self._particles.append([ix + ox, iy + oy, _rnd.choice((5.0, 7.0, 9.0)), 235.0, col])
+
+        if len(self._particles) > 220:
+            self._particles = self._particles[-220:]
         if not self.isVisible():
             self.show()
         if not self._timer.isActive():
@@ -640,11 +657,12 @@ class _OrbPixelTrailOverlay(QWidget):
     def _tick(self) -> None:
         nxt = []
         for pt in self._particles:
-            pt[3] -= 18
-            if pt[3] > 8:
+            pt[3] -= 5.5  # Long graceful fading trail (~3x longer)
+            if pt[3] > 6.0:
                 nxt.append(pt)
         self._particles = nxt
         if not self._particles:
+            self._last_spawn = None
             self._timer.stop()
             self.hide()
             return
@@ -654,12 +672,47 @@ class _OrbPixelTrailOverlay(QWidget):
         if not self._particles:
             return
         p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        # 1) Smooth tapering brushstroke ribbon connecting consecutive trail points
+        n = len(self._particles)
+        if n >= 2:
+            for i in range(1, n):
+                x0, y0, _sz0, a0, c0 = self._particles[i - 1]
+                x1, y1, _sz1, a1, c1 = self._particles[i]
+                if math.hypot(x1 - x0, y1 - y0) > 120.0:
+                    continue
+                frac = max(0.0, min(1.0, a1 / 235.0))
+                pen = QPen(
+                    QColor(c1.red(), c1.green(), c1.blue(), int(a1 * 0.42)),
+                    max(1.5, 16.0 * frac),
+                    Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap,
+                    Qt.PenJoinStyle.RoundJoin,
+                )
+                p.setPen(pen)
+                p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+                # Inner bright core stroke
+                core_pen = QPen(
+                    QColor(235, 248, 255, int(a1 * 0.35)),
+                    max(1.0, 5.5 * frac),
+                    Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap,
+                )
+                p.setPen(core_pen)
+                p.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+
+        # 2) Crisp pixel square sparks riding along the brushstroke
         p.setPen(Qt.PenStyle.NoPen)
-        for x, y, sz, alpha, col in self._particles:
-            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha)))
-            p.drawRect(QRectF(x - sz / 2.0, y - sz / 2.0, sz, sz))
-            p.setBrush(QColor(255, 255, 255, int(alpha * 0.65)))
-            p.drawRect(QRectF(x - sz / 4.0, y - sz / 4.0, sz / 2.0, sz / 2.0))
+        for idx, (x, y, sz, alpha, col) in enumerate(self._particles):
+            if idx % 2 != 0:
+                continue
+            frac = max(0.0, min(1.0, alpha / 235.0))
+            cur_sz = max(2.0, sz * (0.45 + 0.55 * frac))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), int(alpha * 0.9)))
+            p.drawRect(QRectF(x - cur_sz / 2.0, y - cur_sz / 2.0, cur_sz, cur_sz))
+            p.setBrush(QColor(255, 255, 255, int(alpha * 0.6)))
+            p.drawRect(QRectF(x - cur_sz / 4.0, y - cur_sz / 4.0, cur_sz / 2.0, cur_sz / 2.0))
 
 
 class FloatingOrbWindow(QWidget):

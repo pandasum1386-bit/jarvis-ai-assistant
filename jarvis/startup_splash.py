@@ -417,3 +417,193 @@ class KaulShutdownSplash(QWidget):
                 p.setBrush(QColor(245, 252, 255, int(240 * rift_env)))
                 p.drawRect(QRectF(px - 4, py - 3, 8, 6))
 
+
+class KaulCollapseToOrbSplash(QWidget):
+    """Big HUD window dissolves into glowing pixel blocks sucked straight into the Small Orb."""
+
+    TOTAL_SEC = 0.62
+
+    def __init__(
+        self,
+        source_rect: QRectF,
+        target_pt: QPointF,
+        on_finished: Optional[Callable[[], None]] = None,
+        theme_start: str = "#38bdf8",
+        theme_end: str = "#0d47a1",
+    ) -> None:
+        super().__init__(None)
+        self._on_finished = on_finished
+        self._done = False
+        self._c_light = QColor(theme_start or "#38bdf8")
+        self._c_deep = QColor(theme_end or "#0d47a1")
+        self._target = target_pt
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        screen = QApplication.primaryScreen()
+        geo = screen.virtualGeometry() if screen is not None else source_rect.toRect()
+        self.setGeometry(geo)
+        ox, oy = float(geo.x()), float(geo.y())
+        self._tx = target_pt.x() - ox
+        self._ty = target_pt.y() - oy
+
+        # Build a crisp grid of pixel blocks across the HUD region
+        rng = random.Random(7331)
+        cols, rows = 14, 9
+        self._blocks: List[list] = []
+        for r in range(rows):
+            for c in range(cols):
+                fx = (c + 0.5) / cols
+                fy = (r + 0.5) / rows
+                sx = (source_rect.x() - ox) + fx * source_rect.width()
+                sy = (source_rect.y() - oy) + fy * source_rect.height()
+                delay = rng.uniform(0.0, 0.24)
+                sz = rng.choice((10.0, 14.0, 18.0))
+                mix = (fx + fy) * 0.5
+                self._blocks.append([sx, sy, sz, delay, mix, rng.uniform(-35, 35)])
+
+        self._start_ts = time.monotonic()
+        self._timer = QTimer(self)
+        self._timer.setInterval(20)
+        self._timer.timeout.connect(self._tick)
+
+    def start(self) -> None:
+        self._start_ts = time.monotonic()
+        self.show()
+        self.raise_()
+        self._timer.start()
+
+    def _finish(self) -> None:
+        if self._done:
+            return
+        self._done = True
+        self._timer.stop()
+        self.close()
+        if self._on_finished is not None:
+            try:
+                self._on_finished()
+            except Exception:
+                pass
+
+    def _tick(self) -> None:
+        if (time.monotonic() - self._start_ts) >= self.TOTAL_SEC:
+            self._finish()
+            return
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        elapsed = time.monotonic() - self._start_ts
+        p = QPainter(self)
+        p.setPen(Qt.PenStyle.NoPen)
+        for sx, sy, sz, delay, mix, arc in self._blocks:
+            lt = max(0.0, min(1.0, (elapsed - delay) / (self.TOTAL_SEC - 0.22)))
+            ease = lt ** 2.2
+            x = sx + (self._tx - sx) * ease
+            y = sy + (self._ty - sy) * ease - math.sin(lt * math.pi) * arc
+            cur_sz = max(3.0, sz * (1.0 - ease * 0.65))
+            alpha = int(235 * (1.0 - ease * 0.7))
+            cr = int(self._c_light.red() * (1 - mix) + self._c_deep.red() * mix)
+            cg = int(self._c_light.green() * (1 - mix) + self._c_deep.green() * mix)
+            cb = int(self._c_light.blue() * (1 - mix) + self._c_deep.blue() * mix)
+            p.setBrush(QColor(cr, cg, cb, alpha))
+            p.drawRect(QRectF(x - cur_sz / 2, y - cur_sz / 2, cur_sz, cur_sz))
+            p.setBrush(QColor(245, 252, 255, int(alpha * 0.6)))
+            p.drawRect(QRectF(x - cur_sz / 4, y - cur_sz / 4, cur_sz / 2, cur_sz / 2))
+
+
+class KaulPixelAssembleSplash(QWidget):
+    """Emits glowing pixel squares from a clicked button and assembles them into a target window."""
+
+    TOTAL_SEC = 0.42
+
+    def __init__(
+        self,
+        origin_pt: QPointF,
+        target_rect: QRectF,
+        theme_start: str = "#38bdf8",
+        theme_end: str = "#0d47a1",
+    ) -> None:
+        super().__init__(None)
+        self._c_light = QColor(theme_start or "#38bdf8")
+        self._c_deep = QColor(theme_end or "#0d47a1")
+
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+        screen = QApplication.primaryScreen()
+        geo = screen.virtualGeometry() if screen is not None else target_rect.toRect()
+        self.setGeometry(geo)
+        ox, oy = float(geo.x()), float(geo.y())
+        sx = origin_pt.x() - ox
+        sy = origin_pt.y() - oy
+        tr = QRectF(target_rect.x() - ox, target_rect.y() - oy, target_rect.width(), target_rect.height())
+        self._target_rect = tr
+
+        rng = random.Random(4242)
+        self._particles: List[list] = []
+        for i in range(36):
+            # Target points distributed along the target window perimeter & center
+            edge = i % 4
+            if edge == 0:
+                tx, ty = tr.left() + rng.random() * tr.width(), tr.top()
+            elif edge == 1:
+                tx, ty = tr.left() + rng.random() * tr.width(), tr.bottom()
+            elif edge == 2:
+                tx, ty = tr.left(), tr.top() + rng.random() * tr.height()
+            else:
+                tx, ty = tr.right(), tr.top() + rng.random() * tr.height()
+            self._particles.append([sx, sy, tx, ty, rng.choice((6.0, 8.0, 10.0)), rng.random()])
+
+        self._start_ts = time.monotonic()
+        self._timer = QTimer(self)
+        self._timer.setInterval(20)
+        self._timer.timeout.connect(self._tick)
+
+    def start(self) -> None:
+        self._start_ts = time.monotonic()
+        self.show()
+        self.raise_()
+        self._timer.start()
+
+    def _tick(self) -> None:
+        if (time.monotonic() - self._start_ts) >= self.TOTAL_SEC:
+            self._timer.stop()
+            self.close()
+            return
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        t = min(1.0, (time.monotonic() - self._start_ts) / self.TOTAL_SEC)
+        ease = 1.0 - (1.0 - t) ** 3
+        alpha = int((1.0 - max(0.0, t - 0.6) / 0.4) * 235)
+        p = QPainter(self)
+        p.setPen(Qt.PenStyle.NoPen)
+        for sx, sy, tx, ty, sz, mix in self._particles:
+            x = sx + (tx - sx) * ease
+            y = sy + (ty - sy) * ease - math.sin(t * math.pi) * 28.0
+            cr = int(self._c_light.red() * (1 - mix) + self._c_deep.red() * mix)
+            cg = int(self._c_light.green() * (1 - mix) + self._c_deep.green() * mix)
+            cb = int(self._c_light.blue() * (1 - mix) + self._c_deep.blue() * mix)
+            p.setBrush(QColor(cr, cg, cb, alpha))
+            p.drawRect(QRectF(x - sz / 2, y - sz / 2, sz, sz))
+            p.setBrush(QColor(245, 252, 255, int(alpha * 0.7)))
+            p.drawRect(QRectF(x - sz / 4, y - sz / 4, sz / 2, sz / 2))
+        if t > 0.45:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), int((1.0 - t) * 280)), 2.0))
+            p.drawRoundedRect(self._target_rect, 14.0, 14.0)
+
+
