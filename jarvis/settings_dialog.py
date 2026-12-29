@@ -153,6 +153,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._build_permissions_tab(), "PC CONTROL & RULES")
         tabs.addTab(self._build_brain_tab(), "SECOND BRAIN")
         tabs.addTab(self._build_safety_tab(), "SAFETY & PERSONA")
+        tabs.addTab(self._build_theme_tab(), "UI THEME")
         layout.addWidget(tabs)
 
         self.status_label = QLabel("")
@@ -890,6 +891,81 @@ class SettingsDialog(QDialog):
         else:
             self.status_label.setStyleSheet("color: #ff6b6b;")
             self.status_label.setText(f"✗ {message}")
+
+    def _build_theme_tab(self) -> QWidget:
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(12)
+
+        intro = QLabel(
+            "Customize K.A.U.L. UI gradient colors.\n"
+            "Normal Mode defaults to Light Blue → Deep Blue. Agent Mode defaults to Light Red → Deep Red."
+        )
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+
+        self._theme_preview_normal = QLabel("  NORMAL MODE GRADIENT PREVIEW")
+        self._theme_preview_normal.setFixedHeight(34)
+        self._theme_preview_agent = QLabel("  AGENT MODE GRADIENT PREVIEW")
+        self._theme_preview_agent.setFixedHeight(34)
+
+        def _refresh_previews() -> None:
+            ns = getattr(self._config, "normal_theme_start", "#38bdf8")
+            ne = getattr(self._config, "normal_theme_end", "#0d47a1")
+            as_ = getattr(self._config, "agent_theme_start", "#ff6b6b")
+            ae = getattr(self._config, "agent_theme_end", "#8e0000")
+            self._theme_preview_normal.setStyleSheet(
+                f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ns}, stop:1 {ne}); "
+                "color: #ffffff; font-weight: bold; border-radius: 12px; padding-left: 10px;"
+            )
+            self._theme_preview_agent.setStyleSheet(
+                f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {as_}, stop:1 {ae}); "
+                "color: #ffffff; font-weight: bold; border-radius: 12px; padding-left: 10px;"
+            )
+
+        def _pick(attr: str, btn: QPushButton) -> None:
+            cur = QColor(getattr(self._config, attr, "#38bdf8"))
+            chosen = QColorDialog.getColor(cur, self, "Choose Theme Color")
+            if chosen.isValid():
+                hx = chosen.name()
+                setattr(self._config, attr, hx)
+                btn.setText(hx.upper())
+                _refresh_previews()
+
+        for title, attr_s, attr_e, preview in (
+            ("Normal Mode Gradient", "normal_theme_start", "normal_theme_end", self._theme_preview_normal),
+            ("Agent Mode Gradient", "agent_theme_start", "agent_theme_end", self._theme_preview_agent),
+        ):
+            grp = QLabel(title)
+            grp.setStyleSheet("font-weight: bold; color: #ffffff; font-size: 13px;")
+            lay.addWidget(grp)
+            lay.addWidget(preview)
+            row = QHBoxLayout()
+            for lbl_txt, attr in (("Start Color:", attr_s), ("End Color:", attr_e)):
+                row.addWidget(QLabel(lbl_txt))
+                b = QPushButton(getattr(self._config, attr, "#38bdf8").upper())
+                b.clicked.connect(lambda _=False, a=attr, btn=b: _pick(a, btn))
+                row.addWidget(b)
+            row.addStretch(1)
+            lay.addLayout(row)
+
+        reset_btn = QPushButton("Reset Default Blue / Red Gradients")
+
+        def _reset() -> None:
+            self._config.normal_theme_start = "#38bdf8"
+            self._config.normal_theme_end = "#0d47a1"
+            self._config.agent_theme_start = "#ff6b6b"
+            self._config.agent_theme_end = "#8e0000"
+            _refresh_previews()
+
+        reset_btn.clicked.connect(_reset)
+        lay.addWidget(reset_btn)
+        lay.addStretch(1)
+        _refresh_previews()
+        return w
 
     def _save_and_accept(self) -> None:
         cfg = self._collect_config()

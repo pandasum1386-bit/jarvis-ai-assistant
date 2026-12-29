@@ -36,30 +36,40 @@ from .hud_widgets import STATE_COLORS, ArcReactorWidget
 from .ui_icons import KAUL_SHORT_NAME, load_kaul_font, make_vector_icon
 
 
-def _detect_media_or_browser_title() -> str:
-    """Detect active music, video, or browser tab title on Windows for the Orb context pill."""
+def _detect_media_or_browser_title() -> tuple[str, str]:
+    """Detect active music playback (Apple Music, Spotify, YouTube Music, YouTube). Returns (app_label, track_title)."""
     if not sys.platform.startswith("win"):
-        return ""
+        return ("", "")
     try:
         import ctypes
 
         user32 = ctypes.windll.user32  # type: ignore[attr-defined]
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
-            return ""
+            return ("", "")
         length = user32.GetWindowTextLengthW(hwnd)
         if length <= 0:
-            return ""
+            return ("", "")
         buf = ctypes.create_unicode_buffer(length + 1)
         user32.GetWindowTextW(hwnd, buf, length + 1)
         title = (buf.value or "").strip()
         low = title.lower()
-        keys = ("spotify", "youtube", "music", "vlc", "bilibili", "netflix", "chrome", "edge", "firefox", "soundcloud", "apple music")
-        if any(k in low for k in keys):
-            return title[:56]
+        for key, label in (
+            ("apple music", "APPLE MUSIC"),
+            ("spotify", "SPOTIFY"),
+            ("youtube music", "YT MUSIC"),
+            ("youtube", "YOUTUBE"),
+        ):
+            if key in low:
+                clean = title
+                for suffix in (" - YouTube Music", " - YouTube", " - Google Chrome", " - Microsoft Edge", " - Mozilla Firefox"):
+                    clean = clean.replace(suffix, "")
+                clean = clean.strip()
+                if clean and clean.lower() not in ("youtube", "youtube music", "home", "spotify", "apple music"):
+                    return (label, clean[:52])
     except Exception:
         pass
-    return ""
+    return ("", "")
 
 
 def _send_media_vk(vk: int) -> None:
@@ -76,30 +86,63 @@ def _send_media_vk(vk: int) -> None:
 
 
 class _MediaContextCard(QFrame):
-    """Dark rounded media control card matching photo-2.jpg shown above the Small Orb Quick Ask bar."""
+    """Theme-matched dark rounded music control card (Apple Music, Spotify, YouTube Music, YouTube) with thumbnail."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._font_fam = load_kaul_font()
         self._playing = True
-        self.setStyleSheet(
-            f"QFrame {{ background-color: rgba(8, 10, 14, 240); "
-            f"border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 18px; "
-            f"font-family: '{self._font_fam}'; }}"
-        )
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(18, 12, 18, 10)
-        lay.setSpacing(10)
+        self._accent_start = "#38bdf8"
+        self._accent_end = "#0d47a1"
+        self._apply_card_style()
 
-        # Top sleek progress bar track
-        prog_bg = QFrame()
-        prog_bg.setFixedHeight(4)
-        prog_bg.setStyleSheet("background-color: rgba(255,255,255,0.16); border-radius: 2px; border: none;")
-        lay.addWidget(prog_bg)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(14, 10, 14, 10)
+        outer.setSpacing(8)
+
+        # Top row: Thumbnail + Track/App info
+        info_row = QHBoxLayout()
+        info_row.setSpacing(10)
+
+        self.thumb_lbl = QLabel()
+        self.thumb_lbl.setFixedSize(44, 44)
+        self.thumb_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumb_lbl.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {self._accent_start}, stop:1 {self._accent_end}); "
+            "border-radius: 10px; border: 1px solid rgba(255,255,255,0.22); color: #ffffff; font-weight: bold; font-size: 9px;"
+        )
+        self.thumb_lbl.setText("MUSIC")
+        info_row.addWidget(self.thumb_lbl)
+
+        text_col = QVBoxLayout()
+        text_col.setSpacing(2)
+        self.app_lbl = QLabel("NOW PLAYING")
+        self.app_lbl.setStyleSheet(
+            f"color: {self._accent_start}; font-size: 9px; font-weight: 700; letter-spacing: 0.8px; "
+            f"border: none; background: transparent; font-family: '{self._font_fam}';"
+        )
+        self.title_lbl = QLabel("")
+        self.title_lbl.setStyleSheet(
+            f"color: #ffffff; font-size: 12px; font-weight: 600; border: none; background: transparent; "
+            f"font-family: '{self._font_fam}';"
+        )
+        text_col.addWidget(self.app_lbl)
+        text_col.addWidget(self.title_lbl)
+        info_row.addLayout(text_col, 1)
+        outer.addLayout(info_row)
+
+        # Sleek gradient progress bar track
+        self.prog_bg = QFrame()
+        self.prog_bg.setFixedHeight(4)
+        self.prog_bg.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {self._accent_start}, stop:0.65 {self._accent_end}, stop:0.66 rgba(255,255,255,0.16), stop:1 rgba(255,255,255,0.16)); "
+            "border-radius: 2px; border: none;"
+        )
+        outer.addWidget(self.prog_bg)
 
         # Row of 5 circular vector icon controls (Shuffle | Prev | Big White Play/Pause | Next | Repeat)
         row = QHBoxLayout()
-        row.setSpacing(18)
+        row.setSpacing(16)
         row.addStretch(1)
 
         def _round_btn(icon_name: str, sz: int, bg: str, fg: str, cb) -> QPushButton:
@@ -109,47 +152,57 @@ class _MediaContextCard(QFrame):
             b.setIcon(make_vector_icon(icon_name, fg, int(sz * 0.5)))
             b.setStyleSheet(
                 f"QPushButton {{ background-color: {bg}; border: none; border-radius: {sz // 2}px; }}"
-                f"QPushButton:hover {{ background-color: rgba(10, 132, 255, 190); }}"
-                f"QPushButton:pressed {{ background-color: #0a84ff; }}"
+                f"QPushButton:hover {{ background-color: {self._accent_start}; }}"
+                f"QPushButton:pressed {{ background-color: {self._accent_end}; }}"
             )
             b.clicked.connect(cb)
             return b
 
-        row.addWidget(_round_btn("shuffle", 32, "transparent", "#e8eef5", lambda: None))
-        row.addWidget(_round_btn("prev", 36, "transparent", "#ffffff", lambda: _send_media_vk(0xB1)))
-        self.play_btn = _round_btn("play", 52, "#ffffff", "#0b0d12", self._toggle_play)
+        row.addWidget(_round_btn("shuffle", 30, "transparent", "#e8eef5", lambda: None))
+        row.addWidget(_round_btn("prev", 34, "transparent", "#ffffff", lambda: _send_media_vk(0xB1)))
+        self.play_btn = _round_btn("play", 46, "#ffffff", "#0b0d12", self._toggle_play)
         self.play_btn.setStyleSheet(
-            "QPushButton { background-color: #ffffff; border: none; border-radius: 26px; }"
+            "QPushButton { background-color: #ffffff; border: none; border-radius: 23px; }"
             "QPushButton:hover { background-color: #dceeff; }"
             "QPushButton:pressed { background-color: #9ed0ff; }"
         )
         row.addWidget(self.play_btn)
-        row.addWidget(_round_btn("next", 36, "transparent", "#ffffff", lambda: _send_media_vk(0xB0)))
-        row.addWidget(_round_btn("repeat", 32, "transparent", "#e8eef5", lambda: None))
+        row.addWidget(_round_btn("next", 34, "transparent", "#ffffff", lambda: _send_media_vk(0xB0)))
+        row.addWidget(_round_btn("repeat", 30, "transparent", "#e8eef5", lambda: None))
         row.addStretch(1)
-        lay.addLayout(row)
+        outer.addLayout(row)
 
-        # Tiny rounded drag/indicator handle
-        handle = QFrame()
-        handle.setFixedSize(36, 4)
-        handle.setStyleSheet("background-color: rgba(255,255,255,0.28); border-radius: 2px; border: none;")
-        lay.addWidget(handle, alignment=Qt.AlignmentFlag.AlignCenter)
-
-        # Track / browser tab title underneath
-        self.title_lbl = QLabel("")
-        self.title_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_lbl.setStyleSheet(
-            f"color: #d6dde6; font-size: 13px; font-weight: 600; border: none; background: transparent; "
-            f"font-family: '{self._font_fam}';"
+    def _apply_card_style(self) -> None:
+        self.setStyleSheet(
+            f"QFrame {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 rgba(10,16,28,242), stop:1 rgba(6,10,18,245)); "
+            f"border: 1.2px solid {self._accent_start}; border-radius: 18px; "
+            f"font-family: '{self._font_fam}'; }}"
         )
-        lay.addWidget(self.title_lbl)
+
+    def set_theme_gradient(self, start_hex: str, end_hex: str) -> None:
+        self._accent_start = start_hex
+        self._accent_end = end_hex
+        self._apply_card_style()
+        self.thumb_lbl.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {start_hex}, stop:1 {end_hex}); "
+            "border-radius: 10px; border: 1px solid rgba(255,255,255,0.25); color: #ffffff; font-weight: bold; font-size: 9px;"
+        )
+        self.app_lbl.setStyleSheet(
+            f"color: {start_hex}; font-size: 9px; font-weight: 700; letter-spacing: 0.8px; border: none; background: transparent;"
+        )
+        self.prog_bg.setStyleSheet(
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {start_hex}, stop:0.65 {end_hex}, stop:0.66 rgba(255,255,255,0.16), stop:1 rgba(255,255,255,0.16)); "
+            "border-radius: 2px; border: none;"
+        )
 
     def _toggle_play(self) -> None:
         _send_media_vk(0xB3)
         self._playing = not self._playing
-        self.play_btn.setIcon(make_vector_icon("pause" if self._playing else "play", "#0b0d12", 26))
+        self.play_btn.setIcon(make_vector_icon("pause" if self._playing else "play", "#0b0d12", 23))
 
-    def set_media_title(self, title: str) -> None:
+    def set_media_info(self, app_label: str, title: str) -> None:
+        self.app_lbl.setText(app_label or "NOW PLAYING")
+        self.thumb_lbl.setText((app_label or "MUSIC")[:5])
         self.title_lbl.setText((title or "").strip())
 
 
@@ -407,12 +460,16 @@ class QuickAskBar(QWidget):
                 menu.addAction(act)
         menu.exec(self.win_btn.mapToGlobal(self.win_btn.rect().bottomLeft()))
 
+    def set_theme_gradient(self, start_hex: str, end_hex: str) -> None:
+        if hasattr(self, "media_card"):
+            self.media_card.set_theme_gradient(start_hex, end_hex)
+
     def _refresh_media_context(self) -> None:
         if not self.isVisible():
             return
-        title = _detect_media_or_browser_title()
+        app_label, title = _detect_media_or_browser_title()
         if title:
-            self.media_card.set_media_title(title)
+            self.media_card.set_media_info(app_label, title)
             if not self.media_card.isVisible():
                 self.media_card.setVisible(True)
                 self.adjustSize()
@@ -638,10 +695,10 @@ class FloatingOrbWindow(QWidget):
         if active:
             btn.setText("AGENT: ON")
             btn.setStyleSheet(
-                "QPushButton { background-color: rgba(6, 56, 38, 220); color: #5dffb8; "
-                "border: 1px solid rgba(0, 245, 160, 0.85); border-radius: 10px; "
+                "QPushButton { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff6b6b, stop:1 #8e0000); "
+                "color: #ffffff; border: 1px solid rgba(255, 160, 160, 0.9); border-radius: 10px; "
                 "font-size: 9px; font-weight: bold; letter-spacing: 0.6px; }"
-                "QPushButton:hover { background-color: rgba(10, 74, 50, 240); }"
+                "QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff8787, stop:1 #b00000); }"
             )
         else:
             btn.setText("AGENT")

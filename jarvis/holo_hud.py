@@ -1077,38 +1077,53 @@ class ClickRippleOverlay(QWidget):
             p.setPen(QPen(QColor(72, 198, 255, alpha), 2.0))
             p.drawEllipse(QPointF(cx, cy), rad, rad)
 
-        # Holographic click ripples
+        # Glowing particle-burst click animation (replaces plain line rings)
+        import math as _math
+
         for x, y, t in self._ripples:
             ease = 1.0 - (1.0 - t) ** 3
-            alpha = int((1.0 - t) * 235)
-            r1 = 5.0 + ease * 32.0
-            r2 = 2.0 + ease * 19.0
+            alpha = int((1.0 - t) * 240)
+            p_start = getattr(self, "_theme_start", QColor(56, 189, 248))
+            p_end = getattr(self, "_theme_end", QColor(13, 71, 161))
 
-            # Soft center flash
-            if t < 0.45:
-                f_alpha = int((1.0 - t / 0.45) * 150)
-                glow = QRadialGradient(QPointF(x, y), 18.0)
-                glow.setColorAt(0.0, QColor(200, 250, 255, f_alpha))
-                glow.setColorAt(1.0, QColor(0, 212, 255, 0))
+            # Soft radial burst flash
+            if t < 0.5:
+                f_alpha = int((1.0 - t / 0.5) * 145)
+                glow = QRadialGradient(QPointF(x, y), 22.0 + ease * 18.0)
+                glow.setColorAt(0.0, QColor(255, 255, 255, f_alpha))
+                glow.setColorAt(0.45, QColor(p_start.red(), p_start.green(), p_start.blue(), int(f_alpha * 0.75)))
+                glow.setColorAt(1.0, QColor(p_end.red(), p_end.green(), p_end.blue(), 0))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(glow)
-                p.drawEllipse(QPointF(x, y), 18.0, 18.0)
+                p.drawEllipse(QPointF(x, y), 22.0 + ease * 18.0, 22.0 + ease * 18.0)
 
+            # Subtle fading halo ring
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(102, 228, 255, alpha), 1.8))
+            p.setPen(QPen(QColor(p_start.red(), p_start.green(), p_start.blue(), int(alpha * 0.55)), 1.4))
+            r1 = 4.0 + ease * 26.0
             p.drawEllipse(QPointF(x, y), r1, r1)
 
-            p.setPen(QPen(QColor(210, 250, 255, int(alpha * 0.85)), 1.1))
-            p.drawEllipse(QPointF(x, y), r2, r2)
+            # 16 radiating glowing particles
+            p.setPen(Qt.PenStyle.NoPen)
+            seed = (int(x * 7 + y * 13) % 360) * 0.0174533
+            for i in range(16):
+                ang = seed + (i / 16.0) * _math.pi * 2.0 + ((i % 3) - 1) * 0.14
+                spd = 18.0 + (i % 5) * 9.0
+                px = x + _math.cos(ang) * (ease * spd)
+                py = y + _math.sin(ang) * (ease * spd)
+                pr = max(1.0, (1.0 - t) * (2.6 + (i % 3) * 1.1))
+                mix = i / 15.0
+                cr = int(p_start.red() * (1 - mix) + p_end.red() * mix)
+                cg = int(p_start.green() * (1 - mix) + p_end.green() * mix)
+                cb = int(p_start.blue() * (1 - mix) + p_end.blue() * mix)
+                p.setBrush(QColor(cr, cg, cb, int(alpha * 0.45)))
+                p.drawEllipse(QPointF(px, py), pr * 2.1, pr * 2.1)
+                p.setBrush(QColor(min(255, cr + 70), min(255, cg + 70), min(255, cb + 70), alpha))
+                p.drawEllipse(QPointF(px, py), pr, pr)
 
-            # 4 tiny diagonal targeting ticks
-            p.setPen(QPen(QColor(145, 240, 255, int(alpha * 0.9)), 1.2))
-            for ang_deg in (45, 135, 225, 315):
-                a = math.radians(ang_deg)
-                p.drawLine(
-                    QPointF(x + math.cos(a) * (r1 + 2), y + math.sin(a) * (r1 + 2)),
-                    QPointF(x + math.cos(a) * (r1 + 7), y + math.sin(a) * (r1 + 7)),
-                )
+    def set_theme_colors(self, start_hex: str, end_hex: str) -> None:
+        self._theme_start = QColor(start_hex)
+        self._theme_end = QColor(end_hex)
 
 
 class AgentTaskBarWidget(ChamferPanel):

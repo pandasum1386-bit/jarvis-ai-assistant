@@ -1683,6 +1683,20 @@ class JarvisMainWindow(QMainWindow):
         sound_on = bool(self.config.voice_enabled)
         self.reactor.set_watching(watching)
         self.reactor.set_agent_mode(agent_on)
+        n_start = getattr(self.config, "normal_theme_start", "#38bdf8")
+        n_end = getattr(self.config, "normal_theme_end", "#0d47a1")
+        a_start = getattr(self.config, "agent_theme_start", "#ff6b6b")
+        a_end = getattr(self.config, "agent_theme_end", "#8e0000")
+        act_start = a_start if agent_on else n_start
+        act_end = a_end if agent_on else n_end
+        if hasattr(self.reactor, "set_theme_colors"):
+            self.reactor.set_theme_colors(n_start, n_end, a_start, a_end)
+        if hasattr(self.mini_orb.reactor, "set_theme_colors"):
+            self.mini_orb.reactor.set_theme_colors(n_start, n_end, a_start, a_end)
+        if hasattr(self.quick_bar, "set_theme_gradient"):
+            self.quick_bar.set_theme_gradient(act_start, act_end)
+        if getattr(self, "_ripple_overlay", None) is not None and hasattr(self._ripple_overlay, "set_theme_colors"):
+            self._ripple_overlay.set_theme_colors(act_start, act_end)
         self.mini_orb.reactor.set_watching(watching)
         self.mini_orb.reactor.set_agent_mode(agent_on)
         self.mini_orb.set_agent_active(agent_on)

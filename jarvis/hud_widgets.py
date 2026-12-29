@@ -9,13 +9,13 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from PySide6.QtWidgets import QWidget
 
 STATE_COLORS = {
-    "NOMINAL": QColor(0, 229, 255),
-    "AGENT": QColor(0, 245, 160),
-    "THINKING": QColor(110, 232, 255),
+    "NOMINAL": QColor(56, 189, 248),     # Light blue
+    "AGENT": QColor(255, 107, 107),      # Light red
+    "THINKING": QColor(56, 189, 248),
     "SCANNING": QColor(255, 190, 26),
-    "EXECUTING": QColor(0, 245, 160),
+    "EXECUTING": QColor(255, 107, 107),  # Red gradient while Agent executing
     "LISTENING": QColor(90, 220, 255),
-    "SPEAKING": QColor(0, 255, 204),
+    "SPEAKING": QColor(56, 189, 248),
     "ERROR": QColor(255, 82, 82),
 }
 
@@ -34,6 +34,25 @@ class ArcReactorWidget(QWidget):
         self._angle = 0.0
         self._pulse = 0.0
         self._show_label = show_label
+        self._theme_start = QColor("#38bdf8")  # Light blue default
+        self._theme_end = QColor("#0d47a1")    # Deep blue default
+        self._agent_start = QColor("#ff6b6b")  # Light red default
+        self._agent_end = QColor("#8e0000")    # Deep red default
+        # Drifting constellation / mind-map star nodes: [x(0..1), y(0..1), vx, vy, radius, color_mix]
+        import random as _rnd
+
+        rng = _rnd.Random(42)
+        self._stars = [
+            [
+                rng.random(),
+                rng.random(),
+                -0.0018 - rng.random() * 0.0022,  # gentle drift leftward
+                (rng.random() - 0.5) * 0.0018,    # subtle multi-direction drift
+                1.6 + rng.random() * 2.4,
+                rng.random(),
+            ]
+            for _ in range(28)
+        ]
         self.setMinimumSize(size, size)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
@@ -41,6 +60,14 @@ class ArcReactorWidget(QWidget):
         self._timer.setInterval(100)  # ~10 FPS idle, 20 FPS active (smooth & low CPU)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+
+    def set_theme_colors(self, normal_start: str, normal_end: str, agent_start: str, agent_end: str) -> None:
+        self._theme_start = QColor(normal_start or "#38bdf8")
+        self._theme_end = QColor(normal_end or "#0d47a1")
+        self._agent_start = QColor(agent_start or "#ff6b6b")
+        self._agent_end = QColor(agent_end or "#8e0000")
+        if self.isVisible():
+            self.update()
 
     def set_state(self, state: str) -> None:
         self._state = state.upper() if state else "NOMINAL"
@@ -80,11 +107,16 @@ class ArcReactorWidget(QWidget):
         elif self._state == "LISTENING":
             speed = 1.9 + self._smooth_lvl * 2.4
         elif self._agent_on:
-            speed = 1.25
+            speed = 1.35
         self._angle = (self._angle + speed * dt_scale) % 360.0
         self._pulse = (self._pulse + 0.08 * dt_scale * (1.35 if speed > 1.6 else 1.0)) % (math.pi * 2)
         if self._state != "LISTENING" and self._mic_level > 0.0:
             self._mic_level = max(0.0, self._mic_level - 0.08)
+
+        # Drift constellation mind-map stars gently leftward & across
+        for st in self._stars:
+            st[0] = (st[0] + st[2] * dt_scale) % 1.0
+            st[1] = (st[1] + st[3] * dt_scale) % 1.0
 
         # Smoothly ease voice energy so waveform and ring breathing never stutter
         target_lvl = self._mic_level if self._state == "LISTENING" else (0.55 + 0.25 * math.sin(self._pulse * 2.2) if self._state == "SPEAKING" else 0.0)
@@ -96,16 +128,43 @@ class ArcReactorWidget(QWidget):
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
         w, h = self.width(), self.height()
         dim = min(w, h)
         cx, cy = w / 2.0, h / 2.0
         lvl = max(0.0, self._smooth_lvl)
-        base_color = STATE_COLORS.get(self._state, STATE_COLORS["NOMINAL"])
-        if self._state == "NOMINAL" and self._agent_on:
-            base_color = STATE_COLORS["AGENT"]
+        t_start = self._agent_start if self._agent_on else self._theme_start
+        t_end = self._agent_end if self._agent_on else self._theme_end
+        base_color = t_start if self._state == "NOMINAL" else STATE_COLORS.get(self._state, t_start)
         pulse_val = (math.sin(self._pulse) + 1.0) * 0.5
         r = dim * (0.405 + pulse_val * 0.008 + lvl * 0.018)
+
+        # Constellation / Mind-Map Star Network backdrop for HUD Center Core (keeps Small Orb Mark 85 look)
+        if dim >= 150:
+            max_dist = dim * 0.34
+            pts = [(st[0] * w, st[1] * h, st[4], st[5]) for st in self._stars]
+            for i in range(len(pts)):
+                x1, y1, _r1, m1 = pts[i]
+                for j in range(i + 1, len(pts)):
+                    x2, y2, _r2, _m2 = pts[j]
+                    dx, dy = x2 - x1, y2 - y1
+                    d2 = dx * dx + dy * dy
+                    if d2 < max_dist * max_dist:
+                        dist = math.sqrt(d2)
+                        alpha = int((1.0 - dist / max_dist) * 115)
+                        cr = int(t_start.red() * (1 - m1) + t_end.red() * m1)
+                        cg = int(t_start.green() * (1 - m1) + t_end.green() * m1)
+                        cb = int(t_start.blue() * (1 - m1) + t_end.blue() * m1)
+                        p.setPen(QPen(QColor(cr, cg, cb, alpha), 1.0))
+                        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+            p.setPen(Qt.PenStyle.NoPen)
+            for x1, y1, sr, m1 in pts:
+                cr = int(t_start.red() * (1 - m1) + t_end.red() * m1)
+                cg = int(t_start.green() * (1 - m1) + t_end.green() * m1)
+                cb = int(t_start.blue() * (1 - m1) + t_end.blue() * m1)
+                p.setBrush(QColor(cr, cg, cb, 75))
+                p.drawEllipse(QPointF(x1, y1), sr * 2.1, sr * 2.1)
+                p.setBrush(QColor(min(255, cr + 65), min(255, cg + 65), min(255, cb + 65), 225))
+                p.drawEllipse(QPointF(x1, y1), sr, sr)
 
         # 1. Ambient holographic aura (expands when talking/speaking)
         aura_r = r * (1.24 + lvl * 0.14)
