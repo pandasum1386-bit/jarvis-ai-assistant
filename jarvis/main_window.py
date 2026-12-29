@@ -1663,42 +1663,31 @@ class JarvisMainWindow(QMainWindow):
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
+            self._append_tool_log("agent_mode", "AGENT MODE (Skydive + Full PC) set to ON")
+            prev_m = "code" if getattr(self.config, "code_mode", False) else "normal"
             self.config.code_mode = False
             self.config.agent_mode = True
             self.config.full_pc_access = True
             self.config.allow_pc_control = True
             self.config.virtual_cursor_only = False
-            self._append_tool_log("agent_mode", "AGENT MODE (Skydive + Full PC) set to ON")
+            next_m = "agent"
         else:
+            prev_m = "agent"
             self.config.agent_mode = False
             self.config.full_pc_access = False
             self.config.allow_pc_control = False
             self._append_tool_log("agent_mode", "AGENT MODE (Skydive + Full PC) set to OFF")
+            next_m = "normal"
         save_config(self.config)
-        self._sync_watch_ui()
-        if self.config.agent_mode:
-            if hasattr(self.reactor, "replay_agent_rift"):
-                self.reactor.replay_agent_rift()
-            if self.isVisible():
-                try:
-                    from PySide6.QtCore import QPointF, QRectF
-                    from .startup_splash import KaulPixelAssembleSplash
 
-                    rc_geo = self.reactor.geometry()
-                    g_tl = self.reactor.mapToGlobal(rc_geo.topLeft()) if hasattr(self.reactor, "mapToGlobal") else rc_geo.topLeft()
-                    cx = g_tl.x() + rc_geo.width() * 0.5
-                    cy = g_tl.y() + rc_geo.height() * 0.5
-                    splash = KaulPixelAssembleSplash(
-                        QPointF(cx, cy),
-                        QRectF(cx - 260, cy - 150, 520, 300),
-                        theme_start="#ff6b6b",
-                        theme_end="#8e0000",
-                    )
-                    self._agent_rift_splash = splash
-                    splash.start()
-                except Exception:
-                    pass
-            self._speak_any_text("Agent mode opened, Sir.")
+        def _apply() -> None:
+            self._sync_watch_ui()
+            if next_m == "agent" and hasattr(self.reactor, "replay_agent_rift"):
+                self.reactor.replay_agent_rift()
+            if next_m == "agent":
+                self._speak_any_text("Agent mode opened, Sir.")
+
+        self._run_mode_transition(prev_m, next_m, _apply)
 
     def _toggle_full_pc_scope(self) -> None:
         self._toggle_agent_mode()
@@ -1884,9 +1873,9 @@ QScrollBar::handle:vertical:hover {
                 next_qss = MAIN_QSS + """
 QWidget#rootFrame {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 rgba(36, 4, 8, 226),
-        stop:0.55 rgba(68, 8, 12, 224),
-        stop:1 rgba(26, 3, 6, 234));
+        stop:0 rgba(22, 4, 7, 232),
+        stop:0.55 rgba(38, 6, 10, 228),
+        stop:1 rgba(16, 3, 5, 238));
     border: 1.5px solid rgba(255, 86, 56, 0.78);
     border-radius: 18px;
 }
@@ -2777,52 +2766,92 @@ QScrollBar::handle:vertical:hover {
 
         threading.Thread(target=_say_and_listen, name="JarvisStopAndListen", daemon=True).start()
 
+    def _run_mode_transition(self, prev_mode: str, next_mode: str, apply_cb) -> None:
+        """Play full-window space-rift pixel transition: expand into Agent/Code, absorb back for Normal."""
+        try:
+            from .startup_splash import KaulModeTransitionSplash
+
+            splash = KaulModeTransitionSplash(
+                target_mode=next_mode,
+                prev_mode=prev_mode,
+                on_midpoint=apply_cb,
+            )
+            self._mode_transition_splash = splash
+            splash.start()
+        except Exception:
+            apply_cb()
+
     def _cycle_mode(self) -> None:
         """3-way cycle on Small Orb: NORMAL -> AGENT -> CODE -> NORMAL."""
         agent_on = bool(getattr(self.config, "agent_mode", False))
         code_on = bool(getattr(self.config, "code_mode", False))
         if code_on:
-            # CODE -> NORMAL
+            # CODE -> NORMAL (absorbs green particles back into rift)
             self.config.code_mode = False
             self.config.agent_mode = False
             save_config(self.config)
             if getattr(self.mini_orb, "code_review", None) is not None:
                 self.mini_orb.code_review.hide()
             self._append_system_banner("Switched to NORMAL Mode.")
+            self._run_mode_transition("code", "normal", self._sync_watch_ui)
         elif agent_on:
-            # AGENT -> CODE
+            # AGENT -> CODE (expands green particles across window + vertical sword rift)
             self.config.agent_mode = False
             self.config.code_mode = True
             save_config(self.config)
             self._append_system_banner("Switched to CODE MODE.")
-            self._open_code_app_launcher()
+
+            def _apply_code() -> None:
+                self._sync_watch_ui()
+                if hasattr(self.reactor, "replay_code_rift"):
+                    self.reactor.replay_code_rift()
+                if hasattr(self.mini_orb.reactor, "replay_code_rift"):
+                    self.mini_orb.reactor.replay_code_rift()
+                self._open_code_app_launcher()
+
+            self._run_mode_transition("agent", "code", _apply_code)
         else:
-            # NORMAL -> AGENT
+            # NORMAL -> AGENT (expands red particles across window + horizontal eye rift)
             self.config.code_mode = False
             self.config.agent_mode = True
             save_config(self.config)
             self._append_system_banner("Switched to AGENT Mode.")
-        self._sync_watch_ui()
+
+            def _apply_agent() -> None:
+                self._sync_watch_ui()
+                if hasattr(self.reactor, "replay_agent_rift"):
+                    self.reactor.replay_agent_rift()
+                if hasattr(self.mini_orb.reactor, "replay_agent_rift"):
+                    self.mini_orb.reactor.replay_agent_rift()
+
+            self._run_mode_transition("normal", "agent", _apply_agent)
 
     def _toggle_code_mode(self) -> None:
-        """Toggle Coding Agent Mode: collapses to Small Orb, opens space-rift app launcher, and starts 60s code review."""
+        """Toggle Coding Agent Mode: full-window green rift transition, collapses to Small Orb, opens launcher."""
         if getattr(self.config, "code_mode", False):
             self.config.code_mode = False
             save_config(self.config)
             if getattr(self.mini_orb, "code_review", None) is not None:
                 self.mini_orb.code_review.hide()
-            self._sync_watch_ui()
             self._append_system_banner("CODE MODE turned OFF.")
+            self._run_mode_transition("code", "normal", self._sync_watch_ui)
             return
 
+        prev_m = "agent" if getattr(self.config, "agent_mode", False) else "normal"
         self.config.agent_mode = False
         self.config.code_mode = True
         save_config(self.config)
-        self._sync_watch_ui()
         self._append_system_banner("CODE MODE ENABLED — switching to Small Orb Code Version.")
-        if self.isVisible():
-            self._collapse_to_orb()
-        QTimer.singleShot(280, self._open_code_app_launcher)
+
+        def _apply_code_on() -> None:
+            self._sync_watch_ui()
+            if hasattr(self.mini_orb.reactor, "replay_code_rift"):
+                self.mini_orb.reactor.replay_code_rift()
+            if self.isVisible():
+                self._collapse_to_orb()
+            QTimer.singleShot(260, self._open_code_app_launcher)
+
+        self._run_mode_transition(prev_m, "code", _apply_code_on)
 
     def _open_code_app_launcher(self) -> None:
         """Tear open a centered pixel space rift and display the blue CodeAppLauncherDialog."""
