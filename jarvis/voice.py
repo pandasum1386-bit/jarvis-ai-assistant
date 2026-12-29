@@ -939,7 +939,32 @@ def _recognize_google_audio(audio_f32, sample_rate: int = 16000, language: str =
 
 SENSEVOICE_DIR = APP_DIR / "sensevoice"
 _SENSEVOICE_LOCK = threading.Lock()
-_SENSEVOICE_REC = None
+_SENSEVOICE_REC_MAP: Dict[str, object] = {}
+
+
+def _normalize_audio_f32(audio_f32):
+    """Remove DC offset and gently peak-normalize quiet mic audio for sharper Cantonese STT."""
+    import numpy as np  # type: ignore
+
+    arr = audio_f32.astype("float32")
+    if arr.size == 0:
+        return arr
+    arr = arr - float(np.mean(arr))
+    peak = float(np.max(np.abs(arr)))
+    if peak > 0.008:
+        arr = arr * min(8.0, 0.85 / peak)
+    return np.clip(arr, -1.0, 1.0)
+
+
+def _map_sensevoice_lang(language: str) -> str:
+    low = (language or "yue-Hant-HK").strip().lower()
+    if low.startswith("yue") or "hk" in low:
+        return "yue"
+    if low.startswith("en"):
+        return "en"
+    if low.startswith("zh"):
+        return "zh"
+    return "auto"
 
 
 def _ensure_sensevoice_files() -> Tuple[Path, Path]:
@@ -963,26 +988,27 @@ def _ensure_sensevoice_files() -> Tuple[Path, Path]:
     return model_path, tokens_path
 
 
-def _get_sensevoice_recognizer():
-    global _SENSEVOICE_REC
+def _get_sensevoice_recognizer(sv_lang: str = "yue"):
     import sherpa_onnx  # type: ignore
 
+    key = (sv_lang or "yue").lower()
     with _SENSEVOICE_LOCK:
-        if _SENSEVOICE_REC is None:
+        if key not in _SENSEVOICE_REC_MAP:
             model_path, tokens_path = _ensure_sensevoice_files()
-            _SENSEVOICE_REC = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            _SENSEVOICE_REC_MAP[key] = sherpa_onnx.OfflineRecognizer.from_sense_voice(
                 model=str(model_path),
                 tokens=str(tokens_path),
                 num_threads=min(4, max(2, os.cpu_count() or 2)),
                 use_itn=True,
-                language="auto",
+                language=key,
             )
-        return _SENSEVOICE_REC
+        return _SENSEVOICE_REC_MAP[key]
 
 
-def _transcribe_sensevoice(audio_f32, sample_rate: int = 16000) -> str:
-    """Transcribe Cantonese, Mandarin, or English via sherpa-onnx SenseVoice."""
-    rec = _get_sensevoice_recognizer()
+def _transcribe_sensevoice(audio_f32, sample_rate: int = 16000, language: str = "yue-Hant-HK") -> str:
+    """Transcribe Cantonese (explicit 'yue'), Mandarin, or English via sherpa-onnx SenseVoice."""
+    sv_lang = _map_sensevoice_lang(language)
+    rec = _get_sensevoice_recognizer(sv_lang)
     stream = rec.create_stream()
     stream.accept_waveform(sample_rate, audio_f32)
     rec.decode_stream(stream)
@@ -996,7 +1022,7 @@ def wait_with_barge_in(
     on_barge_in: Callable[[], None],
     threshold: float = 0.032,
 ) -> None:
-    """Monitor microphone while JARVIS is speaking; if user talks, immediately stop JARVIS."""
+    """Monitor microphone while K.A.U.L. is speaking; if user talks, immediately stop."""
     try:
         import numpy as np  # type: ignore
         import sounddevice as sd  # type: ignore
@@ -1048,14 +1074,14 @@ def listen_once(
         ) from exc
 
     sample_rate = 16000
-    frame_sec = 0.05  # 50ms frames for snappier end-of-speech detection
+    frame_sec = 0.05  # 50ms frames for snappy capture
     chunk_samples = int(sample_rate * frame_sec)
-    preroll: "deque[np.ndarray]" = deque(maxlen=4)
+    preroll: "deque[np.ndarray]" = deque(maxlen=6)
     chunks: List["np.ndarray"] = []
     speech_started = False
     silence_sec = 0.0
     start_ts = time.monotonic()
-    voice_threshold = 0.014
+    voice_threshold = 0.012
 
     with sd.InputStream(samplerate=sample_rate, channels=1, dtype="float32", blocksize=chunk_samples) as stream:
         while True:
@@ -1089,7 +1115,8 @@ def listen_once(
             elif speech_started:
                 chunks.append(mono)
                 silence_sec += frame_sec
-                if silence_sec >= 0.8:
+                # 1.15s allows natural Cantonese mid-sentence pauses without cutting off
+                if silence_sec >= 1.15:
                     break
             else:
                 preroll.append(mono)
@@ -1103,11 +1130,11 @@ def listen_once(
     if not chunks or (stop_event is not None and stop_event.is_set()):
         return ""
 
-    audio = np.concatenate(chunks).astype("float32")
+    audio = _normalize_audio_f32(np.concatenate(chunks).astype("float32"))
     eng = (stt_engine or "sensevoice").strip().lower()
     if eng == "sensevoice":
         try:
-            sv_txt = _transcribe_sensevoice(audio, sample_rate=sample_rate)
+            sv_txt = _transcribe_sensevoice(audio, sample_rate=sample_rate, language=language or "yue-Hant-HK")
             if sv_txt:
                 return sv_txt
         except Exception:
@@ -1123,21 +1150,22 @@ def listen_once(
     return transcribe_multilingual(model, audio, language)
 
 
-# Cantonese written-style prompt biases Whisper to output 廣東話 characters (係/唔/嘅/咗...)
-CANTONESE_PROMPT = "以下係廣東話對話：你好，我想問吓，呢個係乜嘢？唔該晒，我哋而家去睇吓啦。"
+# Cantonese written-style prompt biases Whisper to output HK 廣東話 characters (係/唔/嘅/咗...) + K.A.U.L. wake words
+CANTONESE_PROMPT = "以下係香港廣東話對話：高爾 Kaul，你好，我想問吓，呢個係乜嘢？幫我開、搵吓、唔該晒，我哋而家去睇吓啦。"
 _CONFUSABLE_WITH_CANTONESE = {"zh", "yue", "ja", "ko", "vi", "th", "ms", "id", "jw", "su", "tl", "haw", "nn", "lo", "my", "km"}
 
 
 def _decode(model, audio, lang: Optional[str], prompt: Optional[str] = None) -> str:
+    is_canto = lang in ("yue", "zh")
     segments, _info = model.transcribe(
         audio,
         language=lang,
         vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 300},
+        vad_parameters={"min_silence_duration_ms": 350},
         condition_on_previous_text=False,
         initial_prompt=prompt,
-        beam_size=1,
-        best_of=1,
+        beam_size=3 if is_canto else 1,
+        best_of=2 if is_canto else 1,
     )
     return " ".join(seg.text.strip() for seg in segments if getattr(seg, "text", "").strip()).strip()
 
