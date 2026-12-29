@@ -2462,9 +2462,9 @@ QScrollBar::handle:vertical:hover {
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------
-    def _play_pixel_assemble(self, target_rect) -> None:
+    def _play_pixel_assemble(self, target_rect, on_reveal=None, reveal_at: float = 0.62) -> bool:
         if not bool(getattr(self.config, "window_rift_anim_enabled", True)):
-            return
+            return False
         try:
             from PySide6.QtCore import QPointF, QRectF
             from .startup_splash import KaulPixelAssembleSplash
@@ -2482,22 +2482,26 @@ QScrollBar::handle:vertical:hover {
             else:
                 ts = getattr(self.config, "agent_theme_start" if agent_on else "normal_theme_start", "#38bdf8")
                 te = getattr(self.config, "agent_theme_end" if agent_on else "normal_theme_end", "#0d47a1")
-            splash = KaulPixelAssembleSplash(origin, QRectF(target_rect), theme_start=ts, theme_end=te)
+            splash = KaulPixelAssembleSplash(
+                origin,
+                QRectF(target_rect),
+                theme_start=ts,
+                theme_end=te,
+                on_reveal=on_reveal,
+                reveal_at=reveal_at,
+            )
             self._assemble_splash = splash
             splash.start()
+            return True
         except Exception:
-            pass
+            return False
 
     def _open_settings(self) -> None:
         was_hud_visible = self.isVisible()
         dlg = SettingsDialog(self.config, parent=self if was_hud_visible else None, icon_path=self._icon_path)
-        if was_hud_visible:
-            from PySide6.QtCore import QRect
+        self._settings_dlg = dlg
 
-            cx = self.x() + (self.width() - 640) // 2
-            cy = self.y() + (self.height() - 560) // 2
-            self._play_pixel_assemble(QRect(cx, cy, 640, 560))
-        if dlg.exec():
+        def _on_settings_accepted() -> None:
             self.config = dlg.result_config()
             save_config(self.config)
             from .windows_integration import set_startup_enabled
@@ -2519,6 +2523,37 @@ QScrollBar::handle:vertical:hover {
             self._append_system_banner(
                 f"Configuration updated: {self.config.provider} / {self.config.model}."
             )
+
+        dlg.accepted.connect(_on_settings_accepted)
+
+        # Measure real rendered size so the space rift & particles cover the entire Settings window
+        from PySide6.QtCore import QRect
+        from PySide6.QtWidgets import QApplication
+
+        dlg.adjustSize()
+        sh = dlg.sizeHint()
+        screen = QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1280, 720)
+        dw = min(max(sh.width(), 680), avail.width() - 40)
+        dh = min(max(sh.height(), 560), avail.height() - 40)
+        if was_hud_visible:
+            cx = self.x() + (self.width() - dw) // 2
+            cy = self.y() + (self.height() - dh) // 2
+        else:
+            cx = avail.x() + (avail.width() - dw) // 2
+            cy = avail.y() + (avail.height() - dh) // 2
+        cx = max(avail.left() + 8, min(cx, avail.right() - dw - 8))
+        cy = max(avail.top() + 8, min(cy, avail.bottom() - dh - 8))
+        target_rect = QRect(cx, cy, dw, dh)
+        dlg.setGeometry(target_rect)
+
+        def _reveal_dlg() -> None:
+            dlg.open()
+            dlg.raise_()
+            dlg.activateWindow()
+
+        if not self._play_pixel_assemble(target_rect, on_reveal=_reveal_dlg, reveal_at=0.62):
+            _reveal_dlg()
 
     def _choose_workspace(self) -> None:
         start = self.config.workspace_dir or str(Path.home())
@@ -2792,7 +2827,7 @@ QScrollBar::handle:vertical:hover {
 
         threading.Thread(target=_say_and_listen, name="JarvisStopAndListen", daemon=True).start()
 
-    def _run_mode_transition(self, prev_mode: str, next_mode: str, apply_cb) -> None:
+    def _run_mode_transition(self, prev_mode: str, next_mode: str, apply_cb, on_finished=None) -> None:
         """Play full-window space-rift pixel transition: expand into Agent/Code, absorb back for Normal."""
         try:
             from .startup_splash import KaulModeTransitionSplash
@@ -2801,11 +2836,24 @@ QScrollBar::handle:vertical:hover {
                 target_mode=next_mode,
                 prev_mode=prev_mode,
                 on_midpoint=apply_cb,
+                on_finished=on_finished,
             )
             self._mode_transition_splash = splash
             splash.start()
         except Exception:
             apply_cb()
+            if on_finished is not None:
+                try:
+                    on_finished()
+                except Exception:
+                    pass
+
+    def _schedule_code_launcher(self, delay_ms: int = 900) -> None:
+        def _maybe_open() -> None:
+            if bool(getattr(self.config, "code_mode", False)):
+                self._open_code_app_launcher()
+
+        QTimer.singleShot(max(0, int(delay_ms)), _maybe_open)
 
     def _cycle_mode(self) -> None:
         """3-way cycle on Small Orb: NORMAL -> AGENT -> CODE -> NORMAL."""
@@ -2833,9 +2881,14 @@ QScrollBar::handle:vertical:hover {
                     self.reactor.replay_code_rift()
                 if hasattr(self.mini_orb.reactor, "replay_code_rift"):
                     self.mini_orb.reactor.replay_code_rift()
-                self._open_code_app_launcher()
 
-            self._run_mode_transition("agent", "code", _apply_code)
+            # Wait until transition + sword rift animation are clearly visible before opening launcher
+            self._run_mode_transition(
+                "agent",
+                "code",
+                _apply_code,
+                on_finished=lambda: self._schedule_code_launcher(900),
+            )
         else:
             # NORMAL -> AGENT (expands red particles across window + horizontal eye rift)
             self.config.code_mode = False
@@ -2869,18 +2922,26 @@ QScrollBar::handle:vertical:hover {
         save_config(self.config)
         self._append_system_banner("CODE MODE ENABLED — switching to Small Orb Code Version.")
 
+        was_hud_visible = self.isVisible()
+
         def _apply_code_on() -> None:
             self._sync_watch_ui()
             if hasattr(self.mini_orb.reactor, "replay_code_rift"):
                 self.mini_orb.reactor.replay_code_rift()
-            if self.isVisible():
+            if was_hud_visible:
                 self._collapse_to_orb()
-            QTimer.singleShot(260, self._open_code_app_launcher)
 
-        self._run_mode_transition(prev_m, "code", _apply_code_on)
+        # Let green transition + HUD collapse + Small Orb vertical sword rift play before opening launcher
+        delay_after = 1150 if was_hud_visible else 850
+        self._run_mode_transition(
+            prev_m,
+            "code",
+            _apply_code_on,
+            on_finished=lambda: self._schedule_code_launcher(delay_after),
+        )
 
     def _open_code_app_launcher(self) -> None:
-        """Tear open a centered pixel space rift and display the blue CodeAppLauncherDialog."""
+        """Tear open a centered pixel space rift and reveal CodeAppLauncherDialog only after the rift opens."""
         from PySide6.QtCore import QPointF, QRectF
         from .code_mode import CodeAppLauncherDialog
         from .startup_splash import KaulPixelAssembleSplash
@@ -2890,6 +2951,17 @@ QScrollBar::handle:vertical:hover {
             on_open_settings=self._open_settings,
         )
         self._code_launcher = dlg
+        dlg.adjustSize()
+
+        def _reveal_code_dlg() -> None:
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+
+        if not bool(getattr(self.config, "window_rift_anim_enabled", True)):
+            _reveal_code_dlg()
+            return
+
         cx = dlg.x() + dlg.width() * 0.5
         cy = dlg.y() + dlg.height() * 0.5
         splash = KaulPixelAssembleSplash(
@@ -2897,12 +2969,11 @@ QScrollBar::handle:vertical:hover {
             QRectF(dlg.geometry()),
             theme_start="#4ade80",
             theme_end="#065f46",
+            on_reveal=_reveal_code_dlg,
+            reveal_at=0.65,
         )
         self._code_rift_splash = splash
         splash.start()
-        dlg.show()
-        dlg.raise_()
-        dlg.activateWindow()
 
     def _poll_code_app_visibility(self) -> None:
         """Show/hide independent CODE WINDOW strictly when Code Mode is ON & a coding app is focused (independent of Small Orb)."""

@@ -587,9 +587,9 @@ class KaulCollapseToOrbSplash(QWidget):
 
 
 class KaulPixelAssembleSplash(QWidget):
-    """3-stage window opening animation: button spits pixels -> converge to center -> large space rift -> pixel window trace."""
+    """3-stage window opening animation: button spits pixels -> converge to center -> large space rift -> full-window pixel trace."""
 
-    TOTAL_SEC = 1.15
+    TOTAL_SEC = 1.25
 
     def __init__(
         self,
@@ -597,10 +597,18 @@ class KaulPixelAssembleSplash(QWidget):
         target_rect: QRectF,
         theme_start: str = "#38bdf8",
         theme_end: str = "#0d47a1",
+        on_reveal: Optional[Callable[[], None]] = None,
+        reveal_at: float = 0.62,
+        on_finished: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(None)
         self._c_light = QColor(theme_start or "#38bdf8")
         self._c_deep = QColor(theme_end or "#0d47a1")
+        self._on_reveal = on_reveal
+        self._reveal_at = max(0.0, min(self.TOTAL_SEC, float(reveal_at)))
+        self._on_finished = on_finished
+        self._revealed = False
+        self._done = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -625,9 +633,9 @@ class KaulPixelAssembleSplash(QWidget):
         rng = random.Random(4242)
         # Stage 1: particles spat out from button converging to target center
         self._in_particles: List[list] = []
-        for _ in range(60):
+        for _ in range(72):
             ang = rng.random() * math.pi * 2.0
-            burst_r = 28.0 + rng.random() * 88.0
+            burst_r = 32.0 + rng.random() * 96.0
             self._in_particles.append([
                 sx,
                 sy,
@@ -638,23 +646,35 @@ class KaulPixelAssembleSplash(QWidget):
                 rng.uniform(0.0, 0.08),
             ])
 
-        # Stage 2: jagged offsets for large space rift
-        self._rift_pts = [(-1.0 + i * 0.08, (rng.random() - 0.5) * 26.0) for i in range(26)]
+        # Stage 2: jagged offsets for large full-width space rift
+        self._rift_pts = [(-1.0 + i * 0.08, (rng.random() - 0.5) * 30.0) for i in range(26)]
 
-        # Stage 3: perimeter tracing particles emerging from rift to draw the window outline
+        # Stage 3a: dense perimeter tracing particles reaching the full window border + slight overshoot
         self._trace_particles: List[list] = []
-        for i in range(88):
-            frac = i / 88.0
+        pad = 14.0
+        for i in range(120):
+            frac = i / 120.0
             edge = i % 4
             if edge == 0:
-                tx, ty = tr.left() + rng.random() * tr.width(), tr.top()
+                tx = tr.left() - pad + rng.random() * (tr.width() + pad * 2)
+                ty = tr.top() - rng.uniform(0.0, pad)
             elif edge == 1:
-                tx, ty = tr.left() + rng.random() * tr.width(), tr.bottom()
+                tx = tr.left() - pad + rng.random() * (tr.width() + pad * 2)
+                ty = tr.bottom() + rng.uniform(0.0, pad)
             elif edge == 2:
-                tx, ty = tr.left(), tr.top() + rng.random() * tr.height()
+                tx = tr.left() - rng.uniform(0.0, pad)
+                ty = tr.top() - pad + rng.random() * (tr.height() + pad * 2)
             else:
-                tx, ty = tr.right(), tr.top() + rng.random() * tr.height()
-            self._trace_particles.append([tx, ty, rng.choice((7.0, 9.0, 11.0, 14.0)), rng.random(), frac * 0.16])
+                tx = tr.right() + rng.uniform(0.0, pad)
+                ty = tr.top() - pad + rng.random() * (tr.height() + pad * 2)
+            self._trace_particles.append([tx, ty, rng.choice((8.0, 10.0, 13.0, 16.0)), rng.random(), frac * 0.14])
+
+        # Stage 3b: interior pixel sweep covering the entire window body so particles span the whole rect
+        self._fill_particles: List[list] = []
+        for i in range(64):
+            tx = tr.left() + rng.random() * tr.width()
+            ty = tr.top() + rng.random() * tr.height()
+            self._fill_particles.append([tx, ty, rng.choice((7.0, 9.0, 12.0, 15.0)), rng.random(), rng.uniform(0.0, 0.18)])
 
         self._start_ts = time.monotonic()
         self._timer = QTimer(self)
@@ -667,6 +687,30 @@ class KaulPixelAssembleSplash(QWidget):
         b = int(self._c_light.blue() * (1 - mix) + self._c_deep.blue() * mix)
         return QColor(r, g, b, max(0, min(255, alpha)))
 
+    def _trigger_reveal(self) -> None:
+        if self._revealed:
+            return
+        self._revealed = True
+        if self._on_reveal is not None:
+            try:
+                self._on_reveal()
+            except Exception:
+                pass
+        self.raise_()
+
+    def _finish(self) -> None:
+        if self._done:
+            return
+        self._done = True
+        self._timer.stop()
+        self._trigger_reveal()
+        self.close()
+        if self._on_finished is not None:
+            try:
+                self._on_finished()
+            except Exception:
+                pass
+
     def start(self) -> None:
         self._start_ts = time.monotonic()
         self.show()
@@ -674,9 +718,11 @@ class KaulPixelAssembleSplash(QWidget):
         self._timer.start()
 
     def _tick(self) -> None:
-        if (time.monotonic() - self._start_ts) >= self.TOTAL_SEC:
-            self._timer.stop()
-            self.close()
+        elapsed = time.monotonic() - self._start_ts
+        if not self._revealed and elapsed >= self._reveal_at:
+            self._trigger_reveal()
+        if elapsed >= self.TOTAL_SEC:
+            self._finish()
             return
         self.update()
 
@@ -687,7 +733,7 @@ class KaulPixelAssembleSplash(QWidget):
         cx, cy = self._cx, self._cy
         tr = self._target_rect
 
-        # Stage 1 (0.00 - 0.36s): button spits out pixel particles -> converge to center
+        # Stage 1 (0.00 - 0.40s): button spits out pixel particles -> converge to center
         if elapsed < 0.40:
             p.setPen(Qt.PenStyle.NoPen)
             for sx, sy, bx, by, sz, mix, delay in self._in_particles:
@@ -706,46 +752,54 @@ class KaulPixelAssembleSplash(QWidget):
                 p.setBrush(QColor(245, 252, 255, int(alpha * 0.72)))
                 p.drawRect(QRectF(x - sz / 4, y - sz / 4, sz / 2, sz / 2))
 
-        # Stage 2 (0.28 - 0.84s): large pixel space rift tears open at target center
-        if 0.28 <= elapsed < 0.86:
-            rt = (elapsed - 0.28) / 0.58
-            open_t = min(1.0, rt / 0.42)
-            fade_t = 1.0 if rt < 0.55 else max(0.0, 1.0 - (rt - 0.55) / 0.45)
-            rift_half_w = max(140.0, tr.width() * 0.56) * open_t
-            rift_half_h = max(48.0, tr.height() * 0.22) * open_t * fade_t
+        # Stage 2 (0.28 - 0.90s): large pixel space rift tearing wider than the target window
+        if 0.28 <= elapsed < 0.92:
+            rt = (elapsed - 0.28) / 0.64
+            open_t = min(1.0, rt / 0.38)
+            fade_t = 1.0 if rt < 0.56 else max(0.0, 1.0 - (rt - 0.56) / 0.44)
+            rift_half_w = max(200.0, tr.width() * 0.62) * open_t
+            rift_half_h = max(64.0, tr.height() * 0.28) * open_t * fade_t
             p.setPen(Qt.PenStyle.NoPen)
             for nx, jy in self._rift_pts:
                 px = round((cx + nx * rift_half_w) / 6) * 6
                 py = round((cy + jy) / 6) * 6
-                blk_h = max(6.0, round((rift_half_h * (1.0 - abs(nx) * 0.72)) / 6) * 6)
-                p.setBrush(self._mix_color(abs(nx), int(185 * fade_t)))
+                blk_h = max(6.0, round((rift_half_h * (1.0 - abs(nx) * 0.65)) / 6) * 6)
+                p.setBrush(self._mix_color(abs(nx), int(195 * fade_t)))
                 p.drawRect(QRectF(px - 8, py - blk_h, 16, blk_h * 2))
                 p.setBrush(QColor(245, 252, 255, int(245 * fade_t)))
                 p.drawRect(QRectF(px - 5, py - 5, 10, 10))
 
-        # Stage 3 (0.48 - 1.15s): window gradually traced out by pixel particles from the rift
-        if elapsed >= 0.48:
-            st = min(1.0, (elapsed - 0.48) / 0.67)
+        # Stage 3 (0.44 - 1.25s): particles sweep across the entire window + trace full outer frame
+        if elapsed >= 0.44:
+            st = min(1.0, (elapsed - 0.44) / 0.81)
             p.setPen(Qt.PenStyle.NoPen)
+            for tx, ty, sz, mix, delay in self._fill_particles:
+                lt = max(0.0, min(1.0, (st - delay) / max(0.2, 0.72 - delay)))
+                ease = 1.0 - (1.0 - lt) ** 2.6
+                x = cx + (tx - cx) * ease
+                y = cy + (ty - cy) * ease
+                alpha = int(215 * (1.0 - max(0.0, st - 0.50) / 0.50))
+                p.setBrush(self._mix_color(mix, alpha))
+                p.drawRect(QRectF(x - sz / 2, y - sz / 2, sz, sz))
             for tx, ty, sz, mix, delay in self._trace_particles:
-                lt = max(0.0, min(1.0, (st - delay) / max(0.2, 0.84 - delay)))
+                lt = max(0.0, min(1.0, (st - delay) / max(0.2, 0.78 - delay)))
                 ease = 1.0 - (1.0 - lt) ** 3
                 x = cx + (tx - cx) * ease
                 y = cy + (ty - cy) * ease
-                alpha = int(245 * (1.0 - max(0.0, st - 0.68) / 0.32))
+                alpha = int(248 * (1.0 - max(0.0, st - 0.68) / 0.32))
                 p.setBrush(self._mix_color(mix, alpha))
                 p.drawRect(QRectF(x - sz / 2, y - sz / 2, sz, sz))
                 p.setBrush(QColor(245, 252, 255, int(alpha * 0.72)))
                 p.drawRect(QRectF(x - sz / 4, y - sz / 4, sz / 2, sz / 2))
 
             # Progressive glowing pixel outline expanding from center to full window frame
-            grow = min(1.0, st / 0.68)
+            grow = min(1.0, st / 0.62)
             ease_g = 1.0 - (1.0 - grow) ** 3
             gw = tr.width() * ease_g
             gh = tr.height() * ease_g
             frame_rect = QRectF(cx - gw * 0.5, cy - gh * 0.5, gw, gh)
             border_a = int(255 * (1.0 - max(0.0, st - 0.65) / 0.35))
-            p.setBrush(QColor(self._c_deep.red(), self._c_deep.green(), self._c_deep.blue(), int(border_a * 0.22)))
+            p.setBrush(QColor(self._c_deep.red(), self._c_deep.green(), self._c_deep.blue(), int(border_a * 0.24)))
             p.setPen(QPen(QColor(self._c_light.red(), self._c_light.green(), self._c_light.blue(), border_a), 2.5))
             p.drawRoundedRect(frame_rect, 14.0, 14.0)
 
