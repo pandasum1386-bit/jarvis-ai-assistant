@@ -35,27 +35,28 @@ K.A.U.L. operates your Windows PC visually using a **blue AI cursor** and keyboa
 
 ### 1. Pixel Space-Rift Animations & Configurable Refresh Rate (`30–165 Hz`)
 - **Startup Splash (1s Delay + Arrival Explosion)**: Waits `1.0s` so the full opening is clearly visible, tears open a glowing pixel space rift at screen center, runs a **0%–100%** core loader (`K.A.U.L. — Keeping All Users Lazy`), absorbs orbiting pixels into the **Small Orb**, flies to the bottom-right corner with a pixel trail, and triggers a **pixel explosion burst** that clears to reveal the real Small Orb underneath.
-- **3-Stage Window Opening Rift (`Settings → UI THEME` Toggle)**: Clicking **Settings, PC Spec, Weather, or Voice Chat** shoots particles from the button → converges them to the target center → tears open a large space rift → traces the window outline with pixel blocks.
+- **Full-Window Mode Transition Rift (`KaulModeTransitionSplash`)**: Switching to **Agent** or **Code** erupts dense target-color pixels across the whole screen from a center rift; switching back to **Normal (Blue)** **absorbs** the active red/green pixels back into the center rift.
+- **3-Stage Window Opening Rift (`Settings → UI THEME` Toggle)**: Clicking **Settings, PC Spec, Weather, Voice Chat, or Code App Launcher** shoots particles from the button → converges them to the real measured window center → tears open a full-width space rift → sweeps **184 perimeter + interior pixels** across the entire window frame before revealing it.
 - **Shutdown & Collapse Animations**: Dissolves the HUD straight into the Small Orb on minimize, and seals cleanly back into a pixel rift on exit.
 - **Refresh Rate Selector (`30 / 60 / 90 / 120 / 165 Hz`)**: Live-synced across the HUD core, outer compass frame, click particle overlay, Small Orb, and drag trails (**0% CPU when idle**).
-- **Brushstroke + Large Pixel Drag Trail**: Dragging the Small Orb leaves a smooth, long, glowing brushstroke ribbon behind its trailing edge paired with dense, large pixel sparks.
+- **Black Ink + Mode Pixel Drag Trail**: Dragging the Small Orb paints a **~90px black calligraphy ink stroke** matching the Small Orb's diameter, topped with mode-colored gradient square pixels.
 - **Global Pixel Click Bursts**: Clicking anywhere inside the HUD (even empty glass) emits theme-matched pixel sparks.
 - **Guaranteed Clean Reopen**: Proper single-instance mutex (`Global\JARVIS_AI_SINGLE_INSTANCE_MUTEX`) & `jarvis.lock` cleanup with stale-lock recovery ensures `KAUL.exe` always exits cleanly and reopens with its startup animation every time.
 
-### 2. Three-Mode Color Architecture & Persistent Pixel Eye
-Switch seamlessly anytime via the **3-way mode cycle (`NORMAL` → `AGENT` → `CODE`)** on both the HUD and Small Orb — **every mode uses its own dedicated color family across the entire UI**:
-- **Normal Mode — Blue (`#38bdf8` → `#0d47a1`)**: Deep navy-glass HUD, cyan/blue telemetry bars, compass frame, constellation star network, and blue metallic keyboard. Plus optional **`K-Blade Slate`** theme preset matching the pixel **K-Blade** app icon.
-- **Agent Mode — Deep Crimson / Scarlet / Ember Orange (`#ff6b6b` → `#8e0000`)**: The **entire HUD** (panels, telemetry bars, radar, storage bars, compass, chat/log boxes, input bar, scrollbars, `SEND` button, `Agent Mind & Task Bar`, Small Orb, and File Relay) transforms into layered deep crimson & bright scarlet-orange. The **KAUL core visibly expands (+8.8%)** and **tears open a persistent jagged pixel space rift revealing a looking, blinking red-orange pixel eye** (also replays when switching to Small Orb!).
-- **Code Mode — Light Green → Deep Green (`#4ade80` → `#065f46`)**: Dedicated emerald-green glass palette across the HUD, Small Orb `CODE: ON` button, File Relay, Code App Launcher, `CODE WINDOW`, and green metallic keyboard.
+### 2. Three-Mode Color Architecture, Pixel Eye & Green Pixel Sword
+Switch seamlessly anytime via the **3-way mode cycle (`NORMAL` → `AGENT` → `CODE`)** on both the HUD and Small Orb — **every window, dialog, menu, button, splash, and widget strictly follows its active mode's color family**:
+- **Normal Mode — Blue (`#38bdf8` → `#0d47a1`)**: Deep navy-glass HUD, cyan/blue telemetry bars, compass frame, constellation star network, Settings, menus, and blue metallic keyboard. Plus optional **`K-Blade Slate`** theme preset matching the pixel **K-Blade** app icon.
+- **Agent Mode — Deep Crimson / Scarlet / Ember Orange (`#ff6b6b` → `#8e0000`)**: The **entire UI** (HUD obsidian-crimson glass, telemetry bars, radar, storage bars, compass, chat/log boxes, input bar, scrollbars, `SEND` button, Small Orb `QuickAskBar`, context menus, `SettingsDialog`, and File Relay) transforms into layered deep crimson & bright scarlet-orange. The **KAUL core visibly expands (+8.8%)** and **tears open a persistent horizontal pixel space rift revealing a looking, blinking red-orange pixel eye**.
+- **Code Mode — Light Green → Deep Green (`#4ade80` → `#065f46`)**: Dedicated emerald-green glass palette across the HUD, Small Orb `CODE: ON` button, `QuickAskBar`, `SettingsDialog`, menus, File Relay, Code App Launcher, `CODE WINDOW`, and green metallic keyboard. Switching into Code Mode tears open a **vertical pixel space rift** and launches a **spinning ancient Chinese green pixel sword** that plants onto the HUD core and Small Orb.
 
 ### 3. Unified Skydive Agent Mode & Blue-Cursor-First Control
 - **One Approval Toggle**: Combines autonomous Agent Mode, visual mouse/keyboard control, and Full PC access.
 - **No Unnecessary Shell/CMD**: Prioritizes operating apps visually like a human user (`capture_screen` → `list_ui_buttons` → `click_ui_button` → `click_mouse` / `type_text` / `press_hotkey` / `scroll_screen`).
 - **Windows UI Automation (OpenSky/FreeFall-style)**: Accurately finds and clicks EN & CJK UI buttons with Per-Monitor DPI Awareness v2 and curved Bezier blue cursor animations.
-- **Small Local Model Friendly**: Compact 14-tool subset for Gemma E4B / 1B–4B Ollama models, nested JSON tool-call fallback, `keep_alive: 30m`, and automatic HTTP 429/500/502/503/504 retry & graceful degradation.
+- **Small Local Model Friendly (`1B–9B`)**: Compact 14-tool subset auto-enabled for **Gemma E4B**, **Qwen 4B / 7B / 8B / 9B**, and other 1B–9B Ollama models, nested JSON tool-call fallback, `keep_alive: 30m`, and automatic HTTP 429/500/502/503/504 retry & graceful degradation.
 
 ### 4. File Relay Station (`文件中轉站` — `C:\KAUL_Relay\`)
-Works in **both Normal Mode and Agent Mode** (and adapts colors to **Blue / Red / Green**):
+Works in **Normal, Agent, and Code Modes** (and adapts colors strictly to **Blue / Red / Green**):
 - **C-Drive Relay Storage (Max 10 Files)**: Automatically creates `C:\KAUL_Relay\` (with `%LOCALAPPDATA%\KAUL_Relay\` permission fallback) and persists original paths in `manifest.json` across restarts.
 - **Drop onto Small Orb to Swallow (Move)**: Drag any file onto the Small Orb — a **pixel space rift opens and sucks it in**, moving it into the relay folder.
 - **Drag Back to Small Orb to Restore**: Swallows it again and moves it straight **back to its original path** (automatically appends `_restored` if a file already exists there).
@@ -67,7 +68,7 @@ Works in **both Normal Mode and Agent Mode** (and adapts colors to **Blue / Red 
 
 ### 5. Coding Agent Mode (`CODE MODE`) & Independent `CODE WINDOW`
 *(Completely replaces the legacy WhatsApp Auto feature)*
-- **Space-Rift Code App Launcher**: Entering `CODE MODE` collapses to Small Orb and opens a green space-rift popup asking which coding app to launch — **VS Code**, **Arduino IDE**, or **custom coding apps added in Settings → `UI THEME`** — complete with real app thumbnails and a top-right `✕` close button.
+- **Space-Rift Code App Launcher**: Entering `CODE MODE` plays the green mode transition, collapses to Small Orb, plays the vertical pixel sword rift, and then opens a green space-rift popup asking which coding app to launch — **VS Code**, **Arduino IDE**, **Python IDLE**, or **custom coding apps added in Settings → `UI THEME`** — complete with real app thumbnails and a top-right `✕` close button.
 - **Tiny Quick-Launch Button**: A compact circular code-icon button sits right beside the Small Orb's mode switch to reopen the launcher anytime.
 - **Independent `CODE WINDOW`**: Draggable read-only floating window (**completely independent** of Small Orb visibility) that appears when `CODE MODE` is active and a coding app is focused. Includes a manual **`SCAN 掃描程式碼`** button (no wasteful 60s auto-polling) that analyzes the visible screen and displays **what is right, where errors are, and how to fix them**.
 
@@ -83,6 +84,13 @@ Works in **both Normal Mode and Agent Mode** (and adapts colors to **Blue / Red 
 - **Sharper Cantonese STT**: Explicit SenseVoice `language="yue"` mode, automatic mic peak normalization, 1.15s natural pause window, and `beam_size=3` Whisper fallback with HK Cantonese / `高爾 Kaul` prompt.
 - **Strict Instant English Speech**: Checks every sentence before speaking — translates any non-English script directly into English (fast cached HTTP translate first, LLM fallback), strips leftover non-English characters, and speaks immediately with zero letter-repeating stutters.
 
+### 8. 10-Minute Compact Persona Thought Bubble
+Every **10 minutes**, a tiny non-focus-stealing speech bubble pops gently above the Small Orb (or HUD) matching the active mode:
+- **Normal Mode (Blue)**: **K.A.U.L.** — warm, caring companion.
+- **Agent Mode (Red)**: **惡魔 (Demon)** — fierce/tsundere crimson spirit that still looks after you.
+- **Code Mode (Green)**: **劍靈 (Sword Spirit)** — calm ancient sword spirit encouraging focus & rest.
+- Strictly **≤ 20 characters**, never describes what is on your screen — only offers quick care, focus nudges, eye-rest, or drink-water reminders (with instant built-in fallback lines when offline).
+
 ---
 
 ## Download & Quick Start
@@ -90,7 +98,7 @@ Works in **both Normal Mode and Agent Mode** (and adapts colors to **Blue / Red 
 1. Go to the [**Latest Release**](https://github.com/pandasum1386-bit/kaul-ai/releases/tag/latest) page.
 2. Download **`KAUL.exe`** (and optional `KAUL-Guides-And-PWA.zip`).
 3. Run **`KAUL.exe`** — no Python installation required.
-4. Click the **Settings (gear)** icon to configure your **API key** (DeepSeek, OpenAI, Gemini, Claude) or select **Ollama** (local & free), and customize **theme presets, refresh rate (`30–165 Hz`), window rift animation, and custom coding apps** under **`UI THEME`**.
+4. Click the **Settings (gear)** icon to configure your **API key** (DeepSeek, OpenAI, Gemini, Claude) or select **Ollama** (local & free — e.g. `gemma3n:e4b`, `qwen3:4b`, `qwen3:9b`), and customize **theme presets, refresh rate (`30–165 Hz`), window rift animation, and custom coding apps** under **`UI THEME`**.
 
 ---
 
@@ -103,8 +111,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Run tests (`46/46` passing):
+Run tests (`54/54` passing):
 ```bash
 python -m unittest discover -s tests -v
 ```
+
 
