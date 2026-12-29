@@ -162,14 +162,21 @@ class ArcReactorWidget(QWidget):
                         p.setPen(QPen(QColor(cr, cg, cb, alpha), 1.0))
                         p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
             p.setPen(Qt.PenStyle.NoPen)
-            for x1, y1, sr, m1 in pts:
+            for idx, (x1, y1, sr, m1) in enumerate(pts):
                 cr = int(t_start.red() * (1 - m1) + t_end.red() * m1)
                 cg = int(t_start.green() * (1 - m1) + t_end.green() * m1)
                 cb = int(t_start.blue() * (1 - m1) + t_end.blue() * m1)
                 p.setBrush(QColor(cr, cg, cb, 75))
-                p.drawEllipse(QPointF(x1, y1), sr * 2.1, sr * 2.1)
-                p.setBrush(QColor(min(255, cr + 65), min(255, cg + 65), min(255, cb + 65), 225))
-                p.drawEllipse(QPointF(x1, y1), sr, sr)
+                if idx % 2 == 0:
+                    sq = sr * 2.4
+                    p.drawRect(QRectF(x1 - sq / 2.0, y1 - sq / 2.0, sq, sq))
+                    p.setBrush(QColor(min(255, cr + 75), min(255, cg + 75), min(255, cb + 75), 235))
+                    inner_sq = max(2.0, sr * 1.25)
+                    p.drawRect(QRectF(x1 - inner_sq / 2.0, y1 - inner_sq / 2.0, inner_sq, inner_sq))
+                else:
+                    p.drawEllipse(QPointF(x1, y1), sr * 2.1, sr * 2.1)
+                    p.setBrush(QColor(min(255, cr + 65), min(255, cg + 65), min(255, cb + 65), 225))
+                    p.drawEllipse(QPointF(x1, y1), sr, sr)
 
         # 1. Ambient holographic aura (expands when talking/speaking)
         aura_r = r * (1.24 + lvl * 0.14)

@@ -1119,7 +1119,12 @@ class ClickRippleOverlay(QWidget):
                 p.setBrush(QColor(cr, cg, cb, int(alpha * 0.45)))
                 p.drawEllipse(QPointF(px, py), pr * 2.1, pr * 2.1)
                 p.setBrush(QColor(min(255, cr + 70), min(255, cg + 70), min(255, cb + 70), alpha))
-                p.drawEllipse(QPointF(px, py), pr, pr)
+                if i % 2 == 0:
+                    # Crisp pixel square spark
+                    sq = pr * 2.0
+                    p.drawRect(QRectF(px - sq / 2.0, py - sq / 2.0, sq, sq))
+                else:
+                    p.drawEllipse(QPointF(px, py), pr, pr)
 
     def set_theme_colors(self, start_hex: str, end_hex: str) -> None:
         self._theme_start = QColor(start_hex)

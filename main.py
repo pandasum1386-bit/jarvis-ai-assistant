@@ -61,10 +61,27 @@ def main() -> int:
     from jarvis.main_window import JarvisMainWindow
 
     window = JarvisMainWindow(icon_path=icon_path if icon_path.exists() else None)
-    if "--orb" in sys.argv or window.config.start_as_floating_orb:
-        window._collapse_to_orb()
+    start_as_orb = ("--orb" in sys.argv) or bool(window.config.start_as_floating_orb)
+
+    def _reveal_app() -> None:
+        if start_as_orb:
+            window._collapse_to_orb()
+        else:
+            window.showFullScreen()
+
+    if "--no-splash" in sys.argv:
+        _reveal_app()
     else:
-        window.showFullScreen()
+        from jarvis.startup_splash import KaulStartupSplash
+
+        splash = KaulStartupSplash(
+            on_finished=_reveal_app,
+            theme_start=getattr(window.config, "normal_theme_start", "#38bdf8"),
+            theme_end=getattr(window.config, "normal_theme_end", "#0d47a1"),
+        )
+        # Keep strong reference on app/window so GC doesn't collect it mid-animation
+        window._startup_splash = splash
+        splash.start()
     return app.exec()
 
 
